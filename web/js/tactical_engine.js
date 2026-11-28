@@ -318,14 +318,117 @@
     return zones;
   }
 
-  function isHostileHex(color) {
-    if (!color || typeof color !== "string") return false;
+  function parseHexOrRgb(color) {
+    if (!color) return null;
+    if (Array.isArray(color) && color.length >= 3) {
+      return [Number(color[0]) || 0, Number(color[1]) || 0, Number(color[2]) || 0];
+    }
+    if (typeof color !== "string") return null;
     const h = color.trim().replace("#", "");
-    if (h.length !== 6) return false;
+    if (h.length !== 6) return null;
     const r = parseInt(h.slice(0, 2), 16);
     const g = parseInt(h.slice(2, 4), 16);
     const b = parseInt(h.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return null;
+    return [r, g, b];
+  }
+
+  function isHostileHex(color) {
+    const rgb = parseHexOrRgb(color);
+    if (!rgb) return false;
+    const [r, g, b] = rgb;
     return r >= 150 && r > b + 50 && r > g + 35;
+  }
+
+  function isFriendlyCapHex(color) {
+    if (isHostileHex(color)) return false;
+    const rgb = parseHexOrRgb(color);
+    if (!rgb) return false;
+    const [r, g, b] = rgb;
+    return (b >= 135 && b > r + 25) || (g >= 145 && b >= 145 && r < 110);
+  }
+
+  function isAirOrNonGroundSpawn(o) {
+    if (!o) return false;
+    const s = `${o.type || ""} ${o.icon || ""}`.toLowerCase();
+    return /fighter|bomber|assault|heli|airfield|aircraft|plane|jet|uav|drone|ship|boat|naval/.test(s);
+  }
+
+  /**
+   * Extract ground spawns with whitelist preference (respawn_base_tank) and
+   * spatial outlier rejection against capture zones / allies so large airfields
+   * on big maps (e.g. Eastern Europe) never warp the ground advance axis.
+   */
+  function extractGroundSpawns(objects, caps, allies, player) {
+    const rawAlly = [];
+    const rawEnemy = [];
+    for (const o of objects || []) {
+      if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+      if (isAirUnit(o) || isAirOrNonGroundSpawn(o)) continue;
+      if (o.role === "spawn_ally") rawAlly.push(o);
+      else if (o.role === "spawn_enemy") rawEnemy.push(o);
+    }
+
+    const refPts =
+      caps && caps.length > 0
+        ? caps
+        : allies && allies.length > 0
+          ? allies
+          : player
+            ? [player]
+            : [];
+
+    let refC = null;
+    let maxDist = Infinity;
+    if (refPts.length > 0) {
+      refC = {
+        x: refPts.reduce((s, p) => s + p.x, 0) / refPts.length,
+        y: refPts.reduce((s, p) => s + p.y, 0) / refPts.length,
+      };
+      let refSpread = 0.2;
+      if (refPts.length >= 2) {
+        let mx = 0;
+        for (let i = 0; i < refPts.length; i++) {
+          for (let j = i + 1; j < refPts.length; j++) {
+            const d = Math.hypot(refPts[i].x - refPts[j].x, refPts[i].y - refPts[j].y);
+            if (d > mx) mx = d;
+          }
+        }
+        refSpread = Math.max(0.12, mx);
+      }
+      maxDist = Math.max(0.28, refSpread * 2.3);
+    }
+
+    const filterSide = (arr) => {
+      if (arr.length === 0) return [];
+      let list = arr;
+      if (list.some((o) => String(o.type || "").toLowerCase().includes("tank"))) {
+        list = list.filter((o) => String(o.type || "").toLowerCase().includes("tank"));
+      }
+      if (list.length >= 2 && refC) {
+        const near = list.filter((o) => Math.hypot(o.x - refC.x, o.y - refC.y) <= maxDist);
+        if (near.length > 0) {
+          list = near;
+        } else {
+          let best = list[0];
+          let bestD = Infinity;
+          for (const o of list) {
+            const d = Math.hypot(o.x - refC.x, o.y - refC.y);
+            if (d < bestD) {
+              bestD = d;
+              best = o;
+            }
+          }
+          list = [best];
+        }
+      }
+      return list;
+    };
+
+    return {
+      allySpawns: filterSide(rawAlly),
+      enemySpawns: filterSide(rawEnemy),
+    };
   }
 
   function isDroneVehicle(vehicleType, obj) {
@@ -585,6 +688,8 @@
     const enemies = [];
     const caps = [];
 
+    let playerObj = null;
+
     for (const o of list) {
       if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
       const typeLow = String(o.type || "").toLowerCase();
@@ -607,16 +712,13 @@
         continue;
       }
 
-      if (o.role === "spawn_ally") {
-        if (!isAir && !isAirSpawn) allySpawns.push(o);
-      } else if (o.role === "spawn_enemy") {
-        if (!isAir && !isAirSpawn) enemySpawns.push(o);
-      } else if (o.role === "capture_zone") {
+      if (o.role === "capture_zone") {
         caps.push(o);
       } else if (o.role === "enemy") {
         if (!isAir) enemies.push(o);
       } else if (o.role === "ally" || o.role === "player") {
         if (isAir || isDroneVehicle("", o)) continue;
+        if (o.role === "player") playerObj = o;
         if (o.role === "player" && excludePlayer) continue;
         let w = 1.0;
         if (o.ground_class === "spaa" || iconLow.includes("spaa")) w = 0.25;
@@ -624,6 +726,12 @@
         else if (o.role === "player") w = 1.0;
         allies.push({ x: o.x, y: o.y, w });
       }
+    }
+
+    if (!airMode) {
+      const groundSp = extractGroundSpawns(list, caps, allies, playerObj);
+      allySpawns.push(...groundSp.allySpawns);
+      enemySpawns.push(...groundSp.enemySpawns);
     }
 
     if (allies.length === 0 && caps.length === 0) return null;
@@ -852,15 +960,412 @@
   }
 
   /**
+   * Debounce ally disappearances: pending entries wait confirmMs; revoke on flash/adjacent
+   * reappearance or collective (network stall) vanish. No spawn-point exemption on purpose.
+   * pending: [{ id, x, y, icon, type, seenFrames, lastSeenAt, queuedAt }]
+   * tracks:  live tracks [{ id, bornAt, bornX, bornY, icon, type, seenFrames }]
+   * Returns { pending, confirmed, revoked:[{entry, reason:"collective"|"flash"|"adjacent", trackId?}] }
+   * Side effect: a reappeared track inherits seenFrames = max(track.seenFrames, entry.seenFrames).
+   */
+  function resolveAllyLossQueue(pending, tracks, now, opts) {
+    const o = opts || {};
+    const confirmMs = Number.isFinite(o.confirmMs) ? o.confirmMs : 3000;
+    const collectiveWindowMs = Number.isFinite(o.collectiveWindowMs) ? o.collectiveWindowMs : 1500;
+    const collectiveMin = Number.isFinite(o.collectiveMin) ? o.collectiveMin : 3;
+    const adjacentM = Number.isFinite(o.adjacentM) ? o.adjacentM : 80;
+    const groundMaxMps = Number.isFinite(o.groundMaxMps) ? o.groundMaxMps : 28;
+    const minDtSec = Number.isFinite(o.minDtSec) ? o.minDtSec : 0.125;
+    const distM = o.distM;
+
+    const list = Array.isArray(pending) ? pending.slice() : [];
+    list.sort((a, b) => (a.lastSeenAt || 0) - (b.lastSeenAt || 0));
+
+    const revoked = [];
+    const collectiveIdx = new Set();
+
+    // 1. Collective vanish (sliding window over lastSeenAt)
+    for (let i = 0; i < list.length; i++) {
+      let j = i;
+      const startTs = list[i].lastSeenAt || 0;
+      while (j + 1 < list.length && (list[j + 1].lastSeenAt || 0) - startTs <= collectiveWindowMs) {
+        j++;
+      }
+      if (j - i + 1 >= collectiveMin) {
+        for (let k = i; k <= j; k++) {
+          collectiveIdx.add(k);
+        }
+      }
+    }
+
+    const remainingAfterCollective = [];
+    for (let i = 0; i < list.length; i++) {
+      if (collectiveIdx.has(i)) {
+        revoked.push({ entry: list[i], reason: "collective" });
+      } else {
+        remainingAfterCollective.push(list[i]);
+      }
+    }
+
+    // 2. Flash / adjacent reappearance
+    const liveTracks = Array.isArray(tracks) ? tracks : [];
+    const claimedTrackIds = new Set();
+    const nextPending = [];
+    const confirmed = [];
+
+    for (const p of remainingAfterCollective) {
+      const pLast = p.lastSeenAt || 0;
+      let bestTrack = null;
+      let bestReason = "";
+      let bestBornAt = Infinity;
+
+      for (const t of liveTracks) {
+        if (!t || claimedTrackIds.has(t.id)) continue;
+        const bornAt = t.bornAt;
+        if (typeof bornAt !== "number" || bornAt <= pLast || bornAt > pLast + confirmMs) continue;
+        if (p.icon && t.icon && p.icon !== t.icon) continue;
+        if (p.type && t.type && p.type !== t.type) continue;
+
+        const d = distM(p.x, p.y, t.bornX, t.bornY);
+        const dt = Math.max(minDtSec, (bornAt - pLast) / 1000);
+        let reason = "";
+        if (d <= adjacentM) {
+          reason = "adjacent";
+        } else if (d / dt > groundMaxMps) {
+          reason = "flash";
+        }
+        if (reason && bornAt < bestBornAt) {
+          bestBornAt = bornAt;
+          bestTrack = t;
+          bestReason = reason;
+        }
+      }
+
+      if (bestTrack) {
+        claimedTrackIds.add(bestTrack.id);
+        bestTrack.seenFrames = Math.max(bestTrack.seenFrames || 0, p.seenFrames || 0);
+        revoked.push({ entry: p, reason: bestReason, trackId: bestTrack.id });
+      } else if (now - pLast >= confirmMs) {
+        // 3. Timeout confirmed
+        confirmed.push(p);
+      } else {
+        nextPending.push(p);
+      }
+    }
+
+    return { pending: nextPending, confirmed, revoked };
+  }
+
+  function createMomentumState() {
+    return {
+      samples: [],
+      emaP75: null,
+      state: "contested",
+      stateSince: 0,
+      counterPushSince: 0,
+      meltdownHoldSince: 0,
+      lastCollectiveRevokeAt: 0,
+    };
+  }
+
+  /**
+   * 5-state tactical policy FSM with asymmetric hysteresis:
+   * P0 collapse_retreat > P1 stalled_hold > P2 dominating > P3 defensive > P4 contested
+   */
+  function evaluateTacticalState(ctx, prevState, nowMs) {
+    const hasHistoryState = Boolean(prevState && typeof prevState === "object");
+    const st = hasHistoryState
+      ? {
+          ...prevState,
+          samples: Array.isArray(prevState.samples) ? prevState.samples.slice() : [],
+        }
+      : createMomentumState();
+
+    const now = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : 0;
+    if (ctx.lastCollectiveRevokeAt && ctx.lastCollectiveRevokeAt > (st.lastCollectiveRevokeAt || 0)) {
+      st.lastCollectiveRevokeAt = ctx.lastCollectiveRevokeAt;
+    }
+
+    const caps = Array.isArray(ctx.caps) ? ctx.caps : [];
+    const allies = Array.isArray(ctx.allies) ? ctx.allies : [];
+    const allySpawns = Array.isArray(ctx.allySpawns) ? ctx.allySpawns : [];
+    const allyWrecks = Array.isArray(ctx.allyWrecks) ? ctx.allyWrecks : [];
+    const dangerZones = Array.isArray(ctx.dangerZones) ? ctx.dangerZones : [];
+    const aRef = ctx.aRef || { x: 0.5, y: 0.85 };
+    const axX = ctx.axX || 0;
+    const axY = ctx.axY || -1;
+    const battleSpan = Math.max(0.16, ctx.battleSpan || 0.5);
+
+    const calcProg = (pt) => ((pt.x - aRef.x) * axX + (pt.y - aRef.y) * axY) / battleSpan;
+
+    const progs = [];
+    let currFrontAlive = 0;
+    for (const a of allies) {
+      const p = clamp(calcProg(a), 0, 1.15);
+      progs.push(p);
+      const iconLow = String(a.icon || "").toLowerCase();
+      const isSpaa = a.ground_class === "spaa" || iconLow.includes("spaa");
+      const nearSpawn = allySpawns.length > 0 && minDistToPoints([a.x, a.y], allySpawns) <= 0.12;
+      if (!isSpaa && p >= 0.3 && !nearSpawn) {
+        currFrontAlive += 1;
+      }
+    }
+    progs.sort((a, b) => a - b);
+    const p75Prog = progs.length > 0 ? progs[Math.min(progs.length - 1, Math.floor((progs.length - 1) * 0.75))] : 0;
+    const dtEmaSec = now > 0 && st.lastEmaTs ? Math.max(0.05, (now - st.lastEmaTs) / 1000) : 0.125;
+    const emaAlpha = st.emaP75 === null ? 1.0 : clamp(dtEmaSec / 4.0, 0.25, 0.85);
+    const emaP75 = st.emaP75 === null ? p75Prog : st.emaP75 * (1 - emaAlpha) + p75Prog * emaAlpha;
+    st.emaP75 = emaP75;
+    if (now > 0) st.lastEmaTs = now;
+
+    const totalCaps = caps.length;
+    let friendlyCaps = 0;
+    let hostileCaps = 0;
+    let maxCapProg = 0.5;
+    let minFriendlyCapProg = 0.4;
+    if (totalCaps > 0) {
+      const capProgs = [];
+      const friendlyCapProgs = [];
+      for (const c of caps) {
+        const cp = calcProg(c);
+        capProgs.push(cp);
+        if (isFriendlyCapHex(c.color)) {
+          friendlyCaps += 1;
+          friendlyCapProgs.push(cp);
+        } else if (isHostileHex(c.color)) {
+          hostileCaps += 1;
+        }
+      }
+      maxCapProg = Math.max(...capProgs);
+      if (friendlyCapProgs.length > 0) {
+        minFriendlyCapProg = Math.min(...friendlyCapProgs);
+      }
+    }
+
+    const pastCapsRatio =
+      allies.length > 0
+        ? allies.filter((a) => calcProg(a) >= maxCapProg - 0.02).length / allies.length
+        : 0;
+
+    if (now > 0) {
+      const lastSample = st.samples[st.samples.length - 1];
+      if (!lastSample || now - lastSample.ts >= 5000) {
+        st.samples.push({
+          ts: now,
+          p75Prog,
+          emaP75,
+          frontlineAlive: currFrontAlive,
+          friendlyCaps,
+          totalCaps,
+          pastCapsRatio,
+        });
+      }
+      while (st.samples.length > 0 && (now - st.samples[0].ts > 150000 || st.samples.length > 30)) {
+        st.samples.shift();
+      }
+    }
+
+    const recentFrontLosses =
+      now > 0
+        ? allyWrecks.filter((w) => w && !w.isSelf && now - w.ts <= 35000 && calcProg(w) >= 0.28).length
+        : 0;
+
+    const win35 = now > 0 ? st.samples.filter((s) => now - s.ts <= 35000) : [];
+    const peakFrontAlive = Math.max(currFrontAlive, ...win35.map((s) => s.frontlineAlive));
+    const dropCount = peakFrontAlive - currFrontAlive;
+    const dropRatio = peakFrontAlive > 0 ? dropCount / peakFrontAlive : 0;
+    const collectiveExempt =
+      now > 0 && st.lastCollectiveRevokeAt > 0 && now - st.lastCollectiveRevokeAt <= 6000;
+
+    let sustainedMeltdown = false;
+    if (!collectiveExempt && now > 0 && peakFrontAlive >= 4 && dropCount >= 3 && dropRatio >= 0.4) {
+      if (!st.meltdownHoldSince) st.meltdownHoldSince = now;
+      sustainedMeltdown = now - st.meltdownHoldSince >= 3500;
+    } else {
+      st.meltdownHoldSince = 0;
+    }
+
+    const wantMeltdown =
+      !collectiveExempt &&
+      (recentFrontLosses >= 4 ||
+        (recentFrontLosses >= 3 &&
+          (peakFrontAlive < 4 || recentFrontLosses / Math.max(1, peakFrontAlive) >= 0.35)) ||
+        (sustainedMeltdown && recentFrontLosses >= 2));
+
+    const rawDominating =
+      (totalCaps >= 2 && friendlyCaps === totalCaps && allies.length >= 4) ||
+      (totalCaps >= 1 &&
+        friendlyCaps >= Math.ceil(totalCaps * 0.67) &&
+        pastCapsRatio >= 0.45 &&
+        allies.length >= 3);
+
+    // Counter-push and stalled-push detection on sliding window
+    let counterPush = false;
+    let stalledPush = false;
+    if (now > 0) {
+      const win20_60 = st.samples.filter((s) => now - s.ts >= 15000 && now - s.ts <= 60000);
+      if (win20_60.length >= 3) {
+        const peakProg = Math.max(...win20_60.map((s) => s.p75Prog));
+        const peakCaps = Math.max(...win20_60.map((s) => s.friendlyCaps));
+        if (emaP75 - peakProg <= -0.045 || friendlyCaps < peakCaps) {
+          if (!st.counterPushSince) st.counterPushSince = now;
+          if (now - st.counterPushSince >= 10000 || friendlyCaps < peakCaps) {
+            counterPush = true;
+          }
+        } else {
+          st.counterPushSince = 0;
+        }
+      } else {
+        st.counterPushSince = 0;
+      }
+
+      const win90 = st.samples.filter((s) => now - s.ts <= 90000);
+      if (win90.length >= 10 && now - win90[0].ts >= 55000) {
+        const oldest = win90[0];
+        const netGain = emaP75 - oldest.p75Prog;
+        const progVals = win90.map((s) => s.p75Prog);
+        const progSpan = Math.max(...progVals) - Math.min(...progVals);
+        const recentWreck60 = allyWrecks.filter(
+          (w) => w && !w.isSelf && now - w.ts <= 60000 && calcProg(w) >= 0.28
+        ).length;
+        const hasResistance = dangerZones.some((dz) => calcProg(dz) >= 0.3) || recentWreck60 >= 2;
+        if (
+          rawDominating &&
+          emaP75 >= (totalCaps > 0 ? maxCapProg : 0.45) &&
+          emaP75 < 0.82 &&
+          netGain <= 0.025 &&
+          progSpan <= 0.06 &&
+          hasResistance
+        ) {
+          stalledPush = true;
+        }
+      }
+    }
+
+    const win30 = now > 0 ? st.samples.filter((s) => now - s.ts <= 30000) : [];
+    const netGain30s = win30.length >= 2 ? emaP75 - win30[0].p75Prog : 0;
+    const rawDefensive = hostileCaps > friendlyCaps && p75Prog < 0.35;
+
+    let nextStateName = st.state || "contested";
+    let subReason = "";
+
+    if (!hasHistoryState || now <= 0) {
+      if (wantMeltdown) {
+        nextStateName = "collapse_retreat";
+        subReason = "meltdown";
+      } else if (rawDominating) {
+        nextStateName = "dominating";
+        subReason = totalCaps > 0 && friendlyCaps === totalCaps ? "all_caps" : "front_pushed";
+      } else if (rawDefensive) {
+        nextStateName = "defensive";
+        subReason = "behind_caps";
+      } else {
+        nextStateName = "contested";
+        subReason = "normal";
+      }
+    } else {
+      const dwellMs = st.stateSince ? now - st.stateSince : Infinity;
+
+      // P0: Emergency preempt for frontline meltdown
+      if (wantMeltdown) {
+        nextStateName = "collapse_retreat";
+        subReason = "meltdown";
+      } else if (st.state === "collapse_retreat") {
+        if (dwellMs >= 18000 && recentFrontLosses <= 1 && netGain30s >= -0.01) {
+          nextStateName = rawDominating ? "dominating" : rawDefensive ? "defensive" : "contested";
+          subReason = "recovered";
+        } else {
+          nextStateName = "collapse_retreat";
+          subReason = "meltdown_hold";
+        }
+      } else if (
+        (counterPush || stalledPush) &&
+        (rawDominating || st.state === "dominating" || st.state === "stalled_hold")
+      ) {
+        // P1: Downgrade from dominating when pushed back or stalled
+        nextStateName = "stalled_hold";
+        subReason = counterPush ? "counter_push" : "stalled_push";
+      } else if (st.state === "stalled_hold") {
+        if (dwellMs < 15000) {
+          nextStateName = "stalled_hold";
+          subReason = counterPush ? "counter_push" : "stalled_hold";
+        } else if (rawDominating && netGain30s >= 0.05 && recentFrontLosses <= 1) {
+          nextStateName = "dominating";
+          subReason = "push_resumed";
+        } else if (!rawDominating) {
+          nextStateName = rawDefensive ? "defensive" : "contested";
+          subReason = "normal";
+        } else {
+          nextStateName = "stalled_hold";
+          subReason = "stalled_hold";
+        }
+      } else if (rawDominating) {
+        // P2: Dominating
+        nextStateName = "dominating";
+        subReason = totalCaps > 0 && friendlyCaps === totalCaps ? "all_caps" : "front_pushed";
+      } else if (st.state === "dominating") {
+        const lostDominance =
+          totalCaps > 0
+            ? friendlyCaps < Math.ceil(totalCaps * 0.67) && pastCapsRatio < 0.3
+            : pastCapsRatio < 0.3;
+        if (dwellMs >= 10000 && lostDominance) {
+          nextStateName = rawDefensive ? "defensive" : "contested";
+          subReason = "normal";
+        } else {
+          nextStateName = "dominating";
+          subReason = "dominating_hold";
+        }
+      } else {
+        // P3 / P4: Defensive vs Contested
+        const desired = rawDefensive ? "defensive" : "contested";
+        if (desired !== st.state && dwellMs < 8000) {
+          nextStateName = st.state;
+        } else {
+          nextStateName = desired;
+        }
+        subReason = nextStateName === "defensive" ? "behind_caps" : "normal";
+      }
+    }
+
+    if (nextStateName !== st.state || !st.stateSince) {
+      st.state = nextStateName;
+      st.stateSince = now;
+    }
+
+    return {
+      state: st.state,
+      subReason,
+      metrics: {
+        p75Prog,
+        emaP75,
+        friendlyCaps,
+        totalCaps,
+        hostileCaps,
+        pastCapsRatio,
+        currFrontAlive,
+        peakFrontAlive,
+        recentFrontLosses,
+        sustainedMeltdown,
+        counterPush,
+        stalledPush,
+        maxCapProg,
+        minFriendlyCapProg,
+      },
+      nextState: st,
+    };
+  }
+
+  /**
    * Score live 8111 corridors from surviving ally distribution & active spawn,
-   * generate dynamic flank/push routes, and highlight aligned static routes.
+   * generate dynamic flank/push/retreat routes based on 5-state tactical FSM.
    */
   function recommendRoutes(tier, vectorLayers, objects, dangerZones, playerMeta, mapInfo, activeSpawn, options) {
     if (!tier || tier === "off") {
       return { ids: new Set(), dynamicRoutes: [], bestId: "", tip: "" };
     }
-    const airMode = Boolean(options && options.airMode);
-    const activeDangerZones = airMode ? [] : (Array.isArray(dangerZones) ? dangerZones : []);
+    const opts = options || {};
+    const airMode = Boolean(opts.airMode);
+    const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : 0;
+    const activeDangerZones = airMode ? [] : Array.isArray(dangerZones) ? dangerZones : [];
 
     const allies = [];
     const allySpawns = [];
@@ -887,11 +1392,15 @@
           allies.push(o);
         }
       } else {
-        if (o.role === "spawn_ally") { if (!isAir && !isAirSpawn) allySpawns.push(o); }
-        else if (o.role === "spawn_enemy") { if (!isAir && !isAirSpawn) enemySpawns.push(o); }
-        else if (o.role === "capture_zone") caps.push(o);
-        else if (o.role === "ally" && !isAir) allies.push(o);
+        if (o.role === "capture_zone") caps.push(o);
+        else if (o.role === "ally" && !isAir && !isDroneVehicle("", o)) allies.push(o);
       }
+    }
+
+    if (!airMode) {
+      const groundSp = extractGroundSpawns(objects, caps, allies, player);
+      allySpawns.push(...groundSp.allySpawns);
+      enemySpawns.push(...groundSp.enemySpawns);
     }
 
     const origin = player || activeSpawn || (allySpawns.length > 0 ? allySpawns[0] : null);
@@ -899,26 +1408,55 @@
       return { ids: new Set(), dynamicRoutes: [], bestId: "", tip: "等待 8111 己方位置或出生点数据..." };
     }
 
-    // Determine battle axis from active/mean ally spawn -> enemy spawn (handles top/bottom/left/right spawns)
-    const aRef = activeSpawn || (allySpawns.length > 0
-      ? {
-          x: allySpawns.reduce((s, p) => s + p.x, 0) / allySpawns.length,
-          y: allySpawns.reduce((s, p) => s + p.y, 0) / allySpawns.length,
-        }
-      : { x: origin.x, y: origin.y });
+    const meanOf = (arr) => ({
+      x: arr.reduce((s, p) => s + p.x, 0) / arr.length,
+      y: arr.reduce((s, p) => s + p.y, 0) / arr.length,
+    });
+
+    // Unified advance axis: geometric center of all ground ally spawns -> enemy spawn center
+    const aRef =
+      allySpawns.length > 0
+        ? meanOf(allySpawns)
+        : activeSpawn || { x: origin.x, y: origin.y };
+
+    const capC = caps.length > 0 ? meanOf(caps) : null;
+    const eMirror = capC
+      ? { x: clamp(2 * capC.x - aRef.x, 0.08, 0.92), y: clamp(2 * capC.y - aRef.y, 0.08, 0.92) }
+      : null;
+    const enemyPartial = enemySpawns.length > 0 && allySpawns.length >= 2 && enemySpawns.length < allySpawns.length;
 
     let eRef = null;
-    if (enemySpawns.length > 0) {
-      eRef = {
-        x: enemySpawns.reduce((s, p) => s + p.x, 0) / enemySpawns.length,
-        y: enemySpawns.reduce((s, p) => s + p.y, 0) / enemySpawns.length,
-      };
-    } else if (caps.length > 0) {
-      const capMeanX = caps.reduce((s, c) => s + c.x, 0) / caps.length;
-      const capMeanY = caps.reduce((s, c) => s + c.y, 0) / caps.length;
-      eRef = { x: clamp(2 * capMeanX - aRef.x, 0.08, 0.92), y: clamp(2 * capMeanY - aRef.y, 0.08, 0.92) };
+    let eSource = "fallback";
+    if (enemySpawns.length > 0 && !enemyPartial) {
+      eRef = meanOf(enemySpawns);
+      eSource = "spawns";
+    } else if (enemyPartial && eMirror) {
+      const mDx = eMirror.x - aRef.x;
+      const mDy = eMirror.y - aRef.y;
+      const mLen = Math.hypot(mDx, mDy);
+      if (mLen > 0.05) {
+        const ux = mDx / mLen;
+        const uy = mDy / mLen;
+        const eMean = meanOf(enemySpawns);
+        const depth = Math.max(0.05, (eMean.x - aRef.x) * ux + (eMean.y - aRef.y) * uy);
+        eRef = {
+          x: clamp(aRef.x + ux * depth, 0.03, 0.97),
+          y: clamp(aRef.y + uy * depth, 0.03, 0.97),
+        };
+        eSource = "partial+caps";
+      } else {
+        eRef = meanOf(enemySpawns);
+        eSource = "spawns";
+      }
+    } else if (enemySpawns.length > 0) {
+      eRef = meanOf(enemySpawns);
+      eSource = "spawns";
+    } else if (eMirror) {
+      eRef = eMirror;
+      eSource = "caps-mirror";
     } else {
       eRef = { x: clamp(1 - aRef.x, 0.1, 0.9), y: clamp(1 - aRef.y, 0.1, 0.9) };
+      eSource = "fallback";
     }
 
     const rawDx = eRef.x - aRef.x;
@@ -931,6 +1469,8 @@
     const battleSpan = Math.max(0.16, rawLen);
     const centerX = (aRef.x + eRef.x) / 2;
     const centerY = (aRef.y + eRef.y) / 2;
+    const fwdMin = -battleSpan / 2;
+    const fwdMax = battleSpan / 2;
 
     const toLocal = (px, py) => {
       const rx = px - centerX;
@@ -940,33 +1480,115 @@
         fwd: rx * axX + ry * axY,
       };
     };
+    const fromLocal = (lat, fwd) => [
+      centerX + lat * latX + fwd * axX,
+      centerY + lat * latY + fwd * axY,
+    ];
 
-    const gAnchors = [...allySpawns, ...enemySpawns, ...caps, ...allies];
-    if (player) gAnchors.push(player);
-    let gMinX = 1, gMaxX = 0, gMinY = 1, gMaxY = 0;
-    let latMin = Infinity, latMax = -Infinity;
-    for (const g of gAnchors) {
-      if (g.x < gMinX) gMinX = g.x;
-      if (g.x > gMaxX) gMaxX = g.x;
-      if (g.y < gMinY) gMinY = g.y;
-      if (g.y > gMaxY) gMaxY = g.y;
-      const loc = toLocal(g.x, g.y);
-      if (loc.lat < latMin) latMin = loc.lat;
-      if (loc.lat > latMax) latMax = loc.lat;
+    const LAT_SPREAD_MIN = 0.04;
+    const latSpan = (pts) => {
+      if (pts.length < 2) return { spread: 0, mid: 0 };
+      const ls = pts.map((p) => toLocal(p.x, p.y).lat);
+      const mn = Math.min(...ls);
+      const mx = Math.max(...ls);
+      return { spread: mx - mn, mid: (mn + mx) / 2 };
+    };
+    const allySp = latSpan(allySpawns);
+    const capSp = latSpan(caps);
+    let layout, baseHalf, latMid;
+    if (allySpawns.length >= 2 && allySp.spread > LAT_SPREAD_MIN) {
+      layout = "dual";
+      baseHalf = allySp.spread / 2;
+      latMid = allySp.mid;
+    } else if (caps.length >= 2 && capSp.spread > LAT_SPREAD_MIN) {
+      layout = "single-caps";
+      baseHalf = capSp.spread / 2;
+      latMid = capSp.mid;
+    } else {
+      layout = "single-axis";
+      baseHalf = battleSpan * 0.275;
+      latMid = 0;
     }
-    gMinX = clamp(gMinX - 0.015, 0.03, 0.97);
-    gMaxX = clamp(gMaxX + 0.015, 0.03, 0.97);
-    gMinY = clamp(gMinY - 0.015, 0.03, 0.97);
-    gMaxY = clamp(gMaxY + 0.015, 0.03, 0.97);
-    const combatLatHalf = Number.isFinite(latMin) && Number.isFinite(latMax)
-      ? clamp((latMax - latMin) * 0.5, 0.07, 0.34)
-      : 0.25;
-    const laneThresh = combatLatHalf * 0.35;
+    baseHalf = clamp(baseHalf, 0.05, Math.min(0.36, battleSpan * 0.45));
+    latMid = clamp(latMid, -baseHalf * 0.5, baseHalf * 0.5);
+
+    const ts = !airMode
+      ? evaluateTacticalState(
+          {
+            caps,
+            allies,
+            allySpawns,
+            allyWrecks: opts.allyWrecks,
+            dangerZones: activeDangerZones,
+            aRef,
+            axX,
+            axY,
+            battleSpan,
+            lastCollectiveRevokeAt: opts.lastCollectiveRevokeAt || 0,
+          },
+          opts.momentumState || null,
+          nowMs
+        )
+      : {
+          state: "contested",
+          subReason: "air_mode",
+          metrics: {
+            p75Prog: 0,
+            emaP75: 0,
+            friendlyCaps: 0,
+            totalCaps: caps.length,
+            hostileCaps: 0,
+            pastCapsRatio: 0,
+            currFrontAlive: allies.length,
+            peakFrontAlive: allies.length,
+            recentFrontLosses: 0,
+            sustainedMeltdown: false,
+            counterPush: false,
+            stalledPush: false,
+            maxCapProg: 0.5,
+            minFriendlyCapProg: 0.4,
+          },
+          nextState: opts.momentumState || null,
+        };
+
+    const tacState = ts.state;
+    const m = ts.metrics;
+    const maxCapFwd = fwdMin + (m.maxCapProg || 0.5) * battleSpan;
+    const minFriendlyCapFwd = fwdMin + (m.minFriendlyCapProg || 0.4) * battleSpan;
+    const emaP75Fwd = fwdMin + (m.emaP75 || 0.5) * battleSpan;
+
+    let endFwdMax = fwdMax - battleSpan * 0.08;
+    if (tacState === "stalled_hold") {
+      endFwdMax = Math.min(
+        fwdMax - battleSpan * 0.24,
+        Math.max(maxCapFwd + 0.06 * battleSpan, emaP75Fwd - 0.05 * battleSpan)
+      );
+      endFwdMax = Math.max(fwdMin + battleSpan * 0.35, endFwdMax);
+    } else if (tacState === "dominating" && tier === "conservative") {
+      endFwdMax = fwdMax - battleSpan * 0.2;
+    }
+
+    const expand = tier === "aggressive" || (tacState === "dominating" && tier !== "conservative") ? 1.13 : 1.1;
+    const flankLatMag = baseHalf * expand;
+    const hardLatLimit = baseHalf * 1.15;
+    const laneThresh = baseHalf * 0.35;
 
     const classifyLane = (lat) => {
-      if (lat < -laneThresh) return "left";
-      if (lat > laneThresh) return "right";
+      const d = lat - latMid;
+      if (d < -laneThresh) return "left";
+      if (d > laneThresh) return "right";
       return "center";
+    };
+
+    const MAP_MIN = 0.03;
+    const MAP_MAX = 0.97;
+    const boundPt = (pt, fwdHi = fwdMax) => {
+      const loc = toLocal(pt[0], pt[1]);
+      const w = fromLocal(
+        clamp(loc.lat, latMid - flankLatMag, latMid + flankLatMag),
+        clamp(loc.fwd, fwdMin, fwdHi)
+      );
+      return [clamp(w[0], MAP_MIN, MAP_MAX), clamp(w[1], MAP_MIN, MAP_MAX)];
     };
 
     // Weighted ally density per corridor (discount spawn-lingering allies, emphasize forward units)
@@ -1024,13 +1646,29 @@
     }
 
     const isFast = Boolean(playerMeta && playerMeta.mobility === "fast");
-    const flankLatMag = combatLatHalf * (tier === "aggressive" ? 0.85 : 0.72);
     const lanes = ["left", "center", "right"];
     const dynamicCandidates = [];
 
-    const deflectDanger = (pt) => {
-      let x = clamp(pt[0], gMinX, gMaxX);
-      let y = clamp(pt[1], gMinY, gMaxY);
+    const originLoc = toLocal(origin.x, origin.y);
+    const originProg = clamp((originLoc.fwd - fwdMin) / battleSpan, 0, 1.15);
+    const isRetreatMode = tacState === "collapse_retreat" && originProg >= 0.42;
+    const isFallbackMode = tacState === "collapse_retreat" && originProg < 0.42;
+    const routeDir = isRetreatMode ? -1 : 1;
+
+    // Identify main push lane for dominating/follow-main policies
+    let mainLane = "center";
+    let bestMainStrength = -1;
+    for (const l of lanes) {
+      const s = laneStats[l];
+      const str = s.allyCount + s.heavyCount * 0.8;
+      if (str > bestMainStrength) {
+        bestMainStrength = str;
+        mainLane = l;
+      }
+    }
+
+    const deflectDanger = (pt, fwdHi = fwdMax) => {
+      let [x, y] = boundPt(pt, fwdHi);
       for (const dz of activeDangerZones) {
         const dx = x - dz.x;
         const dy = y - dz.y;
@@ -1040,8 +1678,7 @@
           const latProj = dx * latX + dy * latY;
           const sign = latProj >= 0 ? 1 : -1;
           const push = safeR - d + 0.02;
-          x = clamp(x + sign * latX * push, gMinX, gMaxX);
-          y = clamp(y + sign * latY * push, gMinY, gMaxY);
+          [x, y] = boundPt([x + sign * latX * push, y + sign * latY * push], fwdHi);
         }
       }
       return [x, y];
@@ -1049,42 +1686,102 @@
 
     for (const lane of lanes) {
       const st = laneStats[lane];
-      const latTarget = lane === "left" ? -flankLatMag : lane === "right" ? flankLatMag : 0;
+      const latTarget = lane === "left" ? latMid - flankLatMag : lane === "right" ? latMid + flankLatMag : latMid;
       const isFlank = lane !== "center";
 
       let endPt;
       const laneCaps = capsByLane[lane];
-      if (laneCaps.length > 0) {
+
+      if (isRetreatMode) {
+        const retreatFwd = clamp(
+          minFriendlyCapFwd - 0.12 * battleSpan,
+          fwdMin + 0.16 * battleSpan,
+          originLoc.fwd - 0.14 * battleSpan
+        );
+        endPt = boundPt(fromLocal(latTarget, retreatFwd), originLoc.fwd - 0.06 * battleSpan);
+      } else if (isFallbackMode) {
+        const fallbackFwd = clamp(
+          maxCapFwd - 0.12 * battleSpan,
+          fwdMin + 0.22 * battleSpan,
+          fwdMin + 0.48 * battleSpan
+        );
+        endPt = boundPt(fromLocal(latTarget, fallbackFwd), endFwdMax);
+      } else if (tacState === "dominating" && tier !== "conservative") {
+        // Push past captured zones toward enemy staging / spawn perimeter
+        const pushFwd = tier === "aggressive" || isFast ? endFwdMax : Math.min(endFwdMax, fwdMax - 0.14 * battleSpan);
+        endPt = boundPt(fromLocal(latTarget, pushFwd), endFwdMax);
+      } else if (tacState === "stalled_hold") {
+        endPt = boundPt(fromLocal(latTarget, endFwdMax), endFwdMax);
+      } else if (laneCaps.length > 0) {
         laneCaps.sort((a, b) => Number(b.hostile) - Number(a.hostile));
         const chosen = laneCaps[0].cap;
-        endPt = [clamp(chosen.x + latTarget * 0.14 * latX, gMinX, gMaxX), clamp(chosen.y + latTarget * 0.14 * latY, gMinY, gMaxY)];
+        endPt = boundPt(
+          [chosen.x + (latTarget - latMid) * 0.14 * latX, chosen.y + (latTarget - latMid) * 0.14 * latY],
+          endFwdMax
+        );
       } else {
         const endFwd = tier === "aggressive" ? 0.25 * battleSpan : 0.14 * battleSpan;
-        endPt = [
-          clamp(centerX + latTarget * latX + endFwd * axX, gMinX, gMaxX),
-          clamp(centerY + latTarget * latY + endFwd * axY, gMinY, gMaxY),
-        ];
+        endPt = boundPt(fromLocal(latTarget, endFwd), endFwdMax);
       }
 
-      const originLoc = toLocal(origin.x, origin.y);
-      const endLoc = toLocal(endPt[0], endPt[1]);
+      let endLoc = toLocal(endPt[0], endPt[1]);
+      // Directional monotonic guard: prevent backward fold when advancing
+      if (routeDir === 1 && endLoc.fwd < originLoc.fwd + battleSpan * 0.10) {
+        if (originLoc.fwd < endFwdMax - 0.04) {
+          const targetFwd = Math.min(endFwdMax, originLoc.fwd + battleSpan * 0.14);
+          endPt = boundPt(fromLocal(endLoc.lat, targetFwd), endFwdMax);
+          endLoc = toLocal(endPt[0], endPt[1]);
+        } else {
+          const holdFwd = clamp(originLoc.fwd + 0.02 * battleSpan, fwdMin, fwdMax - 0.04 * battleSpan);
+          endPt = boundPt(fromLocal(latTarget, holdFwd), fwdMax - 0.04 * battleSpan);
+          endLoc = toLocal(endPt[0], endPt[1]);
+        }
+      }
+
       const p1Fwd = originLoc.fwd + (endLoc.fwd - originLoc.fwd) * 0.34;
       const p2Fwd = originLoc.fwd + (endLoc.fwd - originLoc.fwd) * 0.68;
 
-      const rawP1 = [
-        originLoc.lat * 0.25 * latX + centerX + latTarget * 0.85 * latX + p1Fwd * axX,
-        originLoc.lat * 0.25 * latY + centerY + latTarget * 0.85 * latY + p1Fwd * axY,
-      ];
-      const rawP2 = [
-        centerX + latTarget * 1.05 * latX + p2Fwd * axX,
-        centerY + latTarget * 1.05 * latY + p2Fwd * axY,
-      ];
+      const rawP1 = fromLocal(originLoc.lat * 0.25 + latTarget * 0.75, p1Fwd);
+      const rawP2 = fromLocal(latTarget, p2Fwd);
 
-      const p0 = [clamp(origin.x, gMinX, gMaxX), clamp(origin.y, gMinY, gMaxY)];
-      const p1 = deflectDanger(rawP1);
-      const p2 = deflectDanger(rawP2);
-      const p3 = deflectDanger(endPt);
+      const p0 = [clamp(origin.x, MAP_MIN, MAP_MAX), clamp(origin.y, MAP_MIN, MAP_MAX)];
+      const fwdCeiling = isRetreatMode ? originLoc.fwd : routeDir === 1 ? Math.max(originLoc.fwd + 0.02, endLoc.fwd) : fwdMax;
+      let p1 = deflectDanger(rawP1, fwdCeiling);
+      let p2 = deflectDanger(rawP2, fwdCeiling);
+      let p3 = boundPt(deflectDanger(endPt, isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax), isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax);
+
+      // Enforce monotonic fwd ordering on control points
+      const enforceFwdOrder = (pts) => {
+        const f0 = toLocal(pts[0][0], pts[0][1]).fwd;
+        const f3 = toLocal(pts[3][0], pts[3][1]).fwd;
+        for (const [idx, frac] of [[1, 0.34], [2, 0.68]]) {
+          const L = toLocal(pts[idx][0], pts[idx][1]);
+          let f = L.fwd;
+          if (routeDir === 1) {
+            if (f < f0 || f > f3) f = f0 + (f3 - f0) * frac;
+          } else {
+            if (f > f0 || f < f3) f = f0 + (f3 - f0) * frac;
+          }
+          pts[idx] = boundPt(fromLocal(L.lat, f), fwdMax);
+        }
+      };
+
       const ctrlPts = [p0, p1, p2, p3];
+      enforceFwdOrder(ctrlPts);
+
+      for (let it = 0; it < 3; it++) {
+        const s = sampleCurve(ctrlPts, 12);
+        let maxDev = 0;
+        for (const q of s) {
+          maxDev = Math.max(maxDev, Math.abs(toLocal(q[0], q[1]).lat - latMid));
+        }
+        if (maxDev <= hardLatLimit) break;
+        const k = (hardLatLimit / maxDev) * 0.98;
+        for (const i of [1, 2]) {
+          const L = toLocal(ctrlPts[i][0], ctrlPts[i][1]);
+          ctrlPts[i] = fromLocal(latMid + (L.lat - latMid) * k, L.fwd);
+        }
+      }
       const sampled = sampleCurve(ctrlPts, 8);
 
       let dangerHits = 0;
@@ -1098,46 +1795,104 @@
       }
 
       let score = 0;
-      const ac = st.allyCount;
-      if (ac <= 1.0) {
-        if (tier === "aggressive") {
-          score += 4.0 + (isFast ? 1.6 : 0) + (isFlank ? 0.8 : 0);
-        } else if (tier === "balanced") {
-          score += 1.9 + (isFast ? 0.7 : 0) + (isFlank ? 0.3 : 0);
-        } else {
-          score += 1.3 + (isFast ? 0.4 : 0);
-        }
-      } else if (ac < 3.0) {
-        if (tier === "conservative") {
-          score += 2.4 + st.heavyCount * 1.2;
-        } else if (tier === "balanced") {
-          score += 1.5 + st.heavyCount * 0.6;
-        } else {
-          score += 0.4;
-        }
-      } else if (ac < 4.0) {
-        score -= tier === "aggressive" ? 2.0 : 1.4;
-      } else {
-        const extra = ac - 3.0;
-        score -= tier === "aggressive" ? 2.2 + extra * 2.2 : 1.4 + extra * 1.8;
-      }
-
-      score += st.capPull * (tier === "conservative" ? 0.7 : 1.3);
-      score -= st.dangerZones * (tier === "conservative" ? 1.8 : 1.2);
-      score -= dangerHits * (tier === "conservative" ? 4.5 : tier === "balanced" ? 3.2 : 2.4);
-      score -= Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 0.6;
-
+      let policy = "contested_standard";
       let reasonTag = `可走${st.name}支援 · 交叉火力`;
-      if (ac <= 1.0) {
-        reasonTag = isFast
-          ? `${st.name}空间较大 · 可快速切入`
-          : isFlank
-            ? `${st.name}空间较大 · 可侧翼补防`
-            : `${st.name}缺口 · 可适度补位`;
-      } else if (ac >= 3.0) {
-        reasonTag = `${st.name}偏挤 · 谨慎跟进`;
-      } else if (tier === "conservative" && st.heavyCount >= 1) {
-        reasonTag = `${st.name}稳健 · 依托主力`;
+      const ac = st.allyCount;
+
+      if (isRetreatMode) {
+        policy = "tactical_retreat";
+        score = 3.0 + Math.min(2.5, ac * 0.6) - st.dangerZones * 2.4 - dangerHits * 4.8;
+        if (!isFlank) score += 0.3;
+        reasonTag = `前线减员过快 · 经${st.name}收缩二线重整`;
+      } else if (isFallbackMode) {
+        policy = "defensive_fallback";
+        score = 2.5 + Math.min(2.0, ac * 0.5) - st.dangerZones * 2.2 - dangerHits * 4.5;
+        reasonTag = `前线速减 · ${st.name}二线卡位止损`;
+      } else if (tacState === "stalled_hold") {
+        policy = isFlank ? "spawn_cutoff" : "hold_push";
+        score = 2.0 + (isFlank ? 0.9 : 0.4) - st.dangerZones * 2.0 - dangerHits * 4.0;
+        if (ac >= 4.0) score -= (ac - 3.0) * 1.2;
+        else if (ac >= 1.5) score += 0.8;
+        reasonTag =
+          ts.subReason === "counter_push"
+            ? `战线略微反推 · 稳固${st.name}卡位`
+            : `正面推进受阻 · 转${st.name}掩体架点`;
+      } else if (tacState === "dominating") {
+        const capTag = m.totalCaps > 0 && m.friendlyCaps === m.totalCaps ? "三点全控" : "过点压制";
+        if (tier === "conservative") {
+          policy = "spawn_cutoff";
+          score = 2.5 + (isFlank ? 1.2 : 0.4) + Math.min(1.5, ac * 0.3) - st.dangerZones * 1.8 - dangerHits * 3.8;
+          reasonTag = `优势控图 · ${st.name}卡住敌方增援`;
+        } else if (isFast) {
+          if (isFlank && st.dangerZones === 0 && dangerHits === 0) {
+            policy = "fast_flank_cut";
+            score = 5.5 + (lane !== mainLane ? 0.8 : 0);
+            reasonTag = `${capTag} · ${st.name}高速绕后压家`;
+          } else if (lane === mainLane) {
+            policy = "follow_main_push";
+            score = 4.2 + Math.min(1.2, ac * 0.15) - dangerHits * 2.0;
+            reasonTag = `随主力顺${st.name}正面压家`;
+          } else {
+            policy = isFlank ? "fast_flank_cut" : "follow_main_push";
+            score = 2.2 - st.dangerZones * 1.4 - dangerHits * 2.8;
+            reasonTag = `${capTag} · ${st.name}侧翼压制`;
+          }
+        } else {
+          if (lane === mainLane) {
+            policy = "follow_main_push";
+            score = 5.8 + Math.min(1.5, ac * 0.15) - dangerHits * 1.8;
+            reasonTag = `${capTag} · 随主力顺${st.name}压家`;
+          } else if (isFlank && st.dangerZones === 0 && dangerHits === 0) {
+            policy = "spawn_cutoff";
+            score = 3.8;
+            reasonTag = `${st.name}侧翼切入封锁`;
+          } else {
+            policy = "spawn_cutoff";
+            score = 1.8 - st.dangerZones * 1.5 - dangerHits * 2.8;
+            reasonTag = `${st.name}侧翼推进支援`;
+          }
+        }
+      } else {
+        // Conventional CONTESTED / DEFENSIVE corridor scoring
+        if (ac <= 1.0) {
+          if (tier === "aggressive") {
+            score += 4.0 + (isFast ? 1.6 : 0) + (isFlank ? 0.8 : 0);
+          } else if (tier === "balanced") {
+            score += 1.9 + (isFast ? 0.7 : 0) + (isFlank ? 0.3 : 0);
+          } else {
+            score += 1.3 + (isFast ? 0.4 : 0);
+          }
+        } else if (ac < 3.0) {
+          if (tier === "conservative") {
+            score += 2.4 + st.heavyCount * 1.2;
+          } else if (tier === "balanced") {
+            score += 1.5 + st.heavyCount * 0.6;
+          } else {
+            score += 0.4;
+          }
+        } else if (ac < 4.0) {
+          score -= tier === "aggressive" ? 2.0 : 1.4;
+        } else {
+          const extra = ac - 3.0;
+          score -= tier === "aggressive" ? 2.2 + extra * 2.2 : 1.4 + extra * 1.8;
+        }
+
+        score += st.capPull * (tier === "conservative" ? 0.7 : 1.3);
+        score -= st.dangerZones * (tier === "conservative" ? 1.8 : 1.2);
+        score -= dangerHits * (tier === "conservative" ? 4.5 : tier === "balanced" ? 3.2 : 2.4);
+        score -= Math.hypot(ctrlPts[1][0] - ctrlPts[0][0], ctrlPts[1][1] - ctrlPts[0][1]) * 0.6;
+
+        if (ac <= 1.0) {
+          reasonTag = isFast
+            ? `${st.name}空间较大 · 可快速切入`
+            : isFlank
+              ? `${st.name}空间较大 · 可侧翼补防`
+              : `${st.name}缺口 · 可适度补位`;
+        } else if (ac >= 3.0) {
+          reasonTag = `${st.name}偏挤 · 谨慎跟进`;
+        } else if (tier === "conservative" && st.heavyCount >= 1) {
+          reasonTag = `${st.name}稳健 · 依托主力`;
+        }
       }
 
       dynamicCandidates.push({
@@ -1147,13 +1902,31 @@
         allyCount: ac,
         points: ctrlPts,
         score,
-        label: `★ ${reasonTag}`,
+        policy,
+        reason: reasonTag,
       });
     }
 
     dynamicCandidates.sort((a, b) => b.score - a.score);
-    const bestDyn = dynamicCandidates[0];
-    if (bestDyn) {
+    const ranked = dynamicCandidates.filter((c) => Number.isFinite(c.score));
+    const primary = ranked[0] || null;
+    let alternate = null;
+    if (primary) {
+      const pEnd = primary.points[primary.points.length - 1];
+      const validAlts = ranked.slice(1).filter((cand) => {
+        if (cand.lane === primary.lane) return false;
+        const cEnd = cand.points[cand.points.length - 1];
+        return Math.hypot(pEnd[0] - cEnd[0], pEnd[1] - cEnd[1]) >= baseHalf * 0.55;
+      });
+      if (primary.policy === "fast_flank_cut") {
+        alternate = validAlts.find((c) => c.policy === "follow_main_push") || validAlts[0] || null;
+      } else {
+        alternate = validAlts[0] || null;
+      }
+    }
+
+    const bestDyn = primary;
+    if (bestDyn && (tacState === "contested" || tacState === "defensive")) {
       const avoidDangerLane = lanes
         .filter((l) => l !== bestDyn.lane && laneStats[l].dangerWrecks > 0)
         .map((l) => ({ lane: l, ...laneStats[l] }))
@@ -1165,94 +1938,93 @@
 
       const chosenSt = laneStats[bestDyn.lane];
       if (avoidDangerLane && chosenSt.allyCount <= 1.0) {
-        bestDyn.label = `★ 避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}补防`;
+        bestDyn.reason = `避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}补防`;
       } else if (avoidDangerLane) {
-        bestDyn.label = `★ 避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}支援`;
+        bestDyn.reason = `避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}支援`;
       } else if (crowdedLane && chosenSt.allyCount <= 1.0) {
-        bestDyn.label = `★ 避开${crowdedLane.name}偏挤 · ${bestDyn.laneName}可补防`;
+        bestDyn.reason = `避开${crowdedLane.name}偏挤 · ${bestDyn.laneName}可补防`;
       }
       bestDyn._avoidDangerLane = avoidDangerLane || null;
       bestDyn._crowdedLane = crowdedLane || null;
     }
-    const dynamicRoutes = bestDyn ? [bestDyn] : [];
-
-    // Also evaluate visible static reference routes ONLY if aligned with current spawn -> enemy direction and chosen lane
-    const staticCandidates = [];
-    for (const layer of vectorLayers || []) {
-      if (!layer || !layer.visible) continue;
-      const elems = Array.isArray(layer.elements) ? layer.elements : [];
-      elems.forEach((el, idx) => {
-        if (!el || (el.kind !== "polyline" && el.kind !== "curve") || !Array.isArray(el.points) || el.points.length < 2) {
-          return;
-        }
-        const pts = el.points;
-        const start = pts[0];
-        const mid = pts[Math.floor(pts.length / 2)];
-        const end = pts[pts.length - 1];
-        const vdx = end[0] - start[0];
-        const vdy = end[1] - start[1];
-        const vlen = Math.hypot(vdx, vdy);
-        if (vlen < 0.04) return;
-        const align = (vdx * axX + vdy * axY) / vlen;
-        if (align <= 0.2) return; // filter out opposite-spawn / reverse routes
-
-        const midLane = classifyLane(toLocal(mid[0], mid[1]).lat);
-        if (bestDyn && midLane !== bestDyn.lane) return;
-        const laneAc = laneStats[midLane].allyCount;
-
-        let dangerHits = 0;
-        for (const dz of activeDangerZones) {
-          for (const p of pts) {
-            if (Math.hypot(p[0] - dz.x, p[1] - dz.y) <= dz.radiusNorm) {
-              dangerHits += 1;
-              break;
-            }
-          }
-        }
-
-        let sScore = align * 1.4;
-        if (laneAc <= 1.0) sScore += tier === "conservative" ? 0.2 : 2.6;
-        else if (laneAc >= 4.0) sScore -= 2.8;
-        else if (laneAc >= 3.0) sScore -= 1.2;
-        else sScore += 1.0;
-
-        const isFlank = layer.category === "flank" || /绕|侧|flank|偷/i.test(String(el.label || "") + String(layer.name || ""));
-        if (isFlank && isFast) sScore += 1.0;
-        sScore -= dangerHits * 3.5;
-        sScore -= Math.hypot(start[0] - origin.x, start[1] - origin.y) * 1.1;
-
-        staticCandidates.push({ key: `${layer.id}:${idx}`, score: sScore });
-      });
+    if (primary) {
+      primary.role = "primary";
+      const prefix = primary.policy === "tactical_retreat" ? "★ 战术回撤" : "★ 推荐路线";
+      primary.label = `${prefix} · ${primary.reason}`;
     }
+    if (alternate) {
+      alternate.role = "alternate";
+      if (isRetreatMode) {
+        alternate.label = `备选 · 后撤依托${alternate.laneName}掩体`;
+      } else if (tacState === "stalled_hold") {
+        alternate.label = `备选 · ${alternate.laneName}侧翼防反推`;
+      } else {
+        alternate.label = `备选 · ${alternate.reason}`;
+      }
+    }
+    const dynamicRoutes = [];
+    if (alternate) dynamicRoutes.push(alternate); // drawn first => below primary
+    if (primary) dynamicRoutes.push(primary);
 
-    staticCandidates.sort((a, b) => b.score - a.score);
     const ids = new Set();
-    if (staticCandidates[0] && staticCandidates[0].score > 0) {
-      ids.add(staticCandidates[0].key);
-    }
 
-    const vName = playerMeta && playerMeta.shortName ? playerMeta.shortName : (airMode ? "当前战机" : "当前载具");
+    const vName = playerMeta && playerMeta.shortName ? playerMeta.shortName : airMode ? "当前战机" : "当前载具";
     const unitNoun = airMode ? "机" : "人";
     const modePrefix = airMode ? "空域 " : "";
     const summary = `${modePrefix}左${laneStats.left.allyCount.toFixed(1)}/中${laneStats.center.allyCount.toFixed(1)}/右${laneStats.right.allyCount.toFixed(1)}${unitNoun}`;
     let tip = "";
     if (bestDyn) {
-      const parts = [];
-      if (bestDyn._avoidDangerLane) {
-        parts.push(`避开${bestDyn._avoidDangerLane.name}高危(×${bestDyn._avoidDangerLane.dangerWrecks})`);
+      if (tacState === "collapse_retreat") {
+        tip = `${vName} (${summary} · 前线速减) · 策略：${bestDyn.reason}`;
+      } else if (tacState === "stalled_hold") {
+        tip = `${vName} (${summary} · 推进受阻) · 策略：${bestDyn.reason}`;
+      } else if (tacState === "dominating") {
+        const capTag = m.totalCaps > 0 && m.friendlyCaps === m.totalCaps ? "三点全控" : "优势压制";
+        tip = `${vName} (${summary} · ${capTag}) · 策略：${bestDyn.reason}`;
+      } else {
+        const parts = [];
+        if (bestDyn._avoidDangerLane) {
+          parts.push(`避开${bestDyn._avoidDangerLane.name}高危(×${bestDyn._avoidDangerLane.dangerWrecks})`);
+        }
+        if (bestDyn._crowdedLane) {
+          parts.push(`${bestDyn._crowdedLane.name}偏挤`);
+        }
+        const action =
+          bestDyn.allyCount <= 1.0 ? `可考虑走${bestDyn.laneName}补防` : `可走${bestDyn.laneName}交叉支援`;
+        parts.push(action);
+        tip = `${vName} (${summary}) · 参考：${parts.join("，")}`;
       }
-      if (bestDyn._crowdedLane) {
-        parts.push(`${bestDyn._crowdedLane.name}偏挤`);
-      }
-      const action =
-        bestDyn.allyCount <= 1.0
-          ? `可考虑走${bestDyn.laneName}补防`
-          : `可走${bestDyn.laneName}交叉支援`;
-      parts.push(action);
-      tip = `${vName} (${summary}) · 参考：${parts.join("，")}`;
     }
 
-    return { ids, dynamicRoutes, bestId: bestDyn ? bestDyn.id : "", tip };
+    return {
+      ids,
+      dynamicRoutes,
+      allCandidates: dynamicCandidates,
+      bestId: primary ? primary.id : "",
+      alternateId: alternate ? alternate.id : "",
+      tip,
+      tacticalState: tacState,
+      subReason: ts.subReason,
+      policy: primary ? primary.policy : "",
+      nextMomentumState: ts.nextState,
+      momentumMetrics: m,
+      geometry: {
+        layout,
+        baseHalf,
+        flankLatMag,
+        hardLatLimit,
+        latMid,
+        aRef,
+        eRef,
+        eSource,
+        center: { x: centerX, y: centerY },
+        axis: { x: axX, y: axY },
+        lat: { x: latX, y: latY },
+        fwdMin,
+        fwdMax,
+        endFwdMax,
+      },
+    };
   }
 
   global.WTTacticalEngine = {
@@ -1268,6 +2040,10 @@
     computeDangerFade,
     computeDangerZones,
     computeFrontline,
+    resolveAllyLossQueue,
+    extractGroundSpawns,
+    createMomentumState,
+    evaluateTacticalState,
     recommendRoutes,
   };
 })(window);

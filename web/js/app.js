@@ -10,6 +10,22 @@
   const standbyLanBar = document.getElementById("standbyLanBar");
   const btnCopyLanUrl = document.getElementById("btnCopyLanUrl");
   const btnSwitchLanUrl = document.getElementById("btnSwitchLanUrl");
+  const sidebarLanBox = document.getElementById("sidebarLanBox");
+  const btnSidebarCopyLan = document.getElementById("btnSidebarCopyLan");
+  const btnSidebarSwitchLan = document.getElementById("btnSidebarSwitchLan");
+  const btnSidebarRefreshLan = document.getElementById("btnSidebarRefreshLan");
+  const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+  const mobileQuickBar = document.getElementById("mobileQuickBar");
+  const mobilePolicyStrip = document.getElementById("mobilePolicyStrip");
+  const mobileDrawToolsStrip = document.getElementById("mobileDrawToolsStrip");
+  const btnMobileFinishLine = document.getElementById("btnMobileFinishLine");
+  const btnMobileSaveRoutes = document.getElementById("btnMobileSaveRoutes");
+  const btnMobileStrategy = document.getElementById("btnMobileStrategy");
+  const btnMobileFollow = document.getElementById("btnMobileFollow");
+  const btnMobileDraw = document.getElementById("btnMobileDraw");
+  const btnMobileUndo = document.getElementById("btnMobileUndo");
+  const btnMobileClearDraw = document.getElementById("btnMobileClearDraw");
+  const historyDetailDetails = document.getElementById("historyDetailDetails");
 
   const hudStatusDot = document.getElementById("hudStatusDot");
   const hudMapName = document.getElementById("hudMapName");
@@ -146,10 +162,21 @@
   const kpiDeltaScore = document.getElementById("kpiDeltaScore");
   const kpiTrendText = document.getElementById("kpiTrendText");
   const kpiAvgScore = document.getElementById("kpiAvgScore");
+  const kpiSessionSub = document.getElementById("kpiSessionSub");
+  const historyAlertBar = document.getElementById("historyAlertBar");
+  const historyAlertText = document.getElementById("historyAlertText");
+  const btnAlertSwitchConservative = document.getElementById("btnAlertSwitchConservative");
   const latestCommentBox = document.getElementById("latestCommentBox");
+  const latestMetaRow = document.getElementById("latestMetaRow");
+  const historyScopeGroup = document.getElementById("historyScopeGroup");
   const scoreTrendCanvas = document.getElementById("scoreTrendCanvas");
+  const scoreTrendTooltip = document.getElementById("scoreTrendTooltip");
+  const historyViewTabs = document.getElementById("historyViewTabs");
+  const historyTableHead = document.getElementById("historyTableHead");
   const historyTableBody = document.getElementById("historyTableBody");
   const btnCopyMatchSummary = document.getElementById("btnCopyMatchSummary");
+  const btnCopySessionSummary = document.getElementById("btnCopySessionSummary");
+  const btnExportHistoryCsv = document.getElementById("btnExportHistoryCsv");
   const btnClearHistory = document.getElementById("btnClearHistory");
   const chkAiEnabled = document.getElementById("chkAiEnabled");
   const inputAiBaseUrl = document.getElementById("inputAiBaseUrl");
@@ -188,7 +215,45 @@
     sidebarAutoHidden: false,
   };
 
+  function isMobileClient() {
+    const narrow = window.innerWidth <= 900;
+    const coarse =
+      typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    return narrow || (coarse && window.innerWidth <= 1024);
+  }
+
+  function syncDeviceClasses() {
+    const touch =
+      (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) ||
+      "ontouchstart" in window ||
+      (navigator.maxTouchPoints || 0) > 0;
+    const mob = isMobileClient();
+    document.documentElement.classList.toggle("is-touch", Boolean(touch));
+    document.documentElement.classList.toggle("is-mobile", Boolean(mob));
+    if (btnRestoreSidebar) {
+      btnRestoreSidebar.textContent = mob ? "面板" : "[H] 显示面板";
+    }
+    if (historyDetailDetails) {
+      if (mob && !historyDetailDetails.dataset.userToggled) {
+        historyDetailDetails.open = false;
+      } else if (!mob) {
+        historyDetailDetails.open = true;
+      }
+    }
+  }
+  syncDeviceClasses();
+  if (historyDetailDetails) {
+    historyDetailDetails.addEventListener("toggle", () => {
+      historyDetailDetails.dataset.userToggled = "1";
+    });
+  }
+
   let headingUpSuspended = false;
+  let lastRecTipText = "";
+  let lastRecPolicy = "";
+  let lastRecTier = "off";
+  const STRATEGY_ORDER = ["off", "conservative", "balanced", "aggressive"];
+  const STRATEGY_SHORT = { off: "策略:关", conservative: "策略:保", balanced: "策略:平", aggressive: "策略:激" };
 
   const ALLY_ALERT_STORAGE_KEY = "wt_tactical_ally_alert_v1";
   const ALLY_ALERT_SOUND_COOLDOWN_MS = 2500;
@@ -242,12 +307,17 @@
   let currentTheme = "default";
   let customAlertAudio = null;
   let laowuAudio = null;
-  try {
-    laowuAudio = new Audio("/assets/audio/laowu_cat.mp3");
-    laowuAudio.preload = "auto";
-    laowuAudio.volume = 0.92;
-  } catch (_) {
-    laowuAudio = null;
+  function getLaowuAudio() {
+    if (!laowuAudio) {
+      try {
+        laowuAudio = new Audio("/assets/audio/laowu_cat.mp3");
+        laowuAudio.preload = "none";
+        laowuAudio.volume = 0.92;
+      } catch (_) {
+        laowuAudio = null;
+      }
+    }
+    return laowuAudio;
   }
 
   function playLaowuFallback() {
@@ -287,10 +357,11 @@
 
   function playBuiltinAlertSound() {
     if (currentTheme === "kimi") {
-      if (laowuAudio) {
+      const catAudio = getLaowuAudio();
+      if (catAudio) {
         try {
-          laowuAudio.currentTime = 0;
-          const p = laowuAudio.play();
+          catAudio.currentTime = 0;
+          const p = catAudio.play();
           if (p && typeof p.catch === "function") {
             p.catch(() => playLaowuFallback());
           }
@@ -407,6 +478,7 @@
         tacticalCanvas.setHeadingUp(false);
         syncHeadingUpHint();
       }
+      syncMobileQuickBar();
     },
     onWaypointChange(wp, distMeters) {
       if (!wp) {
@@ -454,6 +526,7 @@
       }
       if (matchStats.active) {
         matchStats.nearbyAllyLosses += evt ? Math.max(1, Number(evt.count) || 1) : 1;
+        matchStats.recentAllyLossUntil = Date.now() + 25000;
       }
       const now = Date.now();
       if (now - lastAllyAlertToastAt >= ALLY_ALERT_SOUND_COOLDOWN_MS && evt && evt.nearest) {
@@ -464,7 +537,10 @@
         showToast(`近距友军消失：${n.distM}m${dir}${extra}`, true);
       }
     },
-    onRecommendationChange(tip, tier) {
+    onRecommendationChange(tip, tier, meta) {
+      lastRecTier = tier || "off";
+      lastRecTipText = tip || "";
+      lastRecPolicy = (meta && meta.policy) || "";
       if (!tier || tier === "off" || !tip) {
         strategyTipBanner.classList.add("hidden");
         strategyTipBanner.textContent = "";
@@ -472,6 +548,7 @@
         strategyTipBanner.textContent = tip;
         strategyTipBanner.classList.remove("hidden");
       }
+      syncMobileQuickBar();
     },
     onSelfWreck(wk) {
       if (
@@ -483,6 +560,7 @@
       }
       if (matchStats.active) {
         matchStats.selfDeaths += 1;
+        matchStats.currentLifeSec = 0;
       }
       if (wk) {
         showToast(`已标记己方残骸 #${wk.seq}${wk.model ? " · " + wk.model : ""}`, true);
@@ -530,10 +608,12 @@
       syncCanvasLayers();
       renderLayerLists();
       renderElementsList();
+      syncMobileQuickBar();
     },
     onDraftChange(draft) {
       tacticalCanvas.setEditorDraft(draft);
       updateDrawBanner();
+      syncMobileQuickBar();
     },
     onToolChange(tool) {
       tacticalCanvas.setDrawMode(tool);
@@ -541,6 +621,7 @@
         btn.classList.toggle("active", btn.dataset.tool === tool);
       });
       updateDrawBanner();
+      syncMobileQuickBar();
     },
     onToast(msg) {
       showToast(msg, false);
@@ -865,15 +946,31 @@
   }
 
   async function loadRoutes() {
-    const resp = await fetch("/api/routes", { cache: "no-store" });
+    const resp = await fetch("/api/routes", { cache: "no-cache" });
     if (!resp.ok) throw new Error("无法加载走线配置");
     const data = await resp.json();
     state.routesConfig = data.config || { maps: {} };
     state.availableOverlays = data.available_overlays || [];
+    if (
+      state.latestLive &&
+      state.latestLive.status === "active" &&
+      !state.manualMapOverride &&
+      !state.activeMapId &&
+      state.latestLive.matched_map_id &&
+      state.routesConfig.maps?.[state.latestLive.matched_map_id]
+    ) {
+      state.activeMapId = state.latestLive.matched_map_id;
+    }
     populateMapSelect();
     syncCanvasLayers();
     renderLayerLists();
     renderElementsList();
+    if (state.latestLive && state.latestLive.status === "active") {
+      const entry = getActiveMapEntry();
+      if (entry && entry.name) {
+        hudMapName.textContent = entry.name;
+      }
+    }
   }
 
   async function saveCurrentMapRoutes() {
@@ -1047,68 +1144,127 @@
   }
 
   let lanAccessUrls = [];
+  let lanAccessEntries = [];
   let lanAccessIdx = 0;
   let lanCopyResetTimer = null;
 
-  function renderStandbyLanBar(urls) {
-    if (!standbyLanBar || !btnCopyLanUrl) return;
+  function formatLanDisplay(idx) {
+    const entry = lanAccessEntries[idx];
+    if (entry && entry.url) {
+      return entry.label ? `[${entry.label}] ${entry.url}` : entry.url;
+    }
+    return lanAccessUrls[idx] || "";
+  }
+
+  function renderStandbyLanBar(urls, entries) {
+    if (Array.isArray(entries)) {
+      lanAccessEntries = entries.filter((e) => e && typeof e.url === "string" && e.url.trim());
+    }
     if (Array.isArray(urls)) {
       lanAccessUrls = urls.filter((u) => typeof u === "string" && u.trim());
-    }
-    if (lanAccessUrls.length === 0) {
-      standbyLanBar.classList.add("hidden");
-      return;
+    } else if (lanAccessEntries.length > 0 && lanAccessUrls.length === 0) {
+      lanAccessUrls = lanAccessEntries.map((e) => e.url);
     }
     if (lanAccessIdx >= lanAccessUrls.length) lanAccessIdx = 0;
-    const activeUrl = lanAccessUrls[lanAccessIdx];
-    btnCopyLanUrl.textContent = activeUrl;
-    standbyLanBar.classList.remove("hidden");
-    if (btnSwitchLanUrl) {
-      btnSwitchLanUrl.classList.toggle("hidden", lanAccessUrls.length <= 1);
+    const activeUrl = lanAccessUrls[lanAccessIdx] || "";
+    const displayLabel = formatLanDisplay(lanAccessIdx);
+
+    if (standbyLanBar && btnCopyLanUrl) {
+      if (!activeUrl) {
+        standbyLanBar.classList.add("hidden");
+      } else {
+        btnCopyLanUrl.textContent = displayLabel;
+        standbyLanBar.classList.remove("hidden");
+        if (btnSwitchLanUrl) {
+          btnSwitchLanUrl.classList.toggle("hidden", lanAccessUrls.length <= 1);
+        }
+      }
+    }
+    if (sidebarLanBox && btnSidebarCopyLan) {
+      if (!activeUrl) {
+        sidebarLanBox.classList.add("hidden");
+      } else {
+        btnSidebarCopyLan.textContent = displayLabel;
+        sidebarLanBox.classList.remove("hidden");
+        if (btnSidebarSwitchLan) {
+          btnSidebarSwitchLan.classList.toggle("hidden", lanAccessUrls.length <= 1);
+        }
+      }
+    }
+  }
+
+  async function copyActiveLanUrl() {
+    const url = lanAccessUrls[lanAccessIdx];
+    if (!url) return;
+    const ok = await copyTextToClipboard(url);
+    if (ok) {
+      clearTimeout(lanCopyResetTimer);
+      if (btnCopyLanUrl) btnCopyLanUrl.textContent = "已复制 ✓";
+      if (btnSidebarCopyLan) btnSidebarCopyLan.textContent = "已复制 ✓";
+      lanCopyResetTimer = setTimeout(() => {
+        const displayLabel = formatLanDisplay(lanAccessIdx);
+        if (displayLabel) {
+          if (btnCopyLanUrl) btnCopyLanUrl.textContent = displayLabel;
+          if (btnSidebarCopyLan) btnSidebarCopyLan.textContent = displayLabel;
+        }
+      }, 1400);
+      showToast(`已复制手机访问链接：${url}`, false);
+    } else {
+      showToast("复制失败，请手动选中复制", true);
     }
   }
 
   if (btnCopyLanUrl) {
-    btnCopyLanUrl.addEventListener("click", async () => {
-      const url = lanAccessUrls[lanAccessIdx];
-      if (!url) return;
-      const ok = await copyTextToClipboard(url);
-      if (ok) {
-        clearTimeout(lanCopyResetTimer);
-        btnCopyLanUrl.textContent = "已复制 ✓";
-        lanCopyResetTimer = setTimeout(() => {
-          if (lanAccessUrls[lanAccessIdx]) {
-            btnCopyLanUrl.textContent = lanAccessUrls[lanAccessIdx];
-          }
-        }, 1400);
-        showToast(`已复制局域网访问链接：${url}`, false);
-      } else {
-        showToast("复制失败，请手动选中复制", true);
-      }
-    });
+    btnCopyLanUrl.addEventListener("click", copyActiveLanUrl);
+  }
+  if (btnSidebarCopyLan) {
+    btnSidebarCopyLan.addEventListener("click", copyActiveLanUrl);
+  }
+
+  function cycleLanUrl() {
+    if (lanAccessUrls.length <= 1) return;
+    lanAccessIdx = (lanAccessIdx + 1) % lanAccessUrls.length;
+    renderStandbyLanBar();
   }
 
   if (btnSwitchLanUrl) {
-    btnSwitchLanUrl.addEventListener("click", () => {
-      if (lanAccessUrls.length <= 1) return;
-      lanAccessIdx = (lanAccessIdx + 1) % lanAccessUrls.length;
-      renderStandbyLanBar();
+    btnSwitchLanUrl.addEventListener("click", cycleLanUrl);
+  }
+  if (btnSidebarSwitchLan) {
+    btnSidebarSwitchLan.addEventListener("click", cycleLanUrl);
+  }
+
+  async function refreshNetworkInfo(forceRefresh) {
+    try {
+      const resp = await fetch(forceRefresh ? "/api/network?refresh=1" : "/api/network", {
+        cache: "no-store",
+      });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && (Array.isArray(data.lan_urls) || Array.isArray(data.lan_entries))) {
+        renderStandbyLanBar(data.lan_urls, data.lan_entries);
+      }
+    } catch (_) {
+      /* ignore network probe error */
+    }
+  }
+
+  if (btnSidebarRefreshLan) {
+    btnSidebarRefreshLan.addEventListener("click", async () => {
+      await refreshNetworkInfo(true);
+      showToast(
+        lanAccessUrls.length > 0 ? `已刷新可用地址 (${lanAccessUrls.length} 个)` : "暂未检测到局域网/热点地址",
+        lanAccessUrls.length === 0
+      );
     });
   }
 
-  fetch("/api/network", { cache: "no-store" })
-    .then((resp) => (resp.ok ? resp.json() : null))
-    .then((data) => {
-      if (data && Array.isArray(data.lan_urls)) {
-        renderStandbyLanBar(data.lan_urls);
-      }
-    })
-    .catch(() => {});
+  refreshNetworkInfo(false);
 
   function updateUIWithState(live) {
     state.latestLive = live;
-    if (lanAccessUrls.length === 0 && live && live.network && Array.isArray(live.network.lan_urls)) {
-      renderStandbyLanBar(live.network.lan_urls);
+    if (lanAccessUrls.length === 0 && live && live.network && (Array.isArray(live.network.lan_urls) || Array.isArray(live.network.lan_entries))) {
+      renderStandbyLanBar(live.network.lan_urls, live.network.lan_entries);
     }
     consumeTargetControl(live);
 
@@ -1116,7 +1272,7 @@
       state.defaultsApplied = true;
       const d = live.ui_defaults;
       state.pollMs = Math.max(80, Math.round(1000 / (Number(d.poll_hz) || 8)));
-      pollRateBadge.textContent = `${d.poll_hz || 8} Hz`;
+      syncPollRateBadge();
       chkShowAllies.checked = d.show_allies !== false;
       chkShowEnemies.checked = d.show_enemies !== false;
       chkShowCaps.checked = d.show_caps !== false;
@@ -1126,6 +1282,7 @@
       tacticalCanvas.showCaps = chkShowCaps.checked;
       tacticalCanvas.showSpawns = chkShowSpawns.checked;
       tacticalCanvas.setTrailMaxLength(d.player_trail_length || 45);
+      tacticalCanvas.markDirty();
     }
 
     const isActive = live.status === "active";
@@ -1158,11 +1315,18 @@
       hudGearBadge.classList.add("hidden");
 
       if (!state.previewOffline) {
-        standbyOverlay.classList.remove("hidden");
+        if (standbyOverlay.classList.contains("hidden")) {
+          standbyOverlay.classList.remove("hidden");
+        }
         hudMapName.textContent = "等待对局...";
-        standbySubtitle.innerHTML = "正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。";
+        if (standbySubtitle.dataset.mode !== "listening") {
+          standbySubtitle.dataset.mode = "listening";
+          standbySubtitle.innerHTML = "正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。";
+        }
+        tacticalCanvas.setStandbyPaused(true);
       } else {
         standbyOverlay.classList.add("hidden");
+        tacticalCanvas.setStandbyPaused(false);
         const entry = getActiveMapEntry();
         hudMapName.textContent = entry ? entry.name : "离线走线预览";
       }
@@ -1174,14 +1338,16 @@
           tacticalCanvas.clearMapImage();
           tacticalCanvas.clearPlayerTrail();
           tacticalCanvas.clearTargetLock();
+          tacticalCanvas.resetBattleModeLock();
         }
-        tacticalCanvas.resetBattleModeLock();
         tacticalCanvas.updateLiveState({ objects: [], map_info: null, in_match: false });
       }
+      syncMobileQuickBar();
       return;
     }
 
     // Active match!
+    tacticalCanvas.setStandbyPaused(false);
     state.previewOffline = false;
     standbyOverlay.classList.add("hidden");
     hudStatusDot.className = live.mock_mode ? "status-dot mock" : "status-dot active";
@@ -1272,6 +1438,9 @@
 
     const entry = getActiveMapEntry();
     hudMapName.textContent = entry ? entry.name : "未识别地图（可在右侧绑定）";
+    if (entry && entry.name) {
+      maybeNotifyPainMap(entry.name, live);
+    }
 
     if (live.mock_mode) {
       hudMatchBadge.className = "badge badge-cyan";
@@ -1315,9 +1484,35 @@
 
     tacticalCanvas.updateLiveState(live);
     updateMatchStatsFromLive(live, entry);
+    syncMobileQuickBar();
+  }
+
+  let pollTimer = null;
+  let pollInFlight = false;
+
+  function getAdaptivePollMs() {
+    const mobile = isMobileClient();
+    if (document.hidden) {
+      return mobile ? 1500 : 400;
+    }
+    if (mobile) {
+      const active = state.latestLive && state.latestLive.status === "active";
+      return active ? Math.max(250, state.pollMs) : 800;
+    }
+    return state.pollMs;
+  }
+
+  function syncPollRateBadge() {
+    if (!pollRateBadge) return;
+    const ms = getAdaptivePollMs();
+    const hz = Math.max(1, Math.round(1000 / ms));
+    pollRateBadge.textContent = `${hz} Hz`;
   }
 
   async function pollLoop() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    clearTimeout(pollTimer);
     try {
       const resp = await fetch("/api/state", { cache: "no-store" });
       if (resp.ok) {
@@ -1330,25 +1525,52 @@
     } catch (_) {
       hudStatusDot.className = "status-dot offline";
       freshnessBadge.classList.add("hidden");
-      standbySubtitle.textContent = "与本地后端服务 (127.0.0.1:8123) 断开连接，正在重连...";
+      if (standbySubtitle.dataset.mode !== "offline") {
+        standbySubtitle.dataset.mode = "offline";
+        standbySubtitle.textContent = "与后端服务断开连接，正在重连...";
+      }
     } finally {
-      setTimeout(pollLoop, state.pollMs);
+      pollInFlight = false;
+      syncPollRateBadge();
+      pollTimer = setTimeout(pollLoop, getAdaptivePollMs());
     }
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) {
+      tacticalCanvas.markDirty();
+      clearTimeout(pollTimer);
+      pollLoop();
+    } else {
+      syncPollRateBadge();
+    }
+  });
+
+  function syncSidebarBackdrop() {
+    if (!sidebarBackdrop) return;
+    const openOnMobile = isMobileClient() && !appShell.classList.contains("sidebar-hidden");
+    sidebarBackdrop.classList.toggle("hidden", !openOnMobile);
   }
 
   function toggleSidebarHidden() {
     const hidden = appShell.classList.toggle("sidebar-hidden");
     btnRestoreSidebar.classList.toggle("hidden", !hidden);
     state.sidebarAutoHidden = false;
+    syncSidebarBackdrop();
     setTimeout(() => tacticalCanvas.resize(), 200);
   }
 
-  // Narrow screens (phone portrait/landscape, small windows) start with the
-  // sidebar collapsed so the map owns the full viewport; the floating pill reopens it.
-  const MOBILE_MAX_WIDTH = 900;
+  if (sidebarBackdrop) {
+    sidebarBackdrop.addEventListener("click", () => {
+      if (!appShell.classList.contains("sidebar-hidden")) {
+        toggleSidebarHidden();
+      }
+    });
+  }
 
   function applyResponsiveLayout() {
-    const narrow = window.innerWidth <= MOBILE_MAX_WIDTH;
+    syncDeviceClasses();
+    const narrow = isMobileClient();
     const wasNarrow = state.wasNarrow;
     state.wasNarrow = narrow;
     const hidden = appShell.classList.contains("sidebar-hidden");
@@ -1360,6 +1582,8 @@
         state.sidebarAutoHidden = true;
         setTimeout(() => tacticalCanvas.resize(), 200);
       }
+      syncSidebarBackdrop();
+      syncMobileQuickBar();
       return;
     }
 
@@ -1369,6 +1593,8 @@
       state.sidebarAutoHidden = false;
       setTimeout(() => tacticalCanvas.resize(), 200);
     }
+    syncSidebarBackdrop();
+    syncMobileQuickBar();
   }
 
   let layoutTimer = null;
@@ -1415,7 +1641,12 @@
   btnHideSidebar.addEventListener("click", toggleSidebarHidden);
   btnRestoreSidebar.addEventListener("click", toggleSidebarHidden);
   btnFullscreen.addEventListener("click", toggleFullscreen);
-  btnResetView.addEventListener("click", () => tacticalCanvas.resetView());
+  btnResetView.addEventListener("click", () => {
+    tacticalCanvas.resetView();
+    if (isMobileClient() && !appShell.classList.contains("sidebar-hidden")) {
+      toggleSidebarHidden();
+    }
+  });
 
   chkFollowPlayer.addEventListener("change", () => {
     tacticalCanvas.setFollowPlayer(chkFollowPlayer.checked);
@@ -1426,6 +1657,7 @@
       syncHeadingUpHint();
       showToast("车头朝上需要跟随玩家，已自动关闭");
     }
+    syncMobileQuickBar();
   });
 
   chkHeadingUp.addEventListener("change", () => {
@@ -1451,7 +1683,7 @@
   function buildLiveMapUrl(live) {
     const gen = encodeURIComponent(live?.map_generation ?? 0);
     const sig = encodeURIComponent(live?.map_signature || "");
-    return `/api/map.img?gen=${gen}&sig=${sig}&t=${Date.now()}`;
+    return sig ? `/api/map.img?gen=${gen}&sig=${sig}` : `/api/map.img?gen=${gen}&t=${Date.now()}`;
   }
 
   function loadLiveMapImage(live) {
@@ -1630,12 +1862,14 @@
       renderLayerLists();
     }
     standbyOverlay.classList.add("hidden");
+    tacticalCanvas.setStandbyPaused(false);
     const entry = getActiveMapEntry();
     hudMapName.textContent = entry ? entry.name : "离线走线预览";
     hudMatchBadge.className = "badge badge-amber";
     hudMatchBadge.textContent = "离线预览";
     tacticalCanvas.armAutoFit();
     loadPresetMapImage(state.activeMapId);
+    syncMobileQuickBar();
   });
 
   mapSelect.addEventListener("change", () => {
@@ -1646,6 +1880,9 @@
     renderLayerLists();
     tacticalCanvas.armAutoFit();
     loadPresetMapImage(state.activeMapId);
+    if (isMobileClient() && !appShell.classList.contains("sidebar-hidden")) {
+      toggleSidebarHidden();
+    }
   });
 
   btnBindCurrentMap.addEventListener("click", () => {
@@ -1710,11 +1947,11 @@
   });
 
   // Live unit toggles
-  chkShowAllies.addEventListener("change", () => { tacticalCanvas.showAllies = chkShowAllies.checked; });
-  chkShowEnemies.addEventListener("change", () => { tacticalCanvas.showEnemies = chkShowEnemies.checked; });
-  chkShowCaps.addEventListener("change", () => { tacticalCanvas.showCaps = chkShowCaps.checked; });
-  chkShowSpawns.addEventListener("change", () => { tacticalCanvas.showSpawns = chkShowSpawns.checked; });
-  chkShowTrail.addEventListener("change", () => { tacticalCanvas.showTrail = chkShowTrail.checked; });
+  chkShowAllies.addEventListener("change", () => { tacticalCanvas.showAllies = chkShowAllies.checked; tacticalCanvas.markDirty(); });
+  chkShowEnemies.addEventListener("change", () => { tacticalCanvas.showEnemies = chkShowEnemies.checked; tacticalCanvas.markDirty(); });
+  chkShowCaps.addEventListener("change", () => { tacticalCanvas.showCaps = chkShowCaps.checked; tacticalCanvas.markDirty(); });
+  chkShowSpawns.addEventListener("change", () => { tacticalCanvas.showSpawns = chkShowSpawns.checked; tacticalCanvas.markDirty(); });
+  chkShowTrail.addEventListener("change", () => { tacticalCanvas.showTrail = chkShowTrail.checked; tacticalCanvas.markDirty(); });
   chkShowFrontline.addEventListener("change", () => { tacticalCanvas.setShowFrontline(chkShowFrontline.checked); });
 
   const tierLabels = { off: "关闭", conservative: "保守", balanced: "平衡", aggressive: "激进" };
@@ -1727,6 +1964,7 @@
       strategyStatusBadge.textContent = tierLabels[tier] || "关闭";
       strategyStatusBadge.className = tier === "off" ? "badge badge-muted" : "badge badge-green";
       tacticalCanvas.setStrategyTier(tier);
+      syncMobileQuickBar();
     });
   });
 
@@ -1877,9 +2115,13 @@
     updateDrawBanner();
     if (next) {
       suspendHeadingUpForEditor();
+      if (isMobileClient() && !appShell.classList.contains("sidebar-hidden")) {
+        toggleSidebarHidden();
+      }
     } else {
       resumeHeadingUpAfterEditor();
     }
+    syncMobileQuickBar();
   });
 
   btnExitDrawBanner.addEventListener("click", () => {
@@ -1888,6 +2130,7 @@
     btnToggleDrawMode.textContent = "进入绘制";
     updateDrawBanner();
     resumeHeadingUpAfterEditor();
+    syncMobileQuickBar();
   });
 
   btnFinishLineBanner.addEventListener("click", () => routeEditor.finishLine());
@@ -2448,20 +2691,47 @@
   }
 
   // ---- 双轨对局打分、历史分数波动与可选外部 AI API ----
+  const TAG_LABELS = {
+    flank_anchor: "高压顶线",
+    iron_defender: "卡线牵制",
+    marathon_grinder: "满编拉锯",
+    clean_carry: "稳健续航",
+    recon_eye: "战场之眼",
+    cap_contributor: "据点推进",
+    mobile_flanker: "穿插游走",
+    fast_attrition: "节奏偏快",
+    low_presence: "后方休整",
+  };
+
   const matchStats = {
     active: false,
     startTs: 0,
+    lastActiveTs: 0,
+    matchSeq: 0,
     mapName: "",
     mapSignature: "",
     mapGeneration: null,
     mapId: "",
     standbySinceTs: 0,
     vehicle: "",
+    groundClass: "",
     distanceM: 0,
+    droneSec: 0,
+    droneCombatSec: 0,
     droneDistanceM: 0,
     maxSpeed: 0,
     selfDeaths: 0,
     nearbyAllyLosses: 0,
+    aliveSec: 0,
+    currentLifeSec: 0,
+    maxLifeSec: 0,
+    combatZoneSec: 0,
+    holdZoneSec: 0,
+    pressureSurviveSec: 0,
+    capPresenceSec: 0,
+    capFlipNearby: 0,
+    recentAllyLossUntil: 0,
+    prevCapHostile: {},
     lastPos: null,
     lastPosTs: 0,
     mapWidthM: 2048,
@@ -2471,21 +2741,182 @@
   let historyCache = { records: [], summary: { count: 0 } };
   let isSettlingMatch = false;
   let lastSettledRecord = null;
+  let historyScope = "all"; // "all" | "today" | "session"
+  let historyView = "detail"; // "detail" | "maps" | "vehicles"
+  let trendChartPoints = [];
+  let highlightedRecordId = "";
+  let lastPainMapNoticeKey = "";
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function isHostileCapColor(obj) {
+    if (!obj) return true;
+    if (Array.isArray(obj.color) && obj.color.length >= 3) {
+      const [r, g, b] = obj.color.map(Number);
+      if (b >= 150 && b > r + 35) return false;
+      return r >= 140 || (r >= 120 && g >= 120 && b >= 120);
+    }
+    const raw = String(obj.color || "").trim().toLowerCase();
+    if (!raw) return true;
+    if (raw.startsWith("#") && raw.length === 7) {
+      const r = parseInt(raw.slice(1, 3), 16);
+      const b = parseInt(raw.slice(5, 7), 16);
+      if (b >= 150 && b > r + 35) return false;
+      return true;
+    }
+    return !/blue|cyan|#00|#1|#2|#3/.test(raw);
+  }
+
+  function getRecEndedAt(r) {
+    return Number((r && (r.ended_at || r.timestamp)) || 0);
+  }
+
+  function getRecStartedAt(r) {
+    if (r && r.started_at) return Number(r.started_at);
+    const end = getRecEndedAt(r);
+    const dur = Number((r && r.duration_sec) || 0);
+    return end > 0 && dur > 0 ? Math.max(0, end - dur) : end;
+  }
+
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+
+  function formatDurShort(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}m${pad2(rem)}s`;
+  }
+
+  function formatMatchTimeCell(r) {
+    const endSec = getRecEndedAt(r);
+    const startSec = getRecStartedAt(r);
+    const dtEnd = new Date(endSec * 1000);
+    const dtStart = new Date(startSec * 1000);
+    const now = new Date();
+    const sameYear = dtEnd.getFullYear() === now.getFullYear();
+    const sameDay =
+      sameYear && dtEnd.getMonth() === now.getMonth() && dtEnd.getDate() === now.getDate();
+
+    const hm = `${pad2(dtEnd.getHours())}:${pad2(dtEnd.getMinutes())}`;
+    let main = hm;
+    if (!sameDay) {
+      const md = `${pad2(dtEnd.getMonth() + 1)}-${pad2(dtEnd.getDate())}`;
+      main = sameYear ? `${md} ${hm}` : `${dtEnd.getFullYear()}-${md}`;
+    }
+
+    const dur = Number((r && r.duration_sec) || 0);
+    const alive = Number((r && r.alive_sec) || 0);
+    let sub = dur > 0 ? formatDurShort(dur) : "--";
+    if (alive > 0 && dur > 0 && dur - alive > 20) {
+      sub = `活${Math.round(alive / 60)}m / ${Math.round(dur / 60)}m`;
+    }
+
+    const seqPrefix = r && r.match_seq ? `第${r.match_seq}局 · ` : "";
+    const startFull = `${dtStart.getFullYear()}-${pad2(dtStart.getMonth() + 1)}-${pad2(dtStart.getDate())} ${pad2(dtStart.getHours())}:${pad2(dtStart.getMinutes())}:${pad2(dtStart.getSeconds())}`;
+    const endTimeOnly = `${pad2(dtEnd.getHours())}:${pad2(dtEnd.getMinutes())}:${pad2(dtEnd.getSeconds())}`;
+    const aliveTip = alive > 0 ? `，存活${formatDurShort(alive)}` : "";
+    const title = `${seqPrefix}${startFull} ~ ${endTimeOnly}（历时${formatDurShort(dur)}${aliveTip}）`;
+    return { main, sub, title };
+  }
+
+  function formatDisplayVehicle(r) {
+    const raw = String((r && r.vehicle) || "").trim();
+    if (window.WTVehicleMeta && window.WTVehicleMeta.isPlaceholderVehicle?.(raw)) {
+      const lbl = r && r.ground_class && window.WTVehicleMeta.CLASS_LABELS?.[r.ground_class];
+      return { text: lbl ? `${lbl}(未知)` : "陆战(旧)", rawTitle: raw || "未知载具" };
+    }
+    return { text: raw || "--", rawTitle: raw || "未知载具" };
+  }
+
+  function formatBreakdownText(bd) {
+    if (!bd) return "";
+    const parts = [
+      `基准${bd.base ?? 55}`,
+      `生存+${bd.survival ?? 0}`,
+      `存在+${bd.presence ?? 0}`,
+      `承压+${bd.pressure ?? 0}`,
+    ];
+    if (bd.recon) parts.push(`侦察+${bd.recon}`);
+    if (bd.zero_death_bonus) parts.push(`零死+${bd.zero_death_bonus}`);
+    if (bd.death_penalty) parts.push(`战损${bd.death_penalty}`);
+    if (bd.low_active_adj) parts.push(`活跃${bd.low_active_adj}`);
+    if (bd.confidence_adj) parts.push(`平滑${bd.confidence_adj > 0 ? "+" + bd.confidence_adj : bd.confidence_adj}`);
+    return parts.join(" · ");
+  }
+
+  function filterRecordsByScope(recs, scope) {
+    if (!Array.isArray(recs) || recs.length === 0) return [];
+    if (scope === "today") {
+      const now = new Date();
+      return recs.filter((r) => {
+        const d = new Date(getRecEndedAt(r) * 1000);
+        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+      });
+    }
+    if (scope === "session") {
+      let startIdx = recs.length - 1;
+      for (let i = recs.length - 1; i > 0; i--) {
+        const gap = getRecStartedAt(recs[i]) - getRecEndedAt(recs[i - 1]);
+        if (gap > 1800) break;
+        startIdx = i - 1;
+      }
+      return recs.slice(startIdx);
+    }
+    return recs;
+  }
+
+  function maybeNotifyPainMap(mapName, live) {
+    if (!mapName || mapName === "未知地图") return;
+    const key = `${live.map_signature || ""}|${live.match?.seq ?? ""}|${mapName}`;
+    if (key === lastPainMapNoticeKey) return;
+    const recs = historyCache.records || [];
+    const same = recs.filter((r) => r.map_name === mapName);
+    if (same.length >= 3) {
+      const avg = same.reduce((s, r) => s + Number(r.score || 0), 0) / same.length;
+      if (avg < 58) {
+        lastPainMapNoticeKey = key;
+        showToast(`历史提示：${mapName} 近 ${same.length} 局均分 ${avg.toFixed(1)}，开局建议先稳健控线`, false);
+      }
+    }
+  }
 
   function resetMatchStats() {
     matchStats.active = false;
     matchStats.startTs = 0;
+    matchStats.lastActiveTs = 0;
+    matchStats.matchSeq = 0;
     matchStats.mapName = "";
     matchStats.mapSignature = "";
     matchStats.mapGeneration = null;
     matchStats.mapId = "";
     matchStats.standbySinceTs = 0;
     matchStats.vehicle = "";
+    matchStats.groundClass = "";
     matchStats.distanceM = 0;
+    matchStats.droneSec = 0;
+    matchStats.droneCombatSec = 0;
     matchStats.droneDistanceM = 0;
     matchStats.maxSpeed = 0;
     matchStats.selfDeaths = 0;
     matchStats.nearbyAllyLosses = 0;
+    matchStats.aliveSec = 0;
+    matchStats.currentLifeSec = 0;
+    matchStats.maxLifeSec = 0;
+    matchStats.combatZoneSec = 0;
+    matchStats.holdZoneSec = 0;
+    matchStats.pressureSurviveSec = 0;
+    matchStats.capPresenceSec = 0;
+    matchStats.capFlipNearby = 0;
+    matchStats.recentAllyLossUntil = 0;
+    matchStats.prevCapHostile = {};
     matchStats.lastPos = null;
     matchStats.lastPosTs = 0;
     matchStats.droneControlActive = false;
@@ -2493,19 +2924,41 @@
   }
 
   function updateMatchStatsFromLive(live, entry) {
+    const now = Date.now();
     if (!matchStats.active) {
       matchStats.active = true;
-      matchStats.startTs = Date.now();
+      matchStats.startTs = now;
+      matchStats.lastActiveTs = now;
+      matchStats.matchSeq = 0;
       matchStats.distanceM = 0;
+      matchStats.droneSec = 0;
+      matchStats.droneCombatSec = 0;
       matchStats.droneDistanceM = 0;
       matchStats.maxSpeed = 0;
       matchStats.selfDeaths = 0;
       matchStats.nearbyAllyLosses = 0;
+      matchStats.aliveSec = 0;
+      matchStats.currentLifeSec = 0;
+      matchStats.maxLifeSec = 0;
+      matchStats.combatZoneSec = 0;
+      matchStats.holdZoneSec = 0;
+      matchStats.pressureSurviveSec = 0;
+      matchStats.capPresenceSec = 0;
+      matchStats.capFlipNearby = 0;
+      matchStats.recentAllyLossUntil = 0;
+      matchStats.prevCapHostile = {};
       matchStats.lastPos = null;
       matchStats.lastPosTs = 0;
       matchStats.droneControlActive = false;
       matchStats.droneGraceUntil = 0;
     }
+    const prevActiveTs = matchStats.lastActiveTs || now;
+    const frameDtSec = Math.max(0.04, Math.min(1.5, (now - prevActiveTs) / 1000));
+    matchStats.lastActiveTs = now;
+    if (live.match && typeof live.match.seq === "number") {
+      matchStats.matchSeq = live.match.seq;
+    }
+
     matchStats.standbySinceTs = 0;
     matchStats.mapSignature = live.map_signature || matchStats.mapSignature;
     if (live.map_generation !== undefined && live.map_generation !== null) {
@@ -2513,9 +2966,9 @@
     }
     matchStats.mapId = live.matched_map_id || matchStats.mapId;
     matchStats.mapName = entry ? entry.name : (live.matched_map_id || "未知地图");
-    const now = Date.now();
     const tel = live.telemetry || {};
-    const player = Array.isArray(live.objects) ? live.objects.find((o) => o && o.role === "player") : null;
+    const objs = Array.isArray(live.objects) ? live.objects : [];
+    const player = objs.find((o) => o && o.role === "player");
     const speedKmh = typeof tel.speed_kmh === "number" ? tel.speed_kmh : 0;
     const droneWindow =
       matchStats.droneControlActive ||
@@ -2527,7 +2980,17 @@
       matchStats.mapWidthM = hint.width_m;
     }
 
-    if (player && typeof player.x === "number" && typeof player.y === "number") {
+    const playerValidOnMap = Boolean(
+      player &&
+        typeof player.x === "number" &&
+        typeof player.y === "number" &&
+        player.x >= 0 &&
+        player.x <= 1 &&
+        player.y >= 0 &&
+        player.y <= 1
+    );
+
+    if (playerValidOnMap) {
       if (matchStats.lastPos) {
         const dtSec = matchStats.lastPosTs ? (now - matchStats.lastPosTs) / 1000 : 0.125;
         const step = window.WTTacticalEngine?.classifyGroundStep?.({
@@ -2550,13 +3013,126 @@
     }
 
     if (droneWindow) {
+      if (playerValidOnMap && tel.valid !== false) {
+        matchStats.droneSec += frameDtSec;
+        matchStats.aliveSec += frameDtSec;
+        matchStats.currentLifeSec += frameDtSec;
+        if (matchStats.currentLifeSec > matchStats.maxLifeSec) {
+          matchStats.maxLifeSec = matchStats.currentLifeSec;
+        }
+        const mapW = matchStats.mapWidthM || 2048;
+        let droneFromSpawnM = Infinity;
+        let droneToCombatM = Infinity;
+        let hasCombatAnchors = false;
+        for (const o of objs) {
+          if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+          if (o.role === "spawn_ally") {
+            const dM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+            if (dM < droneFromSpawnM) droneFromSpawnM = dM;
+          } else if (o.role === "capture_zone" || o.role === "spawn_enemy" || o.role === "ally") {
+            hasCombatAnchors = true;
+            const dM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+            if (dM < droneToCombatM) droneToCombatM = dM;
+          }
+        }
+        const droneInReconRange =
+          (!Number.isFinite(droneFromSpawnM) || droneFromSpawnM > 120) &&
+          (!hasCombatAnchors || droneToCombatM <= 3000);
+
+        let parkedInCombat = false;
+        const parkedPos = tacticalCanvas.getLastGroundPlayerPos?.();
+        if (parkedPos) {
+          let minSpawnM = Infinity;
+          for (const o of objs) {
+            if (o && o.role === "spawn_ally" && typeof o.x === "number" && typeof o.y === "number") {
+              const dM = Math.hypot(parkedPos.x - o.x, parkedPos.y - o.y) * mapW;
+              if (dM < minSpawnM) minSpawnM = dM;
+            }
+          }
+          if (!Number.isFinite(minSpawnM) || minSpawnM > 120) {
+            parkedInCombat = true;
+          }
+        }
+        if (droneInReconRange) {
+          matchStats.droneCombatSec += frameDtSec;
+        }
+        if (droneInReconRange || parkedInCombat) {
+          matchStats.combatZoneSec += frameDtSec;
+        }
+      }
       return;
     }
-    if (tel.vehicle_type) {
+
+    if (playerValidOnMap && tel.valid !== false) {
+      matchStats.aliveSec += frameDtSec;
+      matchStats.currentLifeSec += frameDtSec;
+      if (matchStats.currentLifeSec > matchStats.maxLifeSec) {
+        matchStats.maxLifeSec = matchStats.currentLifeSec;
+      }
+
+      const mapW = matchStats.mapWidthM || 2048;
+      let minSpawnM = Infinity;
+      for (const o of objs) {
+        if (o && o.role === "spawn_ally" && typeof o.x === "number" && typeof o.y === "number") {
+          const dM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+          if (dM < minSpawnM) minSpawnM = dM;
+        }
+      }
+      const inCombat = !Number.isFinite(minSpawnM) || tacticalCanvas.airModeActive || minSpawnM > 120;
+      if (inCombat) {
+        matchStats.combatZoneSec += frameDtSec;
+        if (speedKmh < 12) {
+          matchStats.holdZoneSec += frameDtSec;
+        }
+      }
+
+      let inDanger = now <= matchStats.recentAllyLossUntil;
+      if (!inDanger && typeof tacticalCanvas.getDangerZones === "function") {
+        for (const dz of tacticalCanvas.getDangerZones()) {
+          if (dz && Math.hypot(player.x - dz.x, player.y - dz.y) * mapW <= 150) {
+            inDanger = true;
+            break;
+          }
+        }
+      }
+      if (inDanger) {
+        matchStats.pressureSurviveSec += frameDtSec;
+      }
+
+      let inCapZone = false;
+      for (const o of objs) {
+        if (!o || o.role !== "capture_zone" || typeof o.x !== "number" || typeof o.y !== "number") continue;
+        const dCapM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+        if (dCapM <= 100) {
+          inCapZone = true;
+        }
+        const capKey = `${Math.round(o.x * 20)}_${Math.round(o.y * 20)}`;
+        const hostileNow = isHostileCapColor(o);
+        const wasHostile = matchStats.prevCapHostile[capKey];
+        if (wasHostile === true && hostileNow === false && dCapM <= 120) {
+          matchStats.capFlipNearby += 1;
+        }
+        matchStats.prevCapHostile[capKey] = hostileNow;
+      }
+      if (inCapZone) {
+        matchStats.capPresenceSec += frameDtSec;
+      }
+    }
+
+    if (tel.vehicle_type || player?.icon) {
       const meta = window.WTVehicleMeta
-        ? window.WTVehicleMeta.resolvePlayerVehicle(tel.vehicle_type, "")
+        ? window.WTVehicleMeta.resolvePlayerVehicle(tel.vehicle_type, player ? player.icon : "")
         : null;
-      matchStats.vehicle = (meta && meta.shortName) || tel.vehicle_type;
+      if (meta) {
+        if (meta.groundClass) matchStats.groundClass = meta.groundClass;
+        if (!meta.isPlaceholder && meta.shortName) {
+          matchStats.vehicle = meta.shortName;
+        } else if (!matchStats.vehicle || window.WTVehicleMeta?.isPlaceholderVehicle?.(matchStats.vehicle)) {
+          matchStats.vehicle = meta.displayName || "陆战载具";
+        }
+      } else if (tel.vehicle_type && !window.WTVehicleMeta?.isPlaceholderVehicle?.(tel.vehicle_type)) {
+        matchStats.vehicle = tel.vehicle_type;
+      }
     }
     if (speedKmh > matchStats.maxSpeed && speedKmh < 115) {
       matchStats.maxSpeed = speedKmh;
@@ -2569,15 +3145,34 @@
       if (forceManual) showToast("当前未处于活跃对局中", true);
       return;
     }
-    const durSec = Math.max(1, Math.round((Date.now() - matchStats.startTs) / 1000));
+    const startedAtSec = Math.round((matchStats.startTs || Date.now()) / 1000);
+    const endedAtSec = Math.max(startedAtSec + 1, Math.round((matchStats.lastActiveTs || Date.now()) / 1000));
+    const durSec = Math.max(1, endedAtSec - startedAtSec);
+    const mapSigOrName = matchStats.mapSignature || matchStats.mapId || matchStats.mapName || "m";
+    const matchKey = `${mapSigOrName}_${Math.floor(startedAtSec / 60)}`;
     const payload = {
       map_name: matchStats.mapName || "未知地图",
-      vehicle: matchStats.vehicle || "未知载具",
+      vehicle: matchStats.vehicle || "陆战载具",
+      ground_class: matchStats.groundClass || "",
+      match_seq: matchStats.matchSeq || 0,
+      match_key: matchKey,
+      started_at: startedAtSec,
+      ended_at: endedAtSec,
       duration_sec: durSec,
       distance_m: Math.round(matchStats.distanceM),
       max_speed_kmh: matchStats.maxSpeed,
       self_deaths: matchStats.selfDeaths,
       nearby_ally_losses: matchStats.nearbyAllyLosses,
+      alive_sec: Math.round(matchStats.aliveSec),
+      max_life_sec: Math.round(matchStats.maxLifeSec),
+      combat_zone_sec: Math.round(matchStats.combatZoneSec),
+      hold_zone_sec: Math.round(matchStats.holdZoneSec),
+      pressure_survive_sec: Math.round(matchStats.pressureSurviveSec),
+      cap_presence_sec: Math.round(matchStats.capPresenceSec),
+      cap_flip_nearby: Math.round(matchStats.capFlipNearby),
+      drone_sec: Math.round(matchStats.droneSec),
+      drone_combat_sec: Math.round(matchStats.droneCombatSec),
+      drone_distance_m: Math.round(matchStats.droneDistanceM),
       strategy_tier: tacticalCanvas.strategyTier || "off",
     };
     const decision = window.WTTacticalEngine?.shouldRecordMatchSettlement
@@ -2638,6 +3233,8 @@
     const w = scoreTrendCanvas.width;
     const h = scoreTrendCanvas.height;
     ctx.clearRect(0, 0, w, h);
+    trendChartPoints = [];
+    if (scoreTrendTooltip) scoreTrendTooltip.classList.add("hidden");
 
     ctx.fillStyle = "rgba(10, 14, 22, 0.65)";
     ctx.fillRect(0, 0, w, h);
@@ -2646,11 +3243,11 @@
       ctx.fillStyle = "rgba(148, 163, 184, 0.7)";
       ctx.font = "12px 'Microsoft YaHei', sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText("暂无历史对局得分数据", w / 2, h / 2);
+      ctx.fillText("当前范围暂无历史对局得分数据", w / 2, h / 2);
       return;
     }
 
-    const recent = records.slice(-20);
+    const recent = records.slice(-24);
     const padL = 32;
     const padR = 16;
     const padT = 16;
@@ -2690,6 +3287,29 @@
       y: padT + plotH * (1 - Math.max(0, Math.min(100, r.score)) / 100),
       r,
     }));
+    trendChartPoints = pts;
+
+    // Session / cross-day separator lines
+    for (let i = 1; i < pts.length; i++) {
+      const gap = getRecStartedAt(pts[i].r) - getRecEndedAt(pts[i - 1].r);
+      const dPrev = new Date(getRecEndedAt(pts[i - 1].r) * 1000);
+      const dCurr = new Date(getRecEndedAt(pts[i].r) * 1000);
+      const crossDay =
+        dPrev.getFullYear() !== dCurr.getFullYear() ||
+        dPrev.getMonth() !== dCurr.getMonth() ||
+        dPrev.getDate() !== dCurr.getDate();
+      if (gap > 1800 || crossDay) {
+        const midX = (pts[i - 1].x + pts[i].x) / 2;
+        ctx.save();
+        ctx.strokeStyle = crossDay ? "rgba(250, 204, 21, 0.25)" : "rgba(148, 163, 184, 0.22)";
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(midX, padT);
+        ctx.lineTo(midX, h - padB);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     if (pts.length >= 2) {
       ctx.strokeStyle = "#38bdf8";
@@ -2700,17 +3320,206 @@
     }
 
     for (const p of pts) {
-      ctx.fillStyle = p.r.source === "ai" ? "#c084fc" : "#38bdf8";
-      ctx.strokeStyle = "#0b0f14";
-      ctx.lineWidth = 1.5;
+      const isLow = p.r.confidence === "low";
       ctx.beginPath();
       ctx.arc(p.x, p.y, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      if (isLow) {
+        ctx.fillStyle = "#0b0f14";
+        ctx.fill();
+        ctx.strokeStyle = p.r.source === "ai" ? "#c084fc" : "#38bdf8";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = p.r.source === "ai" ? "#c084fc" : "#38bdf8";
+        ctx.strokeStyle = "#0b0f14";
+        ctx.lineWidth = 1.5;
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+  }
+
+  function renderDetailTable(scopedRecs) {
+    historyTableHead.innerHTML = `
+      <tr>
+        <th>时间</th>
+        <th>地图</th>
+        <th>载具</th>
+        <th>得分</th>
+        <th>波动</th>
+        <th>来源</th>
+        <th>评语</th>
+      </tr>
+    `;
+    historyTableBody.innerHTML = "";
+    if (scopedRecs.length === 0) {
+      historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">当前范围暂无记录</td></tr>';
+      return;
+    }
+    const reversed = [...scopedRecs].reverse().slice(0, 40);
+    for (const r of reversed) {
+      const tr = document.createElement("tr");
+      tr.dataset.recordId = r.id;
+      if (highlightedRecordId && r.id === highlightedRecordId) {
+        tr.classList.add("row-highlight");
+      }
+      const tm = formatMatchTimeCell(r);
+      const veh = formatDisplayVehicle(r);
+      const deltaStr = r.delta > 0 ? `+${r.delta}` : String(r.delta || 0);
+      const srcLabel = r.source === "ai" ? "AI" : "规则";
+      const bdTip = formatBreakdownText(r.breakdown);
+      const tagsHtml = (Array.isArray(r.tags) ? r.tags : [])
+        .map((t) => `<span class="tag-chip">${escapeHtml(TAG_LABELS[t] || t)}</span>`)
+        .join("");
+      const winCls = r.manual_result === "win" ? "manual-res-btn is-win" : "manual-res-btn";
+      const lossCls = r.manual_result === "loss" ? "manual-res-btn is-loss" : "manual-res-btn";
+      tr.innerHTML = `
+        <td title="${escapeHtml(tm.title)}">
+          <div class="time-cell-main">${escapeHtml(tm.main)}</div>
+          <div class="time-cell-sub">${escapeHtml(tm.sub)}</div>
+        </td>
+        <td>${escapeHtml(r.map_name || "--")}</td>
+        <td title="${escapeHtml(veh.rawTitle)}">${escapeHtml(veh.text)}</td>
+        <td title="${escapeHtml(bdTip)}"><b>${r.score}</b></td>
+        <td>${escapeHtml(deltaStr)}</td>
+        <td>${srcLabel}</td>
+        <td>
+          <div>${escapeHtml(r.comment || "")}</div>
+          <div class="comment-tags-inline">
+            ${tagsHtml}
+            <button type="button" class="${winCls}" data-ann-id="${escapeHtml(r.id)}" data-ann-val="win" title="标记胜场">胜</button>
+            <button type="button" class="${lossCls}" data-ann-id="${escapeHtml(r.id)}" data-ann-val="loss" title="标记败场">负</button>
+          </div>
+        </td>
+      `;
+      historyTableBody.appendChild(tr);
+    }
+  }
+
+  function renderMapStatsTable(scopedRecs) {
+    historyTableHead.innerHTML = `
+      <tr>
+        <th>地图</th>
+        <th>场次</th>
+        <th>均分</th>
+        <th>单命均存</th>
+        <th>前线均时</th>
+        <th>最高 / 最低</th>
+        <th>体感评级</th>
+      </tr>
+    `;
+    historyTableBody.innerHTML = "";
+    if (scopedRecs.length === 0) {
+      historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">暂无统计数据</td></tr>';
+      return;
+    }
+    const groups = new Map();
+    for (const r of scopedRecs) {
+      const k = r.map_name || "未知地图";
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const rows = [...groups.entries()].map(([name, list]) => {
+      const n = list.length;
+      const avg = list.reduce((s, r) => s + r.score, 0) / n;
+      const lifeMin =
+        list.reduce((s, r) => {
+          const dur = Math.max(1, r.duration_sec || 1);
+          const alive = r.alive_sec > 0 ? r.alive_sec : dur * 0.9;
+          return s + alive / ((r.self_deaths || 0) + 1) / 60;
+        }, 0) / n;
+      const combatMin =
+        list.reduce((s, r) => {
+          const dur = Math.max(1, r.duration_sec || 1);
+          const c = r.combat_zone_sec > 0 ? r.combat_zone_sec : dur * 0.7;
+          return s + c / 60;
+        }, 0) / n;
+      const scores = list.map((r) => r.score);
+      return { name, n, avg, lifeMin, combatMin, hi: Math.max(...scores), lo: Math.min(...scores) };
+    });
+    rows.sort((a, b) => b.n - a.n || b.avg - a.avg);
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      let badge = '<span class="tag-chip tag-chip-muted">平稳</span>';
+      if (row.avg >= 78) badge = '<span class="tag-chip">拿手图</span>';
+      else if (row.avg <= 58) badge = '<span class="tag-chip" style="border-color:rgba(248,113,113,0.45);color:#fca5a5;background:rgba(239,68,68,0.12);">高压痛点</span>';
+      tr.innerHTML = `
+        <td>${escapeHtml(row.name)}</td>
+        <td>${row.n}</td>
+        <td><b>${row.avg.toFixed(1)}</b></td>
+        <td>${row.lifeMin.toFixed(1)}m</td>
+        <td>${row.combatMin.toFixed(1)}m</td>
+        <td>${row.hi} / ${row.lo}</td>
+        <td>${badge}</td>
+      `;
+      historyTableBody.appendChild(tr);
+    }
+  }
+
+  function renderVehicleStatsTable(scopedRecs) {
+    historyTableHead.innerHTML = `
+      <tr>
+        <th>载具</th>
+        <th>场次</th>
+        <th>均分</th>
+        <th>单命均存</th>
+        <th>均机动</th>
+        <th>卡线均时</th>
+        <th>主打风格</th>
+      </tr>
+    `;
+    historyTableBody.innerHTML = "";
+    if (scopedRecs.length === 0) {
+      historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">暂无统计数据</td></tr>';
+      return;
+    }
+    const groups = new Map();
+    for (const r of scopedRecs) {
+      const k = formatDisplayVehicle(r).text;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const rows = [...groups.entries()].map(([name, list]) => {
+      const n = list.length;
+      const avg = list.reduce((s, r) => s + r.score, 0) / n;
+      const lifeMin =
+        list.reduce((s, r) => {
+          const dur = Math.max(1, r.duration_sec || 1);
+          const alive = r.alive_sec > 0 ? r.alive_sec : dur * 0.9;
+          return s + alive / ((r.self_deaths || 0) + 1) / 60;
+        }, 0) / n;
+      const dist = Math.round(list.reduce((s, r) => s + (r.distance_m || 0), 0) / n);
+      const holdMin = list.reduce((s, r) => s + (r.hold_zone_sec || 0) / 60, 0) / n;
+      const tagCount = new Map();
+      for (const r of list) {
+        for (const t of r.tags || []) {
+          tagCount.set(t, (tagCount.get(t) || 0) + 1);
+        }
+      }
+      const topTag = [...tagCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "";
+      return { name, n, avg, lifeMin, dist, holdMin, topTag };
+    });
+    rows.sort((a, b) => b.n - a.n || b.avg - a.avg);
+    for (const row of rows) {
+      const tr = document.createElement("tr");
+      const styleLbl = row.topTag ? TAG_LABELS[row.topTag] || row.topTag : "综合推进";
+      tr.innerHTML = `
+        <td>${escapeHtml(row.name)}</td>
+        <td>${row.n}</td>
+        <td><b>${row.avg.toFixed(1)}</b></td>
+        <td>${row.lifeMin.toFixed(1)}m</td>
+        <td>${row.dist}m</td>
+        <td>${row.holdMin.toFixed(1)}m</td>
+        <td><span class="tag-chip">${escapeHtml(styleLbl)}</span></td>
+      `;
+      historyTableBody.appendChild(tr);
     }
   }
 
   function renderHistoryModal() {
+    if (historyModal && historyModal.classList.contains("hidden")) {
+      return;
+    }
     const recs = historyCache.records || [];
     const sum = historyCache.summary || {};
 
@@ -2721,9 +3530,12 @@
       kpiDeltaScore.textContent = "--";
       kpiTrendText.textContent = "暂无记录";
       kpiAvgScore.textContent = "--";
+      if (kpiSessionSub) kpiSessionSub.textContent = "--";
+      if (historyAlertBar) historyAlertBar.classList.add("hidden");
+      if (latestMetaRow) latestMetaRow.classList.add("hidden");
       latestCommentBox.textContent = "暂无已结算战局，进图后打完一局（或点击「结算本局」）将自动生成评分与评语。";
-      historyTableBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#94a3b8;">暂无记录</td></tr>';
       renderScoreTrendChart([]);
+      renderDetailTable([]);
       return;
     }
 
@@ -2737,28 +3549,47 @@
     kpiDeltaScore.style.color = d > 0 ? "#4ade80" : d < 0 ? "#f87171" : "#e2e8f0";
     kpiTrendText.textContent = sum.trend_text || "波动平稳";
     kpiAvgScore.textContent = sum.avg_score !== undefined ? String(sum.avg_score) : "--";
+    if (kpiSessionSub) {
+      kpiSessionSub.textContent =
+        sum.session_count > 0 ? `本轮 ${sum.session_avg} · ${sum.session_count}局` : "--";
+    }
+
+    if (historyAlertBar && historyAlertText && btnAlertSwitchConservative) {
+      if (sum.alert_level && sum.alert_text) {
+        historyAlertBar.className = `history-alert-bar ${sum.alert_level === "hot" ? "is-hot" : "is-warn"}`;
+        historyAlertText.textContent = sum.alert_text;
+        btnAlertSwitchConservative.classList.toggle("hidden", sum.suggest_tier !== "conservative");
+      } else {
+        historyAlertBar.classList.add("hidden");
+      }
+    }
+
     latestCommentBox.textContent = latest.comment || "暂无评语";
 
-    renderScoreTrendChart(recs);
+    if (latestMetaRow) {
+      const tags = Array.isArray(latest.tags) ? latest.tags : [];
+      const bdStr = formatBreakdownText(latest.breakdown);
+      if (tags.length > 0 || bdStr) {
+        const chips = tags
+          .map((t) => `<span class="tag-chip">${escapeHtml(TAG_LABELS[t] || t)}</span>`)
+          .join("");
+        const bdHtml = bdStr ? `<span class="tag-chip tag-chip-muted">${escapeHtml(bdStr)}</span>` : "";
+        latestMetaRow.innerHTML = `${chips}${bdHtml}`;
+        latestMetaRow.classList.remove("hidden");
+      } else {
+        latestMetaRow.classList.add("hidden");
+      }
+    }
 
-    historyTableBody.innerHTML = "";
-    const reversed = [...recs].reverse().slice(0, 30);
-    for (const r of reversed) {
-      const tr = document.createElement("tr");
-      const dt = new Date((r.timestamp || 0) * 1000);
-      const tm = `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`;
-      const deltaStr = r.delta > 0 ? `+${r.delta}` : String(r.delta || 0);
-      const srcLabel = r.source === "ai" ? "AI" : "规则";
-      tr.innerHTML = `
-        <td>${tm}</td>
-        <td>${r.map_name || "--"}</td>
-        <td>${r.vehicle || "--"}</td>
-        <td><b>${r.score}</b></td>
-        <td>${deltaStr}</td>
-        <td>${srcLabel}</td>
-        <td>${r.comment || ""}</td>
-      `;
-      historyTableBody.appendChild(tr);
+    const scopedRecs = filterRecordsByScope(recs, historyScope);
+    renderScoreTrendChart(scopedRecs);
+
+    if (historyView === "maps") {
+      renderMapStatsTable(scopedRecs);
+    } else if (historyView === "vehicles") {
+      renderVehicleStatsTable(scopedRecs);
+    } else {
+      renderDetailTable(scopedRecs);
     }
   }
 
@@ -2788,14 +3619,129 @@
   }
 
   btnOpenHistory.addEventListener("click", () => {
-    loadHistoryAndAiConfig();
     historyModal.classList.remove("hidden");
+    renderHistoryModal();
+    loadHistoryAndAiConfig();
   });
   btnCloseHistoryModal.addEventListener("click", () => historyModal.classList.add("hidden"));
   historyModal.addEventListener("click", (e) => {
     if (e.target === historyModal) historyModal.classList.add("hidden");
   });
   btnSettleMatch.addEventListener("click", () => settleCurrentMatch(true));
+
+  if (btnAlertSwitchConservative) {
+    btnAlertSwitchConservative.addEventListener("click", () => {
+      const btn = strategySeg.querySelector('[data-tier="conservative"]');
+      if (btn) btn.click();
+      showToast("已将战术推荐路线切换为「保守」档位");
+    });
+  }
+
+  if (historyScopeGroup) {
+    historyScopeGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-scope]");
+      if (!btn) return;
+      historyScope = btn.dataset.scope || "all";
+      historyScopeGroup.querySelectorAll("[data-scope]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderHistoryModal();
+    });
+  }
+
+  if (historyViewTabs) {
+    historyViewTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-view]");
+      if (!btn) return;
+      historyView = btn.dataset.view || "detail";
+      historyViewTabs.querySelectorAll("[data-view]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderHistoryModal();
+    });
+  }
+
+  historyTableBody.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-ann-id]");
+    if (!btn) return;
+    const id = btn.dataset.annId;
+    const val = btn.dataset.annVal;
+    const rec = (historyCache.records || []).find((r) => r.id === id);
+    const nextVal = rec && rec.manual_result === val ? "" : val;
+    try {
+      const resp = await fetch("/api/history/annotate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, manual_result: nextVal, manual_note: rec?.manual_note || "" }),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        historyCache = { records: data.records || [], summary: data.summary || {} };
+        renderHistoryModal();
+      }
+    } catch (_) {
+      showToast("更新胜负标记失败", true);
+    }
+  });
+
+  if (scoreTrendCanvas && scoreTrendTooltip) {
+    const findNearestChartPoint = (evt) => {
+      if (!trendChartPoints.length) return null;
+      const rect = scoreTrendCanvas.getBoundingClientRect();
+      const sx = ((evt.clientX - rect.left) / Math.max(1, rect.width)) * scoreTrendCanvas.width;
+      const sy = ((evt.clientY - rect.top) / Math.max(1, rect.height)) * scoreTrendCanvas.height;
+      let best = null;
+      let bestD = 22;
+      for (const p of trendChartPoints) {
+        const d = Math.hypot(p.x - sx, p.y - sy);
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      return best;
+    };
+
+    scoreTrendCanvas.addEventListener("mousemove", (evt) => {
+      const hit = findNearestChartPoint(evt);
+      if (!hit) {
+        scoreTrendTooltip.classList.add("hidden");
+        return;
+      }
+      const r = hit.r;
+      const tm = formatMatchTimeCell(r);
+      const veh = formatDisplayVehicle(r).text;
+      const bd = formatBreakdownText(r.breakdown);
+      const tags = (r.tags || []).map((t) => TAG_LABELS[t] || t).join(" · ");
+      scoreTrendTooltip.innerHTML = `
+        <div><b>${escapeHtml(r.map_name)}</b> · ${escapeHtml(veh)}</div>
+        <div>得分 <b>${r.score}</b>（${r.delta >= 0 ? "+" + r.delta : r.delta}） · ${escapeHtml(tm.main)} (${escapeHtml(tm.sub)})</div>
+        ${bd ? `<div style="color:#94a3b8;">${escapeHtml(bd)}</div>` : ""}
+        ${tags ? `<div style="color:#7dd3fc;">标签：${escapeHtml(tags)}</div>` : ""}
+      `;
+      const wrapRect = scoreTrendCanvas.parentElement.getBoundingClientRect();
+      const leftPx = Math.min(wrapRect.width - 235, Math.max(8, evt.clientX - wrapRect.left + 10));
+      const topPx = Math.max(8, evt.clientY - wrapRect.top - 58);
+      scoreTrendTooltip.style.left = `${leftPx}px`;
+      scoreTrendTooltip.style.top = `${topPx}px`;
+      scoreTrendTooltip.classList.remove("hidden");
+    });
+
+    scoreTrendCanvas.addEventListener("mouseleave", () => {
+      scoreTrendTooltip.classList.add("hidden");
+    });
+
+    scoreTrendCanvas.addEventListener("click", (evt) => {
+      const hit = findNearestChartPoint(evt);
+      if (!hit) return;
+      highlightedRecordId = hit.r.id;
+      historyView = "detail";
+      if (historyViewTabs) {
+        historyViewTabs.querySelectorAll("[data-view]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.view === "detail");
+        });
+      }
+      renderHistoryModal();
+      const row = historyTableBody.querySelector(`tr[data-record-id="${CSS.escape(hit.r.id)}"]`);
+      if (row) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  }
 
   btnClearHistory.addEventListener("click", async () => {
     try {
@@ -2822,17 +3768,110 @@
       return;
     }
     const latest = recs[recs.length - 1];
+    const tm = formatMatchTimeCell(latest);
+    const veh = formatDisplayVehicle(latest).text;
     const d = Number(sum.delta || 0);
     const deltaStr = d > 0 ? `+${d}` : String(d);
+    const tagsStr = (latest.tags || []).map((t) => TAG_LABELS[t] || t).join(" · ") || "常规对局";
+    const bdStr = formatBreakdownText(latest.breakdown);
+    const maxLifeStr = latest.max_life_sec > 0 ? ` | 最长单命：${formatDurShort(latest.max_life_sec)}` : "";
+    const droneStr = latest.drone_sec >= 20 ? ` | 无人机侦察：${formatDurShort(latest.drone_sec)}` : "";
     const text = [
-      `【${getPanelBrandName(currentTheme === "kimi")} v2.0 战绩摘要】`,
-      `地图：${latest.map_name} | 载具：${latest.vehicle}`,
-      `本局得分：${latest.score} 分（${latest.source === "ai" ? "AI 评分" : "规则评分"}） | 较上局波动：${deltaStr} | 近期走势：${sum.trend_text || "平稳"}`,
+      `【${getPanelBrandName(currentTheme === "kimi")} · 对局复盘】${tm.title}`,
+      `地图：${latest.map_name} | 载具：${veh} | 标签：${tagsStr}${maxLifeStr}${droneStr}`,
+      `综合评分：${latest.score} 分（${latest.source === "ai" ? "AI 评分" : "规则评分"}，较上局 ${deltaStr}，走势：${sum.trend_text || "平稳"}）`,
+      bdStr ? `拆解：${bdStr}` : "",
       `评语：${latest.comment}`,
-    ].join("\n");
+    ]
+      .filter(Boolean)
+      .join("\n");
     const ok = await copyTextToClipboard(text);
-    showToast(ok ? "已复制战绩摘要到剪贴板" : "复制失败，请手动复制", !ok);
+    showToast(ok ? "已复制本局复盘摘要到剪贴板" : "复制失败，请手动复制", !ok);
   });
+
+  if (btnCopySessionSummary) {
+    btnCopySessionSummary.addEventListener("click", async () => {
+      const recs = filterRecordsByScope(historyCache.records || [], historyScope);
+      if (recs.length === 0) {
+        showToast("当前范围暂无可汇总记录", true);
+        return;
+      }
+      const avg = (recs.reduce((s, r) => s + r.score, 0) / recs.length).toFixed(1);
+      const hi = Math.max(...recs.map((r) => r.score));
+      const lo = Math.min(...recs.map((r) => r.score));
+      const scopeName = historyScope === "session" ? "本轮" : historyScope === "today" ? "今日" : "全部";
+      const mapCounts = new Map();
+      const tagCounts = new Map();
+      for (const r of recs) {
+        mapCounts.set(r.map_name, (mapCounts.get(r.map_name) || 0) + 1);
+        for (const t of r.tags || []) tagCounts.set(t, (tagCounts.get(t) || 0) + 1);
+      }
+      const topMaps = [...mapCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k}(${v})`).join("、");
+      const topTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${TAG_LABELS[k] || k}×${v}`).join(" · ");
+      const text = [
+        `【${getPanelBrandName(currentTheme === "kimi")} · ${scopeName}战绩汇总】共 ${recs.length} 局`,
+        `均分：${avg} 分（最高 ${hi} / 最低 ${lo}） | 近期走势：${historyCache.summary?.trend_text || "平稳"}`,
+        topMaps ? `常驻地图：${topMaps}` : "",
+        topTags ? `风格亮点：${topTags}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const ok = await copyTextToClipboard(text);
+      showToast(ok ? `已复制${scopeName}汇总到剪贴板` : "复制失败，请手动复制", !ok);
+    });
+  }
+
+  if (btnExportHistoryCsv) {
+    btnExportHistoryCsv.addEventListener("click", () => {
+      const recs = historyCache.records || [];
+      if (recs.length === 0) {
+        showToast("暂无可导出的历史记录", true);
+        return;
+      }
+      const csvCell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const fmtIso = (sec) => {
+        if (!sec) return "";
+        const d = new Date(sec * 1000);
+        return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+      };
+      const header = ["局次", "开始时间", "结束时间", "历时(秒)", "存活(秒)", "地图", "载具", "得分", "波动", "来源", "标签", "手动胜负", "评语"];
+      const lines = [header.map(csvCell).join(",")];
+      for (const r of recs) {
+        const tagsStr = (r.tags || []).map((t) => TAG_LABELS[t] || t).join("|");
+        const resLbl = r.manual_result === "win" ? "胜" : r.manual_result === "loss" ? "负" : "";
+        lines.push(
+          [
+            r.match_seq || "",
+            fmtIso(getRecStartedAt(r)),
+            fmtIso(getRecEndedAt(r)),
+            r.duration_sec || 0,
+            r.alive_sec || "",
+            r.map_name || "",
+            formatDisplayVehicle(r).text,
+            r.score,
+            r.delta || 0,
+            r.source === "ai" ? "AI" : "规则",
+            tagsStr,
+            resLbl,
+            r.comment || "",
+          ]
+            .map(csvCell)
+            .join(",")
+        );
+      }
+      const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const now = new Date();
+      a.href = url;
+      a.download = `wt_match_history_${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`已导出 ${recs.length} 条记录 CSV`);
+    });
+  }
 
   btnSaveAiConfig.addEventListener("click", async () => {
     try {
@@ -3190,11 +4229,168 @@
     }
   });
 
-  // Boot
-  loadHistoryAndAiConfig();
-  loadRoutes()
-    .catch((err) => showToast(err.message || "初始化路由配置失败", true))
-    .finally(() => {
-      pollLoop();
+  // ---- 移动端底部紧凑战术政策与快捷操作条 ----
+  let mobileClearArmTimer = null;
+  let mobileClearArmed = false;
+
+  function syncMobileQuickBar() {
+    if (!mobileQuickBar) return;
+    const mobile = isMobileClient();
+    const standbyVisible =
+      standbyOverlay && !standbyOverlay.classList.contains("hidden") && !state.previewOffline;
+    const showBar = mobile && !standbyVisible;
+    mobileQuickBar.classList.toggle("hidden", !showBar);
+    if (!showBar) return;
+
+    const canvasReady = typeof tacticalCanvas !== "undefined" && tacticalCanvas;
+    const isDrawing = Boolean(typeof routeEditor !== "undefined" && routeEditor && routeEditor.enabled);
+    const tier = (canvasReady && tacticalCanvas.strategyTier) || lastRecTier || "off";
+    if (btnMobileStrategy) {
+      btnMobileStrategy.textContent = STRATEGY_SHORT[tier] || "策略:关";
+      btnMobileStrategy.classList.toggle("active", tier !== "off");
+    }
+    if (btnMobileFollow) {
+      const following = Boolean(chkFollowPlayer && chkFollowPlayer.checked);
+      btnMobileFollow.classList.toggle("active", following);
+      btnMobileFollow.textContent = following ? "跟随:开" : "跟随";
+    }
+    if (btnMobileDraw) {
+      btnMobileDraw.classList.toggle("active", isDrawing);
+      btnMobileDraw.textContent = isDrawing ? "退出标绘" : "标绘";
+    }
+    if (mobilePolicyStrip) {
+      if (tier !== "off" && lastRecTipText) {
+        mobilePolicyStrip.textContent = lastRecTipText;
+        mobilePolicyStrip.classList.remove("hidden");
+        mobilePolicyStrip.classList.toggle("is-retreat", lastRecPolicy === "tactical_retreat");
+      } else {
+        mobilePolicyStrip.classList.add("hidden");
+      }
+    }
+    if (mobileDrawToolsStrip) {
+      mobileDrawToolsStrip.classList.toggle("hidden", !isDrawing);
+      if (isDrawing) {
+        mobileDrawToolsStrip.querySelectorAll(".mobile-tool-chip[data-tool]").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.tool === routeEditor.tool);
+        });
+        const hasDraftLine =
+          routeEditor.draft &&
+          (routeEditor.draft.kind === "polyline" || routeEditor.draft.kind === "curve") &&
+          routeEditor.draft.points.length >= 2;
+        if (btnMobileFinishLine) {
+          btnMobileFinishLine.classList.toggle("hidden", !hasDraftLine);
+        }
+      }
+    }
+    const barH = Math.ceil(mobileQuickBar.getBoundingClientRect().height || 0);
+    if (barH > 0) {
+      document.documentElement.style.setProperty("--mobile-bar-offset", `${barH + 10}px`);
+    }
+  }
+
+  function cycleMobileStrategyTier() {
+    const curr = tacticalCanvas.strategyTier || "off";
+    const idx = STRATEGY_ORDER.indexOf(curr);
+    const next = STRATEGY_ORDER[(idx + 1) % STRATEGY_ORDER.length];
+    const btn = strategySeg ? strategySeg.querySelector(`.strategy-btn[data-tier="${next}"]`) : null;
+    if (btn) {
+      btn.click();
+    } else {
+      tacticalCanvas.setStrategyTier(next);
+      syncMobileQuickBar();
+    }
+  }
+
+  if (btnMobileStrategy) {
+    btnMobileStrategy.addEventListener("click", cycleMobileStrategyTier);
+  }
+  if (mobilePolicyStrip) {
+    mobilePolicyStrip.addEventListener("click", cycleMobileStrategyTier);
+  }
+  if (btnMobileFollow) {
+    btnMobileFollow.addEventListener("click", () => {
+      chkFollowPlayer.checked = !chkFollowPlayer.checked;
+      chkFollowPlayer.dispatchEvent(new Event("change"));
     });
+  }
+  if (btnMobileDraw) {
+    btnMobileDraw.addEventListener("click", () => {
+      btnToggleDrawMode.click();
+    });
+  }
+  if (btnMobileUndo) {
+    btnMobileUndo.addEventListener("click", () => {
+      const hadDraft = Boolean(routeEditor.draft);
+      const entry = getActiveMapEntry();
+      const layer = entry && (entry.vector_layers || []).find((l) => l.id === routeEditor.targetLayerId);
+      const countBefore = layer && Array.isArray(layer.elements) ? layer.elements.length : 0;
+      routeEditor.undo();
+      if (!hadDraft && countBefore === 0) {
+        showToast("当前图层暂无可撤回的标绘", false);
+      }
+      syncMobileQuickBar();
+    });
+  }
+  if (btnMobileClearDraw) {
+    btnMobileClearDraw.addEventListener("click", () => {
+      if (routeEditor.enabled) {
+        routeEditor.clearLayer();
+        syncMobileQuickBar();
+        return;
+      }
+      if (tacticalCanvas.waypoint) {
+        tacticalCanvas.clearWaypoint();
+        showToast("已清除临时路标", false);
+        return;
+      }
+      const entry = getActiveMapEntry();
+      const layer = entry && (entry.vector_layers || []).find((l) => l.id === routeEditor.targetLayerId);
+      const hasElems = Boolean(layer && Array.isArray(layer.elements) && layer.elements.length > 0);
+      if (!hasElems) {
+        showToast("当前无标绘或临时路标可清空", false);
+        return;
+      }
+      if (!mobileClearArmed) {
+        mobileClearArmed = true;
+        btnMobileClearDraw.textContent = "再点确认";
+        clearTimeout(mobileClearArmTimer);
+        mobileClearArmTimer = setTimeout(() => {
+          mobileClearArmed = false;
+          btnMobileClearDraw.textContent = "清空";
+        }, 3000);
+        return;
+      }
+      clearTimeout(mobileClearArmTimer);
+      mobileClearArmed = false;
+      btnMobileClearDraw.textContent = "清空";
+      routeEditor.clearLayer();
+      syncMobileQuickBar();
+    });
+  }
+  if (mobileDrawToolsStrip) {
+    mobileDrawToolsStrip.querySelectorAll(".mobile-tool-chip[data-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        routeEditor.setTool(btn.dataset.tool);
+      });
+    });
+  }
+  if (btnMobileFinishLine) {
+    btnMobileFinishLine.addEventListener("click", () => {
+      routeEditor.finishLine();
+      syncMobileQuickBar();
+    });
+  }
+  if (btnMobileSaveRoutes) {
+    btnMobileSaveRoutes.addEventListener("click", saveCurrentMapRoutes);
+  }
+
+  // Boot: parallelize routes & state polling; defer non-critical history on mobile
+  syncMobileQuickBar();
+  loadRoutes().catch((err) => showToast(err.message || "初始化路由配置失败", true));
+  pollLoop();
+  if (isMobileClient()) {
+    setTimeout(() => loadHistoryAndAiConfig(), 1800);
+  } else {
+    loadHistoryAndAiConfig();
+  }
 })();

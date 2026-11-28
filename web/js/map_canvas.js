@@ -20,6 +20,13 @@
     return Math.max(min, Math.min(max, val));
   }
 
+  function detectMobilePerfMode() {
+    const coarse =
+      typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    const narrow = typeof window.innerWidth === "number" && window.innerWidth <= 900;
+    return Boolean(coarse || narrow);
+  }
+
   function normalizeAngle(rad) {
     return Math.atan2(Math.sin(rad), Math.cos(rad));
   }
@@ -96,6 +103,10 @@
       this._allyTrackResetAt = Date.now();
       this._allyAlerts = [];
       this._allyAlertSeq = 0;
+      this._pendingAllyLosses = [];
+      this._groundRoutesSuppressed = false;
+      this._momentumState = null;
+      this._lastCollectiveRevokeAt = 0;
 
       // v2.0 tactical state: BWiki SVG icons, wrecks, yellow danger zones, frontline & 3-tier recommendations
       this.showFrontline = true;
@@ -180,12 +191,43 @@
 
       this._width = 800;
       this._height = 600;
-      this._dpr = window.devicePixelRatio || 1;
+      this._mobilePerfMode = detectMobilePerfMode();
+      this._dirty = true;
+      this._standbyPaused = false;
+      this._lastRenderAt = 0;
+      this._lastTacticalRecomputeAt = 0;
+      this._lastLiveFingerprint = "";
+      this._curveCache = new WeakMap();
+      this._lastRecMeta = { tacticalState: "", policy: "", suppressed: false };
+      this._dpr = this._getEffectiveDpr();
       this._rafId = null;
 
       this._bindEvents();
       this.resize();
       this._startLoop();
+    }
+
+    _getEffectiveDpr() {
+      const raw = window.devicePixelRatio || 1;
+      return this._mobilePerfMode ? Math.min(raw, 1.5) : raw;
+    }
+
+    isMobilePerfMode() {
+      return this._mobilePerfMode;
+    }
+
+    markDirty() {
+      this._dirty = true;
+    }
+
+    setStandbyPaused(paused) {
+      const next = Boolean(paused);
+      if (this._standbyPaused !== next) {
+        this._standbyPaused = next;
+        if (!next) {
+          this.markDirty();
+        }
+      }
     }
 
     _bindEvents() {
@@ -222,6 +264,7 @@
           this.panX = anchor.x - norm.x * nextDrawW - this._width / 2 + nextDrawW / 2;
           this.panY = anchor.y - norm.y * nextDrawH - this._height / 2 + nextDrawH / 2;
         }
+        this.markDirty();
         this.callbacks.onZoomChange?.(Math.round(this.zoom * 100));
       }, { passive: false });
 
@@ -311,6 +354,7 @@
           this._panLastY = e.clientY;
           this.panX += step.x;
           this.panY += step.y;
+          this.markDirty();
           return;
         }
 
@@ -320,12 +364,14 @@
             fromCenter: e.altKey,
             equalRatio: e.shiftKey,
           });
+          this.markDirty();
           return;
         }
 
         if (this.drawMode !== "browse") {
           const norm = this.screenToMap(sx, sy);
           this.callbacks.onEditorMove?.(clamp(norm.x, 0, 1), clamp(norm.y, 0, 1));
+          this.markDirty();
         }
       });
 
@@ -544,6 +590,7 @@
           this.panX = anchor.x - this._pinch.norm.x * drawW - this._width / 2 + drawW / 2;
           this.panY = anchor.y - this._pinch.norm.y * drawH - this._height / 2 + drawH / 2;
         }
+        this.markDirty();
         this.callbacks.onZoomChange?.(Math.round(nextZoom * 100));
         return;
       }
@@ -562,6 +609,7 @@
           const step = this._rotateDelta(pt.x - last.x, pt.y - last.y);
           this.panX += step.x;
           this.panY += step.y;
+          this.markDirty();
         }
         this._touchLast = pt;
       }
@@ -605,10 +653,11 @@
     resize() {
       const parent = this.canvas.parentElement;
       if (!parent) return;
+      this._mobilePerfMode = detectMobilePerfMode();
       const rect = parent.getBoundingClientRect();
       const w = Math.max(100, Math.floor(rect.width));
       const h = Math.max(100, Math.floor(rect.height));
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = this._getEffectiveDpr();
       // Mobile URL-bar show/hide fires many resize events; skip no-op reallocations.
       if (
         w === this._width &&
@@ -624,6 +673,7 @@
       this._dpr = dpr;
       this.canvas.width = Math.floor(w * dpr);
       this.canvas.height = Math.floor(h * dpr);
+      this.markDirty();
     }
 
     _getBaseSize() {
@@ -725,13 +775,19 @@
       const anchors = [];
       let hasBattleAnchors = false;
 
+      const engine = global.WTTacticalEngine;
+      const groundSp = !this.airModeActive && engine && engine.extractGroundSpawns
+        ? engine.extractGroundSpawns(this.objects, this.objects.filter((o) => o && o.role === "capture_zone"), [], null)
+        : null;
+      const validGroundSpawns = groundSp ? new Set([...groundSp.allySpawns, ...groundSp.enemySpawns]) : null;
+
       for (const obj of this.objects) {
         if (!obj || typeof obj.x !== "number" || typeof obj.y !== "number") continue;
         if (obj.x < 0 || obj.x > 1 || obj.y < 0 || obj.y > 1) continue;
         const isTankSpawn =
           (obj.role === "spawn_ally" || obj.role === "spawn_enemy") &&
-          !String(obj.type || "").includes("fighter") &&
-          !String(obj.type || "").includes("bomber");
+          (!validGroundSpawns || validGroundSpawns.has(obj)) &&
+          !/fighter|bomber|heli|airfield|aircraft/.test(String(obj.type || "").toLowerCase());
         if (obj.role === "capture_zone" || isTankSpawn) {
           anchors.push([obj.x, obj.y]);
           hasBattleAnchors = true;
@@ -802,6 +858,7 @@
           this.panY = view.panY;
         }
         this._lastCombatFit = view;
+        this.markDirty();
         this.callbacks.onZoomChange?.(Math.round(this.zoom * 100));
         return true;
       }
@@ -809,6 +866,7 @@
       this.panX = 0;
       this.panY = 0;
       this._lastCombatFit = null;
+      this.markDirty();
       this.callbacks.onZoomChange?.(100);
       return false;
     }
@@ -827,6 +885,7 @@
             this.panY = combatView.panY;
           }
           this._lastCombatFit = combatView;
+          this.markDirty();
           this.callbacks.onZoomChange?.(Math.round(this.zoom * 100));
           return;
         }
@@ -835,6 +894,7 @@
       this.panX = 0;
       this.panY = 0;
       this._lastCombatFit = null;
+      this.markDirty();
       this.callbacks.onZoomChange?.(100);
     }
 
@@ -845,10 +905,12 @@
         this._spacePressed = false;
         this.canvas.classList.remove("pan-ready");
       }
+      this.markDirty();
     }
 
     setFollowPlayer(enabled) {
       this.followPlayer = !!enabled;
+      this.markDirty();
     }
 
     /**
@@ -861,6 +923,7 @@
       if (snap && !this.headingUp) {
         this._mapRotation = 0;
       }
+      this.markDirty();
     }
 
     _headingUpTarget() {
@@ -903,6 +966,12 @@
         this._renderPlayer = { x: player.x, y: player.y };
         return;
       }
+      const dist = Math.hypot(player.x - rp.x, player.y - rp.y);
+      if (this._mobilePerfMode && dist < 0.00035) {
+        rp.x = player.x;
+        rp.y = player.y;
+        return;
+      }
       const alpha = 1 - Math.exp(-dt * 14);
       rp.x += (player.x - rp.x) * alpha;
       rp.y += (player.y - rp.y) * alpha;
@@ -937,8 +1006,11 @@
       this._activeSpawn = null;
       this._dynamicRoutes = [];
       this._recentPings = [];
+      this._lastLiveFingerprint = "";
+      this._lastTacticalRecomputeAt = 0;
       this.resetAllyTracking();
       this.armAutoFit();
+      this.markDirty();
     }
 
     setAllyAlertEnabled(enabled) {
@@ -958,6 +1030,12 @@
     resetAllyTracking() {
       this._trackedAllies = [];
       this._allyAlerts = [];
+      this._pendingAllyLosses = [];
+      this._groundRoutesSuppressed = false;
+      this._momentumState = null;
+      this._lastCollectiveRevokeAt = 0;
+      this._momentumState = null;
+      this._lastCollectiveRevokeAt = 0;
       this._allyWrecks = [];
       this._selfWrecks = [];
       this._selfWreckSeq = 0;
@@ -985,21 +1063,23 @@
     setStrategyTier(tier) {
       this.strategyTier = tier || "off";
       this._recomputeRecommendations();
+      this.markDirty();
     }
 
     setShowFrontline(enabled) {
       this.showFrontline = !!enabled;
+      this.markDirty();
     }
 
     setTheme(theme) {
       this.theme = theme === "kimi" ? "kimi" : "default";
-      this._render(performance.now());
+      this.markDirty();
     }
 
     setCustomBackground(active, opacity) {
       this._customBgActive = Boolean(active);
       this._customBgOpacity = clamp(Number(opacity) || 0.32, 0.1, 0.85);
-      this._render(performance.now());
+      this.markDirty();
     }
 
     setWreckDangerRadius(meters) {
@@ -1007,6 +1087,7 @@
       if (!Number.isNaN(val)) {
         this.wreckDangerRadiusM = clamp(Math.round(val), 40, 200);
         this._recomputeDangerZones();
+        this.markDirty();
       }
     }
 
@@ -1016,7 +1097,7 @@
         this._recomputeDangerZones();
         this._recomputeRecommendations();
       }
-      this._render(performance.now());
+      this.markDirty();
     }
 
     _preloadClassIcons() {
@@ -1027,6 +1108,7 @@
         const entry = { img, loaded: false };
         img.onload = () => {
           entry.loaded = true;
+          this.markDirty();
         };
         img.src = url;
         this._classIconImgs.set(cls, entry);
@@ -1084,7 +1166,7 @@
         );
       }
       this._recomputeRecommendations();
-      this._render(performance.now());
+      this.markDirty();
     }
 
     resetBattleModeLock() {
@@ -1092,6 +1174,7 @@
       this._lastAirBadgeKey = "";
       const nextActive = this.airFilterMode === "on";
       this.airModeActive = nextActive;
+      this.markDirty();
       this.callbacks.onAirModeChange?.(nextActive, this.airFilterMode, null);
     }
 
@@ -1116,6 +1199,22 @@
     }
 
     _recomputeRecommendations() {
+      if (this._groundRoutesSuppressed) {
+        this._recommendedIds = new Set();
+        this._dynamicRoutes = [];
+        const tip = "无人机/空中单位操控中 · 已暂停地面推荐路线";
+        const meta = { tacticalState: "uav_suppressed", policy: "", suppressed: true };
+        if (
+          tip !== this._lastRecTip ||
+          meta.tacticalState !== this._lastRecMeta.tacticalState ||
+          meta.suppressed !== this._lastRecMeta.suppressed
+        ) {
+          this._lastRecTip = tip;
+          this._lastRecMeta = meta;
+          this.callbacks.onRecommendationChange?.(tip, this.strategyTier, meta);
+        }
+        return;
+      }
       const engine = global.WTTacticalEngine;
       if (!engine) return;
       const res = engine.recommendRoutes(
@@ -1126,13 +1225,33 @@
         this._playerMeta,
         this.mapInfo,
         this._activeSpawn,
-        { airMode: this.airModeActive }
+        {
+          airMode: this.airModeActive,
+          nowMs: Date.now(),
+          allyWrecks: this._allyWrecks,
+          momentumState: this._momentumState,
+          lastCollectiveRevokeAt: this._lastCollectiveRevokeAt,
+        }
       );
+      if (res.nextMomentumState) {
+        this._momentumState = res.nextMomentumState;
+      }
       this._recommendedIds = res.ids || new Set();
       this._dynamicRoutes = Array.isArray(res.dynamicRoutes) ? res.dynamicRoutes : [];
-      if (res.tip !== this._lastRecTip) {
+      const meta = {
+        tacticalState: res.tacticalState || "",
+        policy: res.policy || "",
+        suppressed: false,
+      };
+      if (
+        res.tip !== this._lastRecTip ||
+        meta.tacticalState !== this._lastRecMeta.tacticalState ||
+        meta.policy !== this._lastRecMeta.policy ||
+        meta.suppressed !== this._lastRecMeta.suppressed
+      ) {
         this._lastRecTip = res.tip;
-        this.callbacks.onRecommendationChange?.(res.tip, this.strategyTier);
+        this._lastRecMeta = meta;
+        this.callbacks.onRecommendationChange?.(res.tip, this.strategyTier, meta);
       }
     }
 
@@ -1145,8 +1264,8 @@
       this.mapImg = null;
       this.mapImgLoaded = false;
       this._mapImgLoading = Boolean(url);
+      this.markDirty();
       if (!url) {
-        this._render(performance.now());
         return;
       }
       if (url.startsWith("/api/preset_map_img") && this._imgCache.has(url)) {
@@ -1158,7 +1277,7 @@
         this._mapImgLoading = false;
         this._mapImgError = false;
         this.fitToViewport();
-        this._render(performance.now());
+        this.markDirty();
         return;
       }
       const img = new Image();
@@ -1172,7 +1291,7 @@
         this.mapImgLoaded = false;
         this._mapImgLoading = false;
         this._mapImgError = true;
-        this._render(performance.now());
+        this.markDirty();
       }, 7000);
       img.onload = () => {
         if (reqId !== this._mapImgReqId) return;
@@ -1191,7 +1310,7 @@
         this.mapImgLoaded = true;
         this._mapImgLoading = false;
         this.fitToViewport();
-        this._render(performance.now());
+        this.markDirty();
       };
       img.onerror = () => {
         if (reqId !== this._mapImgReqId) return;
@@ -1205,7 +1324,7 @@
         this.mapImgLoaded = false;
         this._mapImgLoading = false;
         this._mapImgError = true;
-        this._render(performance.now());
+        this.markDirty();
       };
       img.src = url;
     }
@@ -1220,6 +1339,7 @@
       this.mapImgLoaded = false;
       this._mapImgLoading = false;
       this._mapImgError = false;
+      this.markDirty();
     }
 
     setLayers(vectorLayers, pngLayers) {
@@ -1227,28 +1347,32 @@
       this.pngLayers = Array.isArray(pngLayers) ? pngLayers : [];
       this._recomputeRecommendations();
       this._reconcileLockedTarget();
+      this.markDirty();
     }
 
     setEditorDraft(draft) {
       this.editorDraft = draft;
+      this.markDirty();
     }
 
     setHoveredElement(layerId, index) {
       this._hoveredElement =
         layerId && typeof index === "number" && index >= 0 ? { layerId, index } : null;
-      this._render(performance.now());
+      this.markDirty();
     }
 
     setWaypoint(wp) {
       this.waypoint = wp;
       this._notifyWaypointDistance();
       this._reconcileLockedTarget();
+      this.markDirty();
     }
 
     clearWaypoint() {
       this.waypoint = null;
       this.callbacks.onWaypointChange?.(null, null);
       this._reconcileLockedTarget();
+      this.markDirty();
     }
 
     _computeDistanceMeters(ax, ay, bx, by) {
@@ -1431,6 +1555,7 @@
       if (!this.lockedTarget) return;
       this.lockedTarget = null;
       this._notifyTargetChange();
+      this.markDirty();
     }
 
     cycleTarget(step) {
@@ -1448,6 +1573,7 @@
       }
       this.lockedTarget = candidates[nextIdx];
       this._notifyTargetChange();
+      this.markDirty();
       return this.lockedTarget;
     }
 
@@ -1478,6 +1604,7 @@
       } else {
         this.lockedTarget = best;
         this._notifyTargetChange();
+        this.markDirty();
       }
     }
 
@@ -1572,7 +1699,48 @@
       return Boolean(this._droneControlActive || this._droneFlightActive);
     }
 
+    getDangerZones() {
+      return Array.isArray(this._dangerZones) ? this._dangerZones : [];
+    }
+
+    getLastGroundPlayerPos() {
+      return this._lastGroundPlayerPos ? { ...this._lastGroundPlayerPos } : null;
+    }
+
+    _buildLiveStateFingerprint(state) {
+      if (!state) return "null";
+      if (state.in_match === false) return "out";
+      const mi = state.map_info;
+      const miKey =
+        mi && Array.isArray(mi.map_min) && Array.isArray(mi.map_max)
+          ? `${mi.map_min[0]},${mi.map_min[1]},${mi.map_max[0]},${mi.map_max[1]}`
+          : "";
+      const tel = state.telemetry || {};
+      const telKey = `${tel.valid === false ? 0 : 1}|${tel.vehicle_type || ""}|${tel.army || ""}|${Math.round(Number(tel.speed_kmh) || 0)}`;
+      const objs = Array.isArray(state.objects) ? state.objects : [];
+      let objKey = String(objs.length);
+      for (let i = 0; i < objs.length; i++) {
+        const o = objs[i];
+        if (!o) continue;
+        objKey += `;${o.role || ""},${Math.round((o.x || 0) * 2000)},${Math.round((o.y || 0) * 2000)},${Math.round((o.dx || 0) * 50)},${Math.round((o.dy || 0) * 50)},${o.color || ""},${o.blink || 0},${o.scouted ? 1 : 0},${o.type || ""}`;
+      }
+      return `${miKey}#${telKey}#${objKey}`;
+    }
+
     updateLiveState(state) {
+      const fp = this._buildLiveStateFingerprint(state);
+      const hasTimedOverlays =
+        this._recentPings.length > 0 ||
+        this._allyAlerts.length > 0 ||
+        this._pendingAllyLosses.length > 0;
+      if (fp === this._lastLiveFingerprint && !hasTimedOverlays) {
+        return;
+      }
+      this._lastLiveFingerprint = fp;
+      this.markDirty();
+
+      const prevSuppressed = this._groundRoutesSuppressed;
+      const prevInMatch = this._lastState ? this._lastState.in_match !== false : false;
       this._lastState = state;
       if (state && state.in_match === false) {
         this._wasPlayerAlive = false;
@@ -1782,6 +1950,17 @@
         }
       }
 
+      this._groundRoutesSuppressed = Boolean(
+        !this.airModeActive &&
+          (this._droneControlActive ||
+            this._droneFlightActive ||
+            isDroneNow ||
+            telArmyAir ||
+            playerIsAir ||
+            tempAirSubUnit ||
+            nowWall < this._droneGraceUntil)
+      );
+
       if (!player || typeof player.x !== "number" || typeof player.y !== "number") {
         this._playerWasAbsent = true;
         this._renderPlayer = null;
@@ -1852,24 +2031,38 @@
       this._playerWasAbsent = false;
       this._lastVehicleKey = vehicleKey;
       this.lastPlayerPos = { x: player.x, y: player.y };
-      if (this.airModeActive) {
-        this._dangerZones = [];
-      } else {
-        const groundPlayerRef =
-          this._droneControlActive && this._lastGroundPlayerPos ? this._lastGroundPlayerPos : player;
-        this._trackAllyDisappearances(this.objects, groundPlayerRef);
-        this._recomputeDangerZones();
+      const inMatchChanged = (state && state.in_match !== false) !== prevInMatch;
+      const suppressedChanged = this._groundRoutesSuppressed !== prevSuppressed;
+      const needImmediateTactical =
+        !this._mobilePerfMode ||
+        needNewSegment ||
+        inMatchChanged ||
+        suppressedChanged ||
+        !this._frontlinePoints ||
+        (this.strategyTier !== "off" && !this._groundRoutesSuppressed && this._dynamicRoutes.length === 0) ||
+        nowWall - this._lastTacticalRecomputeAt >= 500;
+
+      if (needImmediateTactical) {
+        this._lastTacticalRecomputeAt = nowWall;
+        if (this.airModeActive) {
+          this._dangerZones = [];
+        } else {
+          const groundPlayerRef =
+            this._droneControlActive && this._lastGroundPlayerPos ? this._lastGroundPlayerPos : player;
+          this._trackAllyDisappearances(this.objects, groundPlayerRef);
+          this._recomputeDangerZones();
+        }
+        if (global.WTTacticalEngine) {
+          this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
+            this.objects,
+            this._frontlinePoints,
+            0.24,
+            this._dangerZones,
+            { airMode: this.airModeActive, excludePlayer: this._excludePlayerFromFrontline }
+          );
+        }
+        this._recomputeRecommendations();
       }
-      if (global.WTTacticalEngine) {
-        this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
-          this.objects,
-          this._frontlinePoints,
-          0.24,
-          this._dangerZones,
-          { airMode: this.airModeActive, excludePlayer: this._excludePlayerFromFrontline }
-        );
-      }
-      this._recomputeRecommendations();
 
       if (this.waypoint) {
         this._notifyWaypointDistance();
@@ -2000,6 +2193,9 @@
           id: ++this._allyTrackSeq,
           x: al.x,
           y: al.y,
+          bornAt: now,
+          bornX: al.x,
+          bornY: al.y,
           anchorX: al.x,
           anchorY: al.y,
           dx: 0,
@@ -2017,22 +2213,47 @@
       }
       this._trackedAllies = activeTracks;
 
-      const massVanish =
-        prevTrackCount >= 4 &&
-        expiredTracks.length >= Math.max(4, Math.ceil(prevTrackCount * 0.75));
-      if (
-        !this.allyAlertEnabled ||
-        expiredTracks.length === 0 ||
-        now - this._allyTrackResetAt < 1500 ||
-        massVanish
-      ) {
+      if (now - this._allyTrackResetAt >= 1500) {
+        for (const tr of expiredTracks) {
+          if (tr.seenFrames < 4) continue;
+          this._pendingAllyLosses.push({
+            id: tr.id,
+            x: tr.x,
+            y: tr.y,
+            icon: tr.icon || "",
+            type: tr.type || "",
+            seenFrames: tr.seenFrames,
+            lastSeenAt: tr.lastSeenAt || now,
+            queuedAt: now,
+          });
+        }
+      }
+
+      const engine = global.WTTacticalEngine;
+      if (!engine || !engine.resolveAllyLossQueue || this._pendingAllyLosses.length === 0) {
+        return;
+      }
+
+      const distM = (ax, ay, bx, by) => {
+        const m = this._computeDistanceMeters(ax, ay, bx, by);
+        return m === null ? Math.hypot(bx - ax, by - ay) * 2048 : m;
+      };
+      const res = engine.resolveAllyLossQueue(this._pendingAllyLosses, this._trackedAllies, now, { distM });
+      this._pendingAllyLosses = res.pending;
+      this._allyLossStats = this._allyLossStats || { confirmed: 0, flash: 0, adjacent: 0, collective: 0 };
+      this._allyLossStats.confirmed += res.confirmed.length;
+      for (const r of res.revoked) {
+        this._allyLossStats[r.reason] = (this._allyLossStats[r.reason] || 0) + 1;
+        if (r.reason === "collective") {
+          this._lastCollectiveRevokeAt = now;
+        }
+      }
+      if (res.confirmed.length === 0) {
         return;
       }
 
       const triggered = [];
-      for (const tr of expiredTracks) {
-        if (tr.seenFrames < 4) continue;
-
+      for (const tr of res.confirmed) {
         this._allyWrecks.push({
           x: tr.x,
           y: tr.y,
@@ -2042,6 +2263,8 @@
         if (this._allyWrecks.length > 64) {
           this._allyWrecks.shift();
         }
+
+        if (!this.allyAlertEnabled) continue;
 
         const distM = this._computeDistanceMeters(player.x, player.y, tr.x, tr.y);
         if (distM === null || distM > this.allyAlertRadiusM) continue;
@@ -2092,7 +2315,10 @@
       if (!entry) {
         const img = new Image();
         entry = { img, loaded: false, error: false };
-        img.onload = () => { entry.loaded = true; };
+        img.onload = () => {
+          entry.loaded = true;
+          this.markDirty();
+        };
         img.onerror = () => { entry.error = true; };
         img.src = "/" + String(filePath).replace(/^\/+/, "");
         this.pngCache.set(filePath, entry);
@@ -2100,10 +2326,89 @@
       return entry;
     }
 
+    _hasActiveEasing() {
+      if (this.headingUp && Math.abs(normalizeAngle(this._headingUpTarget() - this._mapRotation)) > 0.004) {
+        return true;
+      }
+      if (this._renderPlayer) {
+        const player = this.objects.find((o) => o.role === "player");
+        if (player && typeof player.x === "number" && typeof player.y === "number") {
+          if (Math.hypot(player.x - this._renderPlayer.x, player.y - this._renderPlayer.y) > 0.0004) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    _sampleCurveCached(points, segs) {
+      if (!Array.isArray(points) || points.length < 2) return points || [];
+      const engine = global.WTTacticalEngine;
+      if (!engine || typeof engine.sampleCurve !== "function") return points;
+      const effSegs = this._mobilePerfMode ? Math.max(4, Math.round(segs * 0.5)) : segs;
+      const first = points[0];
+      const last = points[points.length - 1];
+      const sig = `${effSegs}|${points.length}|${first ? first[0] : 0},${first ? first[1] : 0}|${last ? last[0] : 0},${last ? last[1] : 0}`;
+      const cached = this._curveCache.get(points);
+      if (cached && cached.sig === sig) {
+        return cached.sampled;
+      }
+      const sampled = engine.sampleCurve(points, effSegs);
+      this._curveCache.set(points, { sig, sampled });
+      return sampled;
+    }
+
     _startLoop() {
       const frame = (now) => {
-        this._render(now);
         this._rafId = requestAnimationFrame(frame);
+        if (typeof document !== "undefined" && document.hidden) {
+          return;
+        }
+        if (this._standbyPaused) {
+          return;
+        }
+
+        if (!this._mobilePerfMode) {
+          const hasLive =
+            this._dirty ||
+            this.objects.length > 0 ||
+            this._recentPings.length > 0 ||
+            this._allyAlerts.length > 0 ||
+            Boolean(this.waypoint) ||
+            Boolean(this.lockedTarget) ||
+            this._dangerZones.length > 0 ||
+            this._recommendedIds.size > 0 ||
+            this._mapImgLoading ||
+            this._hasActiveEasing();
+          if (!hasLive) return;
+          this._dirty = false;
+          this._lastRenderAt = now;
+          this._render(now);
+          return;
+        }
+
+        const elapsed = now - this._lastRenderAt;
+        const gesturing = this._gestureActive || this._isPanning || this._isEditorDragging;
+        let shouldRender = false;
+        if (this._dirty) {
+          shouldRender = gesturing ? elapsed >= 14 : elapsed >= 16;
+        } else if (this._hasActiveEasing()) {
+          shouldRender = elapsed >= 36;
+        } else if (
+          this._recentPings.length > 0 ||
+          this._allyAlerts.length > 0 ||
+          this.objects.some((o) => o && Number(o.blink) > 0)
+        ) {
+          shouldRender = elapsed >= 160;
+        } else if (this._dangerZones.length > 0) {
+          shouldRender = elapsed >= 1000;
+        }
+
+        if (shouldRender) {
+          this._dirty = false;
+          this._lastRenderAt = now;
+          this._render(now);
+        }
       };
       this._rafId = requestAnimationFrame(frame);
     }
@@ -2172,7 +2477,12 @@
           this._drawDangerZones(ctx, rect, now);
         }
 
-        // 3. Vector route layers (with optional 3-tier recommendation highlight)
+        // 3. Vector route layers (dimmed when live dynamic recommendation is active)
+        const dimPresets =
+          this.strategyTier !== "off" &&
+          !this._groundRoutesSuppressed &&
+          Array.isArray(this._dynamicRoutes) &&
+          this._dynamicRoutes.length > 0;
         for (const layer of this.vectorLayers) {
           if (!layer || !layer.visible) continue;
           const layerColor = layer.color || "#00e5ff";
@@ -2184,14 +2494,29 @@
                 this._hoveredElement.layerId === layer.id &&
                 this._hoveredElement.index === elIdx
             );
-            this._drawVectorElement(ctx, rect, el, layerColor, isRec, now, isHovered);
+            if (dimPresets && !isHovered) {
+              ctx.save();
+              ctx.globalAlpha = 0.42;
+              this._drawVectorElement(ctx, rect, el, layerColor, isRec, now, isHovered);
+              ctx.restore();
+            } else {
+              this._drawVectorElement(ctx, rect, el, layerColor, isRec, now, isHovered);
+            }
           });
         }
 
-        // 3a. Live 8111 corridor-density dynamic recommended route
-        if (this.strategyTier !== "off" && Array.isArray(this._dynamicRoutes)) {
+        // 3a. Recommended routes: alternate (amber dashed) then primary (cyan solid) — above presets, below all unit icons/labels (hidden while UAV/CAS/air control)
+        if (this.strategyTier !== "off" && !this._groundRoutesSuppressed && Array.isArray(this._dynamicRoutes)) {
+          const avoidBoxes = [];
+          for (const obj of this.objects) {
+            if (!obj || typeof obj.x !== "number" || typeof obj.y !== "number") continue;
+            if (obj.role === "spawn_ally" || obj.role === "spawn_enemy" || obj.role === "capture_zone" || obj.role === "player") {
+              const sp = this.mapToScreen(obj.x, obj.y, rect);
+              avoidBoxes.push({ x: sp.x - 26, y: sp.y - 26, w: 52, h: 52 });
+            }
+          }
           for (const dyn of this._dynamicRoutes) {
-            this._drawDynamicRoute(ctx, rect, dyn, now);
+            this._drawDynamicRoute(ctx, rect, dyn, now, avoidBoxes);
           }
         }
       }
@@ -2332,31 +2657,47 @@
       }
     }
 
-    _drawPillLabel(ctx, x, y, text, borderColor, offsetY) {
+    _drawPillLabel(ctx, x, y, text, borderColor, offsetY, style) {
       if (!text) return;
       const dy = Number(offsetY) || 0;
+      const st = style || {};
+      const font = st.font || "600 11.5px 'Microsoft YaHei', sans-serif";
+      const bg = st.bg || "rgba(10, 15, 22, 0.85)";
+      const textColor = st.textColor || "#e6edf3";
+      const boxH = Number(st.boxH) || 20;
+      const padX = Number(st.padX) || 7;
+      const lineWidth = Number(st.lineWidth) || 1;
+      const glow = st.glow || "";
       // offsetY is applied in *screen* space (after cancelling map rotation), so a
       // label meant to sit "above" a marker stays above it in heading-up mode.
       this._withUpright(ctx, x, y, (c, tx, ty0) => {
         const ty = ty0 + dy;
         c.save();
-        c.font = "600 11.5px 'Microsoft YaHei', sans-serif";
-        const padX = 7;
+        c.font = font;
         const metrics = c.measureText(text);
         const boxW = metrics.width + padX * 2;
-        const boxH = 20;
         const bx = tx - boxW / 2;
         const by = ty - boxH / 2;
 
-        c.fillStyle = "rgba(10, 15, 22, 0.85)";
+        c.fillStyle = bg;
         c.strokeStyle = borderColor || "rgba(255, 255, 255, 0.25)";
-        c.lineWidth = 1;
+        c.lineWidth = lineWidth;
+        const useGlow = Boolean(glow && !this._mobilePerfMode);
+        if (useGlow) {
+          c.shadowColor = glow;
+          c.shadowBlur = 6;
+        }
         c.beginPath();
         c.roundRect ? c.roundRect(bx, by, boxW, boxH, 4) : c.rect(bx, by, boxW, boxH);
         c.fill();
         c.stroke();
 
-        c.fillStyle = "#e6edf3";
+        if (useGlow) {
+          c.shadowBlur = 0;
+          c.shadowColor = "transparent";
+        }
+
+        c.fillStyle = textColor;
         c.textAlign = "center";
         c.textBaseline = "middle";
         c.fillText(text, tx, ty + 0.5);
@@ -2601,26 +2942,42 @@
           ctx.lineCap = "round";
           if (el.dashed) ctx.setLineDash([8, 6]);
 
-          const haloGrad = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
-          haloGrad.addColorStop(0, "rgba(8, 12, 18, 0.45)");
-          haloGrad.addColorStop(1, "rgba(8, 12, 18, 0.08)");
-          ctx.strokeStyle = haloGrad;
-          ctx.lineWidth = width + 2;
-          ctx.beginPath();
-          ctx.moveTo(pStart.x, pStart.y);
-          ctx.lineTo(pEnd.x, pEnd.y);
-          ctx.stroke();
+          if (this._mobilePerfMode) {
+            ctx.strokeStyle = "rgba(8, 12, 18, 0.35)";
+            ctx.lineWidth = width + 2;
+            ctx.beginPath();
+            ctx.moveTo(pStart.x, pStart.y);
+            ctx.lineTo(pEnd.x, pEnd.y);
+            ctx.stroke();
 
-          const shaftGrad = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
-          shaftGrad.addColorStop(0, hexToRgba(color, 0.92));
-          shaftGrad.addColorStop(0.55, hexToRgba(color, 0.72));
-          shaftGrad.addColorStop(1, hexToRgba(color, clamped ? 0.22 : 0.38));
-          ctx.strokeStyle = shaftGrad;
-          ctx.lineWidth = width;
-          ctx.beginPath();
-          ctx.moveTo(pStart.x, pStart.y);
-          ctx.lineTo(pEnd.x, pEnd.y);
-          ctx.stroke();
+            ctx.strokeStyle = hexToRgba(color, clamped ? 0.65 : 0.78);
+            ctx.lineWidth = width;
+            ctx.beginPath();
+            ctx.moveTo(pStart.x, pStart.y);
+            ctx.lineTo(pEnd.x, pEnd.y);
+            ctx.stroke();
+          } else {
+            const haloGrad = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+            haloGrad.addColorStop(0, "rgba(8, 12, 18, 0.45)");
+            haloGrad.addColorStop(1, "rgba(8, 12, 18, 0.08)");
+            ctx.strokeStyle = haloGrad;
+            ctx.lineWidth = width + 2;
+            ctx.beginPath();
+            ctx.moveTo(pStart.x, pStart.y);
+            ctx.lineTo(pEnd.x, pEnd.y);
+            ctx.stroke();
+
+            const shaftGrad = ctx.createLinearGradient(pStart.x, pStart.y, pEnd.x, pEnd.y);
+            shaftGrad.addColorStop(0, hexToRgba(color, 0.92));
+            shaftGrad.addColorStop(0.55, hexToRgba(color, 0.72));
+            shaftGrad.addColorStop(1, hexToRgba(color, clamped ? 0.22 : 0.38));
+            ctx.strokeStyle = shaftGrad;
+            ctx.lineWidth = width;
+            ctx.beginPath();
+            ctx.moveTo(pStart.x, pStart.y);
+            ctx.lineTo(pEnd.x, pEnd.y);
+            ctx.stroke();
+          }
           ctx.restore();
 
           const angle = Math.atan2(pEnd.y - pStart.y, pEnd.x - pStart.x);
@@ -2641,7 +2998,7 @@
 
         const rawNorm =
           el.kind === "curve" && global.WTTacticalEngine
-            ? global.WTTacticalEngine.sampleCurve(el.points, 10)
+            ? this._sampleCurveCached(el.points, 10)
             : el.points;
         const pts = rawNorm.map((p) => {
           const [nx, ny] = this._refToDisplayNorm(p[0], p[1]);
@@ -2701,47 +3058,142 @@
       }
     }
 
-    _drawDynamicRoute(ctx, rect, route, now) {
+    _pickSafeLabelAnchor(pts, rect, avoidBoxes, preferredT) {
+      if (!pts || pts.length === 0) return { x: 0, y: 0 };
+      const cands = [preferredT, 0.5, 0.62, 0.38, 0.7, 0.32];
+      const pad = 24;
+      const minX = (rect ? rect.x : 0) + pad;
+      const maxX = (rect ? rect.x + rect.w : this.canvas.width) - pad;
+      const minY = (rect ? rect.y : 0) + pad;
+      const maxY = (rect ? rect.y + rect.h : this.canvas.height) - pad;
+
+      let bestPt = pts[Math.min(pts.length - 1, Math.floor(pts.length * preferredT))];
+      let bestCost = Infinity;
+      for (const t of cands) {
+        const idx = Math.max(0, Math.min(pts.length - 1, Math.floor(pts.length * t)));
+        const p = pts[idx];
+        let cost = Math.abs(t - preferredT) * 20;
+        if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) {
+          cost += 120;
+        }
+        for (const b of avoidBoxes || []) {
+          if (p.x >= b.x - 40 && p.x <= b.x + b.w + 40 && p.y >= b.y - 16 && p.y <= b.y + b.h + 16) {
+            cost += 80;
+          }
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestPt = p;
+        }
+      }
+      return bestPt;
+    }
+
+    _drawDynamicRoute(ctx, rect, route, now, avoidBoxes) {
       if (!route || !Array.isArray(route.points) || route.points.length < 2) return;
       const sampled = global.WTTacticalEngine
-        ? global.WTTacticalEngine.sampleCurve(route.points, 12)
+        ? this._sampleCurveCached(route.points, 12)
         : route.points;
       const pts = sampled.map((p) => this.mapToScreen(p[0], p[1], rect));
       if (pts.length < 2) return;
 
-      const pulse = 0.5 + 0.5 * Math.sin((now || 0) * 0.0055);
-      ctx.save();
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
-      ctx.strokeStyle = `rgba(16, 185, 129, ${(0.24 + pulse * 0.24).toFixed(2)})`;
-      ctx.lineWidth = 10;
-      ctx.beginPath();
-      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(8, 12, 18, 0.78)";
-      ctx.lineWidth = 5.5;
-      ctx.setLineDash([10, 6]);
-      ctx.beginPath();
-      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-
-      ctx.strokeStyle = "#34d399";
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-      ctx.stroke();
-      ctx.restore();
+      const isAlt = route.role === "alternate";
+      const tracePath = () => {
+        ctx.beginPath();
+        pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      };
 
       const pPrev = pts[pts.length - 2];
       const pLast = pts[pts.length - 1];
       const angle = Math.atan2(pLast.y - pPrev.y, pLast.x - pPrev.x);
-      this._drawArrowHead(ctx, pLast.x, pLast.y, angle, 13, "#34d399");
+
+      if (isAlt) {
+        const altColor = "rgba(250, 204, 21, 0.75)";
+        ctx.save();
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.setLineDash([8, 6]);
+
+        ctx.strokeStyle = "rgba(8, 12, 18, 0.55)";
+        ctx.lineWidth = 5;
+        tracePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = altColor;
+        ctx.lineWidth = 2.8;
+        tracePath();
+        ctx.stroke();
+        ctx.restore();
+
+        this._drawArrowHead(ctx, pLast.x, pLast.y, angle, 11, altColor);
+
+        if (route.label) {
+          const anchor = this._pickSafeLabelAnchor(pts, rect, avoidBoxes, 0.45);
+          this._drawPillLabel(ctx, anchor.x, anchor.y, route.label, "rgba(250, 204, 21, 0.55)", -16, {
+            font: "500 10.5px 'Microsoft YaHei', sans-serif",
+            bg: "rgba(10, 15, 22, 0.6)",
+            textColor: "rgba(230, 237, 243, 0.78)",
+            boxH: 18,
+            padX: 6,
+          });
+          if (Array.isArray(avoidBoxes)) {
+            avoidBoxes.push({ x: anchor.x - 75, y: anchor.y - 26, w: 150, h: 22 });
+          }
+        }
+        return;
+      }
+
+      const isRetreat = route.policy === "tactical_retreat";
+      const primaryColor = "#00E5FF";
+      const labelBorder = isRetreat ? "#FF9100" : primaryColor;
+      const labelGlow = isRetreat ? "rgba(255, 145, 0, 0.6)" : "rgba(0, 229, 255, 0.6)";
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.setLineDash([]);
+
+      // Subtle outer glow for primary recommended route
+      if (this._mobilePerfMode) {
+        ctx.strokeStyle = "rgba(0, 229, 255, 0.24)";
+        ctx.lineWidth = 10;
+        tracePath();
+        ctx.stroke();
+      } else {
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 229, 255, 0.55)";
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = "rgba(0, 229, 255, 0.18)";
+        ctx.lineWidth = 12;
+        tracePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Dark halo for contrast
+      ctx.strokeStyle = "rgba(8, 12, 18, 0.80)";
+      ctx.lineWidth = 8;
+      tracePath();
+      ctx.stroke();
+
+      // Bold solid primary line
+      ctx.strokeStyle = primaryColor;
+      ctx.lineWidth = 5;
+      tracePath();
+      ctx.stroke();
+      ctx.restore();
+
+      this._drawArrowHead(ctx, pLast.x, pLast.y, angle, 15, primaryColor);
 
       if (route.label) {
-        const anchor = pts[Math.floor(pts.length * 0.55)];
-        this._drawPillLabel(ctx, anchor.x, anchor.y, route.label, "#34d399", -18);
+        const anchor = this._pickSafeLabelAnchor(pts, rect, avoidBoxes, 0.55);
+        this._drawPillLabel(ctx, anchor.x, anchor.y, route.label, labelBorder, -20, {
+          font: "700 12px 'Microsoft YaHei', sans-serif",
+          lineWidth: 1.5,
+          glow: labelGlow,
+        });
+        if (Array.isArray(avoidBoxes)) {
+          avoidBoxes.push({ x: anchor.x - 95, y: anchor.y - 32, w: 190, h: 24 });
+        }
       }
     }
 
@@ -3039,7 +3491,7 @@
 
       ctx.save();
       if (isEnemy) {
-        const pulse = 0.4 + 0.6 * Math.abs(Math.sin(now * 0.006));
+        const pulse = this._mobilePerfMode ? 0.72 : 0.4 + 0.6 * Math.abs(Math.sin(now * 0.006));
         ctx.strokeStyle = hexToRgba("#ef4444", pulse * 0.65);
         ctx.lineWidth = 1.8;
         ctx.beginPath();
@@ -3094,6 +3546,38 @@
       ctx.lineJoin = "round";
       ctx.lineWidth = 2.4;
 
+      if (this._mobilePerfMode) {
+        // Batch into 3 opacity buckets on mobile to avoid 45+ individual stroke() calls
+        const buckets = [
+          { alpha: "0.24", segs: [] },
+          { alpha: "0.48", segs: [] },
+          { alpha: "0.72", segs: [] },
+        ];
+        let edgeIdx = 0;
+        for (const seg of this.playerTrail) {
+          if (seg.length < 2) continue;
+          const pts = seg.map((p) => this.mapToScreen(p[0], p[1], rect));
+          for (let i = 1; i < pts.length; i++) {
+            edgeIdx += 1;
+            const ratio = edgeIdx / totalEdges;
+            const bIdx = ratio < 0.34 ? 0 : ratio < 0.68 ? 1 : 2;
+            buckets[bIdx].segs.push(pts[i - 1], pts[i]);
+          }
+        }
+        for (const b of buckets) {
+          if (b.segs.length === 0) continue;
+          ctx.strokeStyle = `rgba(250, 204, 21, ${b.alpha})`;
+          ctx.beginPath();
+          for (let i = 0; i < b.segs.length; i += 2) {
+            ctx.moveTo(b.segs[i].x, b.segs[i].y);
+            ctx.lineTo(b.segs[i + 1].x, b.segs[i + 1].y);
+          }
+          ctx.stroke();
+        }
+        ctx.restore();
+        return;
+      }
+
       let edgeIdx = 0;
       for (const seg of this.playerTrail) {
         if (seg.length < 2) continue;
@@ -3120,10 +3604,14 @@
       ctx.rotate(angle);
 
       // Subtle vision cone
-      const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
-      grad.addColorStop(0, "rgba(250, 204, 21, 0.24)");
-      grad.addColorStop(1, "rgba(250, 204, 21, 0)");
-      ctx.fillStyle = grad;
+      if (this._mobilePerfMode) {
+        ctx.fillStyle = "rgba(250, 204, 21, 0.14)";
+      } else {
+        const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 48);
+        grad.addColorStop(0, "rgba(250, 204, 21, 0.24)");
+        grad.addColorStop(1, "rgba(250, 204, 21, 0)");
+        ctx.fillStyle = grad;
+      }
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.arc(0, 0, 48, -0.38, 0.38);
@@ -3197,7 +3685,7 @@
 
     _drawDangerZones(ctx, rect, now) {
       const wallNow = Date.now();
-      const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
+      const pulse = this._mobilePerfMode ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.005);
       const fadeFn = global.WTTacticalEngine && global.WTTacticalEngine.computeDangerFade;
       for (const dz of this._dangerZones) {
         const fade =
@@ -3218,7 +3706,7 @@
             ctx.fillStyle = `rgba(250, 204, 21, ${fillAlpha.toFixed(3)})`;
             ctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
             ctx.lineWidth = 2.1;
-            ctx.setLineDash([7, 4]);
+            if (!this._mobilePerfMode) ctx.setLineDash([7, 4]);
             ctx.beginPath();
             const n = hPts.length;
             const firstMidX = (hPts[n - 1].x + hPts[0].x) * 0.5;
@@ -3251,7 +3739,7 @@
             ctx.fillStyle = `rgba(250, 204, 21, ${fillAlpha.toFixed(3)})`;
             ctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
             ctx.lineWidth = 2;
-            ctx.setLineDash([6, 4]);
+            if (!this._mobilePerfMode) ctx.setLineDash([6, 4]);
 
             for (const pr of dz.pairs) {
               const p1 = this.mapToScreen(pr.x1, pr.y1, rect);
@@ -3306,25 +3794,25 @@
 
     _drawFrontline(ctx, rect, now) {
       const sampled = global.WTTacticalEngine
-        ? global.WTTacticalEngine.sampleCurve(this._frontlinePoints, 12)
+        ? this._sampleCurveCached(this._frontlinePoints, 12)
         : this._frontlinePoints;
       if (!sampled || sampled.length < 2) return;
       const pts = sampled.map((p) => this.mapToScreen(p[0], p[1], rect));
-      const pulse = 0.5 + 0.5 * Math.sin(now * 0.003);
+      const pulse = this._mobilePerfMode ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.003);
 
       ctx.save();
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
 
       ctx.strokeStyle = `rgba(251, 146, 60, ${(0.18 + pulse * 0.08).toFixed(2)})`;
-      ctx.lineWidth = 14;
+      ctx.lineWidth = this._mobilePerfMode ? 11 : 14;
       ctx.beginPath();
       pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.stroke();
 
       ctx.strokeStyle = "rgba(251, 146, 60, 0.85)";
       ctx.lineWidth = 2.2;
-      ctx.setLineDash([9, 6]);
+      ctx.setLineDash(this._mobilePerfMode ? [12, 8] : [9, 6]);
       ctx.beginPath();
       pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.stroke();
@@ -3348,7 +3836,7 @@
         ctx.restore();
       }
 
-      const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+      const pulse = this._mobilePerfMode ? 0.65 : 0.5 + 0.5 * Math.sin(now * 0.008);
       ctx.save();
       // Outer pulsing ring
       ctx.strokeStyle = hexToRgba("#f59e0b", 0.45 + pulse * 0.5);
@@ -3377,7 +3865,7 @@
     _drawTargetRangefinder(ctx, rect, target, player, now) {
       const tPt = this.mapToScreen(target.x, target.y, rect);
       const accent = target.kind === "enemy" ? "#ef4444" : target.color || "#38bdf8";
-      const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+      const pulse = this._mobilePerfMode ? 0.65 : 0.5 + 0.5 * Math.sin(now * 0.008);
 
       // Lock brackets around target
       ctx.save();
@@ -3484,18 +3972,26 @@
       ctx.save();
       ctx.globalAlpha = fade;
 
-      // Two staggered expanding crimson/amber alert rings
-      ctx.strokeStyle = hexToRgba("#f43f5e", (1 - r1) * 0.92);
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 7 + r1 * 20, 0, Math.PI * 2);
-      ctx.stroke();
+      // Two staggered expanding crimson/amber alert rings (single static ring on mobile)
+      if (this._mobilePerfMode) {
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.78)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 16, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = hexToRgba("#f43f5e", (1 - r1) * 0.92);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 7 + r1 * 20, 0, Math.PI * 2);
+        ctx.stroke();
 
-      ctx.strokeStyle = hexToRgba("#fb923c", (1 - r2) * 0.78);
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 7 + r2 * 20, 0, Math.PI * 2);
-      ctx.stroke();
+        ctx.strokeStyle = hexToRgba("#fb923c", (1 - r2) * 0.78);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 7 + r2 * 20, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       // High-contrast dark-haloed warning X + diamond
       ctx.strokeStyle = "#0b0f14";

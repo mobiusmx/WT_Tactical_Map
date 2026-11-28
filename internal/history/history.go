@@ -12,47 +12,110 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const MaxHistoryRecords = 100
 
+type ScoreBreakdown struct {
+	Base           int `json:"base"`
+	Survival       int `json:"survival"`
+	Presence       int `json:"presence"`
+	Pressure       int `json:"pressure"`
+	Recon          int `json:"recon,omitempty"`
+	ZeroDeathBonus int `json:"zero_death_bonus"`
+	DeathPenalty   int `json:"death_penalty"`
+	LowActiveAdj   int `json:"low_active_adj,omitempty"`
+	ConfidenceAdj  int `json:"confidence_adj,omitempty"`
+}
+
 type MatchInput struct {
-	MapName          string  `json:"map_name"`
-	Vehicle          string  `json:"vehicle"`
-	DurationSec      int     `json:"duration_sec"`
-	DistanceM        int     `json:"distance_m"`
-	MaxSpeedKmh      int     `json:"max_speed_kmh"`
-	SelfDeaths       int     `json:"self_deaths"`
-	NearbyAllyLosses int     `json:"nearby_ally_losses"`
-	StrategyTier     string  `json:"strategy_tier"`
-	Timestamp        float64 `json:"timestamp,omitempty"`
+	MapName            string  `json:"map_name"`
+	Vehicle            string  `json:"vehicle"`
+	GroundClass        string  `json:"ground_class,omitempty"`
+	MatchSeq           int     `json:"match_seq,omitempty"`
+	MatchKey           string  `json:"match_key,omitempty"`
+	StartedAt          int64   `json:"started_at,omitempty"`
+	EndedAt            int64   `json:"ended_at,omitempty"`
+	DurationSec        int     `json:"duration_sec"`
+	DistanceM          int     `json:"distance_m"`
+	MaxSpeedKmh        int     `json:"max_speed_kmh"`
+	SelfDeaths         int     `json:"self_deaths"`
+	NearbyAllyLosses   int     `json:"nearby_ally_losses"`
+	StrategyTier       string  `json:"strategy_tier"`
+	AliveSec           int     `json:"alive_sec,omitempty"`
+	MaxLifeSec         int     `json:"max_life_sec,omitempty"`
+	CombatZoneSec      int     `json:"combat_zone_sec,omitempty"`
+	HoldZoneSec        int     `json:"hold_zone_sec,omitempty"`
+	PressureSurviveSec int     `json:"pressure_survive_sec,omitempty"`
+	CapPresenceSec     int     `json:"cap_presence_sec,omitempty"`
+	CapFlipNearby      int     `json:"cap_flip_nearby,omitempty"`
+	DroneSec           int     `json:"drone_sec,omitempty"`
+	DroneDistanceM     int     `json:"drone_distance_m,omitempty"`
+	DroneCombatSec     int     `json:"drone_combat_sec,omitempty"`
+	Timestamp          float64 `json:"timestamp,omitempty"`
 }
 
 type MatchRecord struct {
-	ID               string  `json:"id"`
-	Timestamp        int64   `json:"timestamp"`
-	MapName          string  `json:"map_name"`
-	Vehicle          string  `json:"vehicle"`
-	DurationSec      int     `json:"duration_sec"`
-	DistanceM        int     `json:"distance_m"`
-	MaxSpeedKmh      int     `json:"max_speed_kmh"`
-	SelfDeaths       int     `json:"self_deaths"`
-	NearbyAllyLosses int     `json:"nearby_ally_losses"`
-	StrategyTier     string  `json:"strategy_tier"`
-	Score            int     `json:"score"`
-	Delta            int     `json:"delta"`
-	Source           string  `json:"source"` // "rule" | "ai"
-	Comment          string  `json:"comment"`
-	FallbackNote     string  `json:"fallback_note,omitempty"`
+	ID                 string          `json:"id"`
+	Timestamp          int64           `json:"timestamp"`
+	MatchSeq           int             `json:"match_seq,omitempty"`
+	MatchKey           string          `json:"match_key,omitempty"`
+	StartedAt          int64           `json:"started_at,omitempty"`
+	EndedAt            int64           `json:"ended_at,omitempty"`
+	SettledAt          int64           `json:"settled_at,omitempty"`
+	MapName            string          `json:"map_name"`
+	Vehicle            string          `json:"vehicle"`
+	GroundClass        string          `json:"ground_class,omitempty"`
+	DurationSec        int             `json:"duration_sec"`
+	AliveSec           int             `json:"alive_sec,omitempty"`
+	MaxLifeSec         int             `json:"max_life_sec,omitempty"`
+	CombatZoneSec      int             `json:"combat_zone_sec,omitempty"`
+	HoldZoneSec        int             `json:"hold_zone_sec,omitempty"`
+	PressureSurviveSec int             `json:"pressure_survive_sec,omitempty"`
+	CapPresenceSec     int             `json:"cap_presence_sec,omitempty"`
+	CapFlipNearby      int             `json:"cap_flip_nearby,omitempty"`
+	DroneSec           int             `json:"drone_sec,omitempty"`
+	DroneDistanceM     int             `json:"drone_distance_m,omitempty"`
+	DroneCombatSec     int             `json:"drone_combat_sec,omitempty"`
+	DistanceM          int             `json:"distance_m"`
+	MaxSpeedKmh        int             `json:"max_speed_kmh"`
+	SelfDeaths         int             `json:"self_deaths"`
+	NearbyAllyLosses   int             `json:"nearby_ally_losses"`
+	StrategyTier       string          `json:"strategy_tier"`
+	Score              int             `json:"score"`
+	Delta              int             `json:"delta"`
+	Source             string          `json:"source"` // "rule" | "ai"
+	Confidence         string          `json:"confidence,omitempty"`
+	Breakdown          *ScoreBreakdown `json:"breakdown,omitempty"`
+	Tags               []string        `json:"tags,omitempty"`
+	Comment            string          `json:"comment"`
+	ManualResult       string          `json:"manual_result,omitempty"` // "" | "win" | "loss"
+	ManualNote         string          `json:"manual_note,omitempty"`
+	FallbackNote       string          `json:"fallback_note,omitempty"`
 }
 
 type Summary struct {
-	Count       int     `json:"count"`
-	LatestScore *int    `json:"latest_score"`
-	AvgScore    float64 `json:"avg_score"`
-	Delta       int     `json:"delta"`
-	Trend       string  `json:"trend"`      // "up" | "down" | "flat"
-	TrendText   string  `json:"trend_text"` // "上升" | "下降" | "波动平稳"
+	Count              int     `json:"count"`
+	LatestScore        *int    `json:"latest_score"`
+	AvgScore           float64 `json:"avg_score"`
+	Delta              int     `json:"delta"`
+	Trend              string  `json:"trend"`      // "up" | "down" | "flat"
+	TrendText          string  `json:"trend_text"` // "上升趋势" | "下滑趋势" | "波动平稳"
+	SessionCount       int     `json:"session_count"`
+	SessionAvg         float64 `json:"session_avg"`
+	SessionDurationMin int     `json:"session_duration_min"`
+	AlertLevel         string  `json:"alert_level,omitempty"` // "" | "warn" | "hot"
+	AlertText          string  `json:"alert_text,omitempty"`
+	SuggestTier        string  `json:"suggest_tier,omitempty"` // "" | "conservative"
+}
+
+type RuleEval struct {
+	Score      int
+	Breakdown  ScoreBreakdown
+	Tags       []string
+	Confidence string
+	Comment    string
 }
 
 type AIConfig struct {
@@ -130,51 +193,35 @@ func clampInt(v, min, max int) int {
 	return v
 }
 
-func ComputeRuleScore(in MatchInput) (int, string) {
-	score := 62
-
-	// Duration contribution (active engagement up to ~12 min)
-	durMin := float64(in.DurationSec) / 60.0
-	if durMin >= 1.0 {
-		score += int(math.Min(16.0, durMin*1.8))
-	} else {
-		score -= 8
+func clampFloat(v, min, max float64) float64 {
+	if v < min {
+		return min
 	}
-
-	// Mobility & map presence (distance covered)
-	if in.DistanceM >= 1500 {
-		score += 12
-	} else if in.DistanceM >= 600 {
-		score += 7
-	} else if in.DistanceM >= 200 {
-		score += 3
+	if v > max {
+		return max
 	}
+	return v
+}
 
-	// Survival penalty per own wreck
-	score -= in.SelfDeaths * 11
-	if in.SelfDeaths == 0 && durMin >= 2.0 {
-		score += 8
+func maxInt(a, b int) int {
+	if a > b {
+		return a
 	}
+	return b
+}
 
-	// Nearby ally loss pressure
-	if in.NearbyAllyLosses >= 3 && in.SelfDeaths == 0 {
-		score += 5 // survived heavy flank collapse
-	} else if in.NearbyAllyLosses > 0 {
-		score -= in.NearbyAllyLosses * 2
+func minInt(a, b int) int {
+	if a < b {
+		return a
 	}
+	return b
+}
 
-	score = clampInt(score, 15, 99)
-
-	var comment string
-	switch {
-	case score >= 85:
-		comment = fmt.Sprintf("表现稳健！驾驶 %s 机动 %dm 且存活率出色，节奏把控很好。", fallbackText(in.Vehicle, "主力载具"), in.DistanceM)
-	case score >= 70:
-		comment = fmt.Sprintf("中规中矩的一局：%s 推进约 %dm，战损 %d 次，注意观察友军残骸高危区。", fallbackText(in.Vehicle, "当前载具"), in.DistanceM, in.SelfDeaths)
-	default:
-		comment = fmt.Sprintf("本局承压较大（阵亡 %d 次 / 近距友军失守 %d 次），下局可尝试保守二线或换线绕行。", in.SelfDeaths, in.NearbyAllyLosses)
+func abs64(v int64) int64 {
+	if v < 0 {
+		return -v
 	}
-	return score, comment
+	return v
 }
 
 func fallbackText(s, def string) string {
@@ -182,6 +229,324 @@ func fallbackText(s, def string) string {
 		return def
 	}
 	return strings.TrimSpace(s)
+}
+
+func stripVehiclePrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.ReplaceAll(s, "\\", "/")
+	low := strings.ToLower(s)
+	for _, p := range []string{"tankmodels/", "groundmodels/", "aircraft/", "ships/"} {
+		if strings.HasPrefix(low, p) {
+			s = strings.TrimSpace(s[len(p):])
+			low = strings.ToLower(s)
+			break
+		}
+	}
+	return s
+}
+
+func isPlaceholderVehicle(v string) bool {
+	s := strings.ToLower(strings.TrimSpace(stripVehiclePrefix(v)))
+	switch s {
+	case "", "未知载具", "unknown", "tankmodel", "tankmodels", "dummy_plane", "载具", "陆战载具", "none", "null":
+		return true
+	}
+	return strings.HasPrefix(s, "tankmodel")
+}
+
+func cleanVehicleName(raw, groundClass string) string {
+	s := stripVehiclePrefix(raw)
+	if !isPlaceholderVehicle(s) {
+		return s
+	}
+	switch strings.ToLower(strings.TrimSpace(groundClass)) {
+	case "light_tank":
+		return "轻坦(未知)"
+	case "medium_tank":
+		return "中坦(未知)"
+	case "heavy_tank":
+		return "重坦(未知)"
+	case "tank_destroyer":
+		return "坦歼(未知)"
+	case "spaa":
+		return "防空(未知)"
+	default:
+		return "陆战载具"
+	}
+}
+
+func ComputeRuleScoreV2(in MatchInput) RuleEval {
+	hasDerived := in.AliveSec > 0 ||
+		in.CombatZoneSec > 0 ||
+		in.HoldZoneSec > 0 ||
+		in.PressureSurviveSec > 0 ||
+		in.MaxLifeSec > 0 ||
+		in.CapPresenceSec > 0 ||
+		in.CapFlipNearby > 0 ||
+		in.DroneSec > 0 ||
+		in.DroneDistanceM > 0 ||
+		in.DroneCombatSec > 0
+
+	durSec := maxInt(1, in.DurationSec)
+	aliveSec := in.AliveSec
+	if !hasDerived || aliveSec <= 0 {
+		aliveSec = int(math.Round(float64(durSec) * 0.9))
+	}
+	aliveSec = clampInt(aliveSec, 1, durSec)
+
+	effDroneSec := 0
+	if in.DroneCombatSec > 0 {
+		effDroneSec = clampInt(in.DroneCombatSec, 0, aliveSec)
+	} else if in.DroneSec > 0 {
+		if in.DroneDistanceM >= 300 {
+			effDroneSec = clampInt(in.DroneSec, 0, aliveSec)
+		} else {
+			effDroneSec = clampInt(in.DroneSec/2, 0, aliveSec)
+		}
+	}
+
+	combatSec := in.CombatZoneSec
+	if !hasDerived {
+		if in.DistanceM >= 180 {
+			combatSec = int(math.Round(float64(aliveSec) * 0.85))
+		} else {
+			combatSec = int(math.Round(float64(aliveSec) * 0.30))
+		}
+	}
+	if effDroneSec > combatSec && (in.DroneCombatSec > 0 || in.DroneDistanceM >= 300) {
+		combatSec = effDroneSec
+	}
+	combatSec = clampInt(combatSec, 0, aliveSec)
+
+	deaths := maxInt(0, in.SelfDeaths)
+	maxLifeSec := in.MaxLifeSec
+	if maxLifeSec <= 0 {
+		maxLifeSec = aliveSec / (deaths + 1)
+	}
+	if maxLifeSec > aliveSec {
+		maxLifeSec = aliveSec
+	}
+
+	effMin := (float64(combatSec) + 0.35*float64(aliveSec-combatSec)) / 60.0
+	avgLifeMin := float64(aliveSec) / float64(deaths+1) / 60.0
+	maxLifeMin := float64(maxLifeSec) / 60.0
+	lifeRef := math.Max(avgLifeMin, maxLifeMin*0.75)
+	frontRatio := clampFloat(float64(combatSec)/math.Max(60.0, float64(aliveSec)), 0.15, 1.0)
+
+	// 1. Base
+	base := 55
+
+	// 2. Survival & endurance (0..26)
+	sTime := clampInt(int(math.Round(14.0*(1.0-math.Exp(-effMin/6.5)))), 0, 14)
+	sLife := clampInt(int(math.Round(clampFloat((lifeRef-1.2)*2.6, 0, 12)*frontRatio)), 0, 12)
+	sSurv := clampInt(sTime+sLife, 0, 26)
+
+	// 3. Mobility / Hold-line / Cap presence (0..16)
+	distM := maxInt(0, in.DistanceM)
+	sMob := clampInt(int(math.Round(10.0*(1.0-math.Exp(-float64(distM)/1100.0)))), 0, 10)
+	sHold := clampInt(int(math.Round(float64(maxInt(0, in.HoldZoneSec))/45.0)), 0, 10)
+	sStyle := clampInt(int(math.Round(math.Max(float64(sMob), float64(sHold))+0.35*math.Min(float64(sMob), float64(sHold)))), 0, 12)
+	sCap := clampInt(maxInt(0, in.CapFlipNearby)*3+clampInt(maxInt(0, in.CapPresenceSec)/35, 0, 3), 0, 6)
+	sPres := clampInt(sStyle+sCap, 0, 16)
+
+	// 4. Pressure survival compensation (0..12)
+	sPt := clampInt(int(math.Round(float64(maxInt(0, in.PressureSurviveSec))/45.0)), 0, 6)
+	sHc := 0
+	nearby := maxInt(0, in.NearbyAllyLosses)
+	if nearby >= 2 && avgLifeMin >= 2.5 {
+		sHc = 4
+		if deaths == 0 {
+			sHc += 2
+		}
+	} else if nearby >= 1 && deaths == 0 && effMin >= 3.0 {
+		sHc = 3
+	} else if nearby >= 2 && combatSec >= 240 {
+		sHc = 2
+	}
+	sPress := clampInt(sPt+sHc, 0, 12)
+
+	// 5. Zero-death frontline bonus (0 or 4)
+	bZero := 0
+	if deaths == 0 && ((hasDerived && combatSec >= 120) || (!hasDerived && effMin >= 3.0 && distM >= 250)) {
+		bZero = 4
+	}
+
+	// 6. Death & pace penalty (-24..0)
+	basePens := []int{0, 6, 11, 15, 18, 20}
+	basePen := basePens[minInt(deaths, 5)]
+	deathWeight := 0.55
+	switch {
+	case avgLifeMin < 1.2:
+		deathWeight = 1.25
+	case avgLifeMin < 2.5:
+		deathWeight = 1.00
+	case avgLifeMin < 4.5:
+		deathWeight = 0.75
+	}
+	pDeath := -clampInt(int(math.Round(float64(basePen)*deathWeight)), 0, 24)
+
+	// 7. UAV recon support (0..5, full credit when flying within 3000m combat coverage)
+	sRecon := 0
+	if effDroneSec >= 20 && (in.DroneDistanceM >= 150 || effDroneSec >= 45) {
+		sRecon = clampInt(int(math.Round(float64(effDroneSec)/45.0)), 0, 5)
+	}
+
+	// 8. Low-active / AFK / ultra-short adjustment
+	lowActiveAdj := 0
+	if durSec < 60 && deaths == 0 {
+		sSurv = 0
+		lowActiveAdj = -6
+	} else if durSec >= 180 && combatSec < 30 && distM < 100 {
+		if effDroneSec >= 45 && in.DroneDistanceM >= 250 {
+			lowActiveAdj = 0
+		} else {
+			lowActiveAdj = -8
+		}
+	}
+
+	raw := base + sSurv + sPres + sPress + sRecon + bZero + pDeath + lowActiveAdj
+
+	// Confidence & Bayesian shrinkage
+	mapTrim := strings.TrimSpace(in.MapName)
+	isUnknownMap := mapTrim == "" || mapTrim == "未知地图"
+	isPhVeh := isPlaceholderVehicle(in.Vehicle)
+	confidence := "normal"
+	finalScore := raw
+	confAdj := 0
+	if isUnknownMap || durSec < 90 || (isPhVeh && !hasDerived) {
+		confidence = "low"
+		finalScore = int(math.Round(float64(raw)*0.8 + 65.0*0.2))
+		confAdj = finalScore - raw
+	} else if hasDerived && durSec >= 120 && combatSec >= 60 {
+		confidence = "high"
+	}
+
+	score := clampInt(finalScore, 15, 98)
+
+	// Scene tags (priority order, max 2)
+	tags := make([]string, 0, 2)
+	addTag := func(t string) {
+		if len(tags) < 2 {
+			tags = append(tags, t)
+		}
+	}
+	if nearby >= 2 && (in.PressureSurviveSec >= 90 || avgLifeMin >= 2.5) {
+		addTag("flank_anchor")
+	}
+	if in.HoldZoneSec >= 180 && frontRatio >= 0.5 && deaths <= 2 {
+		addTag("iron_defender")
+	}
+	if durSec >= 600 && deaths >= 3 && avgLifeMin >= 2.2 {
+		addTag("marathon_grinder")
+	}
+	if deaths == 0 && effMin >= 4.0 && score >= 82 {
+		addTag("clean_carry")
+	}
+	if effDroneSec >= 90 && (in.DroneDistanceM >= 400 || effDroneSec >= 120) {
+		addTag("recon_eye")
+	}
+	if in.CapFlipNearby >= 1 || in.CapPresenceSec >= 70 {
+		addTag("cap_contributor")
+	}
+	if distM >= 1800 && sMob >= 8 {
+		addTag("mobile_flanker")
+	}
+	if deaths >= 2 && avgLifeMin < 1.5 {
+		addTag("fast_attrition")
+	}
+	if combatSec < 45 && distM < 150 && effDroneSec < 45 {
+		addTag("low_presence")
+	}
+
+	vehLabel := cleanVehicleName(in.Vehicle, in.GroundClass)
+	durMin := math.Max(1.0, float64(durSec)/60.0)
+	holdMin := math.Max(1.0, float64(in.HoldZoneSec)/60.0)
+	var comment string
+	primaryTag := ""
+	if len(tags) > 0 {
+		primaryTag = tags[0]
+	}
+
+	switch primaryTag {
+	case "flank_anchor":
+		comment = fmt.Sprintf("侧翼高压下顶住了场面：附近 %d 名友军失守后仍持续周旋（单命均存 %.1fm），有效拖住了对手推进节奏。", nearby, avgLifeMin)
+	case "iron_defender":
+		comment = fmt.Sprintf("扎实的卡线牵制局：%s 在前线稳守约 %.0f 分钟，虽未大范围转场但持续提供了阵地存在感与火力威慑。", vehLabel, holdMin)
+	case "marathon_grinder":
+		comment = fmt.Sprintf("打满后期的硬仗：历时 %.0f 分钟、多车轮换持续在线（单命均存 %.1fm），一直撑到残局没掉线，后续可留意高危区减少非必要换血。", durMin, avgLifeMin)
+	case "clean_carry":
+		comment = fmt.Sprintf("高存活稳健局：%s 前线在场 %.1f 分钟且零战损，持续在线压制对手，节奏控制非常出色。", vehLabel, effMin)
+	case "recon_eye":
+		comment = fmt.Sprintf("出色的战场之眼：%s 配合侦察无人机巡航约 %.1f 分钟（%dm），持续为团队提供高空视野与侧翼信息压制。", vehLabel, float64(in.DroneSec)/60.0, in.DroneDistanceM)
+	case "cap_contributor":
+		comment = fmt.Sprintf("积极参与控点节奏：据点周边有效在场，配合 %dm 机动稳住了战线主动权。", distM)
+	case "mobile_flanker":
+		comment = fmt.Sprintf("高频机动转场：%s 推进约 %dm、单命均存 %.1fm，大范围拉扯为己方创造了侧翼空间。", vehLabel, distM, avgLifeMin)
+	case "fast_attrition":
+		comment = fmt.Sprintf("本局交换过快（%.0f 分钟战损 %d 次，单命仅 %.1fm），疑似撞上敌方架点线，下局可切保守二线或等队友探明高危区再进。", durMin, deaths, avgLifeMin)
+	case "low_presence":
+		comment = "本局前线有效在场时间较短，主要停留在后方安全区，未采集到明显推进或卡点数据。"
+	default:
+		switch {
+		case score >= 78:
+			comment = fmt.Sprintf("节奏稳健的一局：%s 有效在场 %.1f 分钟、机动 %dm（单命均存 %.1fm），持续提供了可靠前线存在感。", vehLabel, effMin, distM, avgLifeMin)
+		case score >= 62:
+			comment = fmt.Sprintf("中规中矩的对局：%s 历时 %.0f 分钟推进 %dm（战损 %d 次，单命均存 %.1fm），稳住阵线同时可多留意高危交火区。", vehLabel, durMin, distM, deaths, avgLifeMin)
+		default:
+			comment = fmt.Sprintf("本局遭遇较大压力（历时 %.0f 分钟战损 %d 次，单命 %.1fm），建议下局放缓首波接敌节奏，依托掩体打反手。", durMin, deaths, avgLifeMin)
+		}
+	}
+
+	return RuleEval{
+		Score: score,
+		Breakdown: ScoreBreakdown{
+			Base:           base,
+			Survival:       sSurv,
+			Presence:       sPres,
+			Pressure:       sPress,
+			Recon:          sRecon,
+			ZeroDeathBonus: bZero,
+			DeathPenalty:   pDeath,
+			LowActiveAdj:   lowActiveAdj,
+			ConfidenceAdj:  confAdj,
+		},
+		Tags:       tags,
+		Confidence: confidence,
+		Comment:    comment,
+	}
+}
+
+func ComputeRuleScore(in MatchInput) (int, string) {
+	ev := ComputeRuleScoreV2(in)
+	return ev.Score, ev.Comment
+}
+
+func effectiveEndedAt(r MatchRecord) int64 {
+	if r.EndedAt > 0 {
+		return r.EndedAt
+	}
+	return r.Timestamp
+}
+
+func effectiveStartedAt(r MatchRecord) int64 {
+	if r.StartedAt > 0 {
+		return r.StartedAt
+	}
+	end := effectiveEndedAt(r)
+	if end > 0 && r.DurationSec > 0 {
+		return end - int64(r.DurationSec)
+	}
+	return end
+}
+
+func recAvgLifeMin(r MatchRecord) float64 {
+	dur := maxInt(1, r.DurationSec)
+	alive := r.AliveSec
+	if alive <= 0 {
+		alive = int(math.Round(float64(dur) * 0.9))
+	}
+	alive = clampInt(alive, 1, dur)
+	return float64(alive) / float64(maxInt(0, r.SelfDeaths)+1) / 60.0
 }
 
 func ComputeSummary(recs []MatchRecord) Summary {
@@ -230,13 +595,87 @@ func ComputeSummary(recs []MatchRecord) Summary {
 		}
 	}
 
+	// Cluster latest session (adjacent matches <= 30 min gap)
+	sessStartIdx := n - 1
+	for i := n - 1; i > 0; i-- {
+		gap := effectiveStartedAt(recs[i]) - effectiveEndedAt(recs[i-1])
+		if gap > 1800 {
+			break
+		}
+		sessStartIdx = i - 1
+	}
+	sessRecs := recs[sessStartIdx:]
+	sessSum := 0
+	for _, r := range sessRecs {
+		sessSum += r.Score
+	}
+	sessCount := len(sessRecs)
+	sessAvg := math.Round((float64(sessSum)/float64(sessCount))*10) / 10
+	sessDurSec := effectiveEndedAt(recs[n-1]) - effectiveStartedAt(sessRecs[0])
+	if sessDurSec < 0 {
+		sessDurSec = 0
+	}
+	sessDurMin := int(math.Round(float64(sessDurSec) / 60.0))
+
+	// State alerts
+	alertLevel := ""
+	alertText := ""
+	suggestTier := ""
+
+	if n >= 3 {
+		last3 := recs[n-3:]
+		shortLifeCnt := 0
+		allHigh := true
+		last3Sum := 0
+		for _, r := range last3 {
+			if recAvgLifeMin(r) < 1.5 {
+				shortLifeCnt++
+			}
+			if r.Score < 80 {
+				allHigh = false
+			}
+			last3Sum += r.Score
+		}
+		last3Avg := float64(last3Sum) / 3.0
+		twoDrops := last3[1].Score < last3[0].Score && last3[2].Score < last3[1].Score
+
+		if shortLifeCnt >= 2 && (last3Avg <= avg-5.0 || twoDrops) {
+			alertLevel = "warn"
+			alertText = "近 3 局单命存活偏短且分数走低，建议歇 5 分钟或先切保守路线稳节奏。"
+			suggestTier = "conservative"
+		} else if sessCount >= 5 && sessDurMin >= 90 {
+			prevSessCnt := sessCount - 3
+			prevSessSum := 0
+			for i := 0; i < prevSessCnt; i++ {
+				prevSessSum += sessRecs[i].Score
+			}
+			prevSessAvg := float64(prevSessSum) / float64(prevSessCnt)
+			if last3Avg <= prevSessAvg-8.0 {
+				alertLevel = "warn"
+				alertText = "本轮已连续作战超过 90 分钟且近期状态下滑，建议稍作休整。"
+				suggestTier = "conservative"
+			}
+		}
+
+		if alertLevel == "" && allHigh {
+			alertLevel = "hot"
+			alertText = "近期手感火热（连续 3 局 80+ 分），状态极佳，保持当前节奏！"
+		}
+	}
+
 	return Summary{
-		Count:       n,
-		LatestScore: &latest,
-		AvgScore:    avg,
-		Delta:       delta,
-		Trend:       trend,
-		TrendText:   trendText,
+		Count:              n,
+		LatestScore:        &latest,
+		AvgScore:           avg,
+		Delta:              delta,
+		Trend:              trend,
+		TrendText:          trendText,
+		SessionCount:       sessCount,
+		SessionAvg:         sessAvg,
+		SessionDurationMin: sessDurMin,
+		AlertLevel:         alertLevel,
+		AlertText:          alertText,
+		SuggestTier:        suggestTier,
 	}
 }
 
@@ -306,7 +745,7 @@ func (s *Store) SaveAIConfig(enabled bool, baseURL, apiKey, model string) (map[s
 	}, nil
 }
 
-func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, recent []MatchRecord) (int, string, error) {
+func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, ruleEval RuleEval, recent []MatchRecord) (int, []string, string, error) {
 	endpoint := strings.TrimRight(cfg.BaseURL, "/")
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
 		endpoint += "/chat/completions"
@@ -318,29 +757,46 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, recent []MatchRecord
 		startIdx = len(recent) - 5
 	}
 	for _, r := range recent[startIdx:] {
-		recentBrief = append(recentBrief, fmt.Sprintf("[%s/%s:%d分]", r.MapName, r.Vehicle, r.Score))
+		recentBrief = append(recentBrief, fmt.Sprintf("[%s/%s:%d分/%ds]", r.MapName, cleanVehicleName(r.Vehicle, r.GroundClass), r.Score, r.DurationSec))
 	}
 
+	bd := ruleEval.Breakdown
 	userPrompt := fmt.Sprintf(
-		"你是《战争雷霆》陆战历史(RB)战术复盘助手“基米”。请根据本局数据与近期历史得分，给出 0~100 的整数评分与一句简短犀利的中文战术评语（不超过 75 字，不要出现“测距”二字）。\n"+
-			"本局数据：地图=%s，载具=%s，时长=%d秒，行进=%dm，极速=%dkm/h，己方阵亡=%d次，近距友军消失=%d次，策略档=%s。\n"+
-			"近期战绩：%s\n"+
-			"请严格只输出 JSON：{\"score\": 82, \"comment\": \"...\"}",
+		"你是《战争雷霆》陆战历史(RB)战术复盘助手“基米”。请根据本局遥测、规则参考拆解与近期战绩，给出 15~98 的整数评分、特征标签(tags)与一句简短犀利的中文复盘（不超过 85 字，不要出现“测距”二字）。\n"+
+			"【硬性约束】\n"+
+			"1. 本地 8111 遥测不含击杀、助攻、抗伤与胜负数据，严禁在评语中编造击杀数或断言本局输赢。\n"+
+			"2. 在陆战历史模式中，活着卡线牵制、吸引火力、残局拖时间与多车拉锯本身即有高战术价值，不得仅因阵亡次数多或位移短而打低分。\n"+
+			"3. 请以规则参考分 %d 分为锚点，结合近期走势做 ±12 分以内的合理微调。\n"+
+			"【本局数据】地图=%s，载具=%s，历时=%d秒，有效存活=%d秒，最长单命=%d秒，前线在场=%d秒，低速卡线=%d秒，高压续命=%d秒，据点停留=%d秒，参与翻点=%d次，无人机侦察=%d秒/%dm，机动=%dm，阵亡=%d次，近距友军失守=%d次，策略档=%s。\n"+
+			"【规则拆解】参考分=%d（基准%d + 生存%d + 存在%d + 承压%d + 侦察%d + 零死%d + 战损%d），预设标签=%v。\n"+
+			"【近期战绩】%s\n"+
+			"请严格只输出 JSON：{\"score\": 82, \"tags\": [\"flank_anchor\"], \"comment\": \"...\"}",
+		ruleEval.Score,
 		fallbackText(in.MapName, "未知地图"),
-		fallbackText(in.Vehicle, "未知载具"),
+		cleanVehicleName(in.Vehicle, in.GroundClass),
 		in.DurationSec,
+		in.AliveSec,
+		in.MaxLifeSec,
+		in.CombatZoneSec,
+		in.HoldZoneSec,
+		in.PressureSurviveSec,
+		in.CapPresenceSec,
+		in.CapFlipNearby,
+		in.DroneSec,
+		in.DroneDistanceM,
 		in.DistanceM,
-		in.MaxSpeedKmh,
 		in.SelfDeaths,
 		in.NearbyAllyLosses,
 		fallbackText(in.StrategyTier, "off"),
+		ruleEval.Score, bd.Base, bd.Survival, bd.Presence, bd.Pressure, bd.Recon, bd.ZeroDeathBonus, bd.DeathPenalty,
+		ruleEval.Tags,
 		strings.Join(recentBrief, " "),
 	)
 
 	reqBody := map[string]any{
 		"model": cfg.Model,
 		"messages": []map[string]string{
-			{"role": "system", "content": "只输出合法 JSON 对象，格式为 {\"score\": 整数, \"comment\": \"中文评语\"}。"},
+			{"role": "system", "content": "只输出合法 JSON 对象，格式为 {\"score\": 整数, \"tags\": [\"...\"], \"comment\": \"中文评语\"}。"},
 			{"role": "user", "content": userPrompt},
 		},
 		"temperature": 0.4,
@@ -349,23 +805,23 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, recent []MatchRecord
 
 	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(rawReq))
 	if err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+cfg.APIKey)
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	defer resp.Body.Close()
 
 	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	if resp.StatusCode >= 400 {
-		return 0, "", fmt.Errorf("AI HTTP %d: %s", resp.StatusCode, string(rawResp))
+		return 0, nil, "", fmt.Errorf("AI HTTP %d: %s", resp.StatusCode, string(rawResp))
 	}
 
 	var apiResp struct {
@@ -376,11 +832,10 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, recent []MatchRecord
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(rawResp, &apiResp); err != nil || len(apiResp.Choices) == 0 {
-		return 0, "", fmt.Errorf("unexpected AI response shape")
+		return 0, nil, "", fmt.Errorf("unexpected AI response shape")
 	}
 
 	content := strings.TrimSpace(apiResp.Choices[0].Message.Content)
-	// Strip optional markdown code fences
 	if idx := strings.Index(content, "{"); idx >= 0 {
 		if end := strings.LastIndex(content, "}"); end > idx {
 			content = content[idx : end+1]
@@ -388,35 +843,86 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, recent []MatchRecord
 	}
 
 	var parsed struct {
-		Score   int    `json:"score"`
-		Comment string `json:"comment"`
+		Score   int      `json:"score"`
+		Tags    []string `json:"tags"`
+		Comment string   `json:"comment"`
 	}
 	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
-		return 0, "", err
+		return 0, nil, "", err
 	}
 	if parsed.Score <= 0 && parsed.Comment == "" {
-		return 0, "", fmt.Errorf("empty AI JSON fields")
+		return 0, nil, "", fmt.Errorf("empty AI JSON fields")
 	}
-	return clampInt(parsed.Score, 1, 100), strings.ReplaceAll(strings.TrimSpace(parsed.Comment), "测距", "定位"), nil
+
+	minAllowed := clampInt(ruleEval.Score-12, 15, 98)
+	maxAllowed := clampInt(ruleEval.Score+12, 15, 98)
+	clampedScore := clampInt(parsed.Score, minAllowed, maxAllowed)
+	cleanComment := strings.ReplaceAll(strings.TrimSpace(parsed.Comment), "测距", "定位")
+	return clampedScore, parsed.Tags, cleanComment, nil
+}
+
+func mergeTags(base, extra []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, 3)
+	for _, list := range [][]string{base, extra} {
+		for _, t := range list {
+			t = strings.TrimSpace(t)
+			if t == "" || seen[t] {
+				continue
+			}
+			seen[t] = true
+			out = append(out, t)
+			if len(out) >= 3 {
+				return out
+			}
+		}
+	}
+	return out
 }
 
 func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary, error) {
+	settledAt := time.Now().Unix()
+	endedAt := in.EndedAt
+	if endedAt <= 0 || endedAt > settledAt+60 {
+		endedAt = settledAt
+	}
+	startedAt := in.StartedAt
+	if startedAt <= 0 && in.DurationSec > 0 {
+		startedAt = endedAt - int64(in.DurationSec)
+	}
+	if startedAt <= 0 || startedAt > endedAt {
+		startedAt = endedAt - int64(maxInt(1, in.DurationSec))
+	}
+	durSec := maxInt(1, in.DurationSec)
+	if endedAt > startedAt {
+		durSec = int(endedAt - startedAt)
+	}
+	in.DurationSec = durSec
+	in.EndedAt = endedAt
+	in.StartedAt = startedAt
+
 	s.mu.Lock()
 	cfg := s.aiCfg
 	recent := make([]MatchRecord, len(s.records))
 	copy(recent, s.records)
 	s.mu.Unlock()
 
-	score, comment := ComputeRuleScore(in)
+	ruleEval := ComputeRuleScoreV2(in)
+	score := ruleEval.Score
+	comment := ruleEval.Comment
+	tags := ruleEval.Tags
 	source := "rule"
 	fallbackNote := ""
 
 	if cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.APIKey) != "" {
-		aiScore, aiComment, err := s.evaluateWithAI(cfg, in, recent)
+		aiScore, aiTags, aiComment, err := s.evaluateWithAI(cfg, in, ruleEval, recent)
 		if err == nil {
 			score = aiScore
 			if aiComment != "" {
 				comment = aiComment
+			}
+			if len(aiTags) > 0 {
+				tags = mergeTags(ruleEval.Tags, aiTags)
 			}
 			source = "ai"
 		} else {
@@ -430,37 +936,129 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	delta := 0
-	if len(s.records) > 0 {
-		delta = score - s.records[len(s.records)-1].Score
-	}
-
-	nowSec := time.Now().Unix()
+	bd := ruleEval.Breakdown
 	rec := MatchRecord{
-		ID:               fmt.Sprintf("m_%d", time.Now().UnixNano()),
-		Timestamp:        nowSec,
-		MapName:          fallbackText(in.MapName, "未知地图"),
-		Vehicle:          fallbackText(in.Vehicle, "未知载具"),
-		DurationSec:      in.DurationSec,
-		DistanceM:        in.DistanceM,
-		MaxSpeedKmh:      in.MaxSpeedKmh,
-		SelfDeaths:       in.SelfDeaths,
-		NearbyAllyLosses: in.NearbyAllyLosses,
-		StrategyTier:     fallbackText(in.StrategyTier, "off"),
-		Score:            score,
-		Delta:            delta,
-		Source:           source,
-		Comment:          comment,
-		FallbackNote:     fallbackNote,
+		ID:                 fmt.Sprintf("m_%d", time.Now().UnixNano()),
+		Timestamp:          settledAt,
+		MatchSeq:           in.MatchSeq,
+		MatchKey:           strings.TrimSpace(in.MatchKey),
+		StartedAt:          startedAt,
+		EndedAt:            endedAt,
+		SettledAt:          settledAt,
+		MapName:            fallbackText(in.MapName, "未知地图"),
+		Vehicle:            cleanVehicleName(in.Vehicle, in.GroundClass),
+		GroundClass:        strings.TrimSpace(in.GroundClass),
+		DurationSec:        durSec,
+		AliveSec:           in.AliveSec,
+		MaxLifeSec:         in.MaxLifeSec,
+		CombatZoneSec:      in.CombatZoneSec,
+		HoldZoneSec:        in.HoldZoneSec,
+		PressureSurviveSec: in.PressureSurviveSec,
+		CapPresenceSec:     in.CapPresenceSec,
+		CapFlipNearby:      in.CapFlipNearby,
+		DroneSec:           in.DroneSec,
+		DroneDistanceM:     in.DroneDistanceM,
+		DroneCombatSec:     in.DroneCombatSec,
+		DistanceM:          in.DistanceM,
+		MaxSpeedKmh:        in.MaxSpeedKmh,
+		SelfDeaths:         in.SelfDeaths,
+		NearbyAllyLosses:   in.NearbyAllyLosses,
+		StrategyTier:       fallbackText(in.StrategyTier, "off"),
+		Score:              score,
+		Source:             source,
+		Confidence:         ruleEval.Confidence,
+		Breakdown:          &bd,
+		Tags:               tags,
+		Comment:            comment,
+		FallbackNote:       fallbackNote,
 	}
 
-	s.records = append(s.records, rec)
-	if len(s.records) > MaxHistoryRecords {
-		s.records = append([]MatchRecord(nil), s.records[len(s.records)-MaxHistoryRecords:]...)
+	// Idempotent deduplication against last 3 records
+	dupIdx := -1
+	startCheck := maxInt(0, len(s.records)-3)
+	for i := len(s.records) - 1; i >= startCheck; i-- {
+		ex := s.records[i]
+		sameKey := rec.MatchKey != "" && ex.MatchKey == rec.MatchKey
+		sameWindow := strings.EqualFold(ex.MapName, rec.MapName) && abs64(effectiveEndedAt(ex)-rec.EndedAt) <= 15
+		if sameKey || sameWindow {
+			dupIdx = i
+			break
+		}
 	}
+
+	if dupIdx >= 0 {
+		ex := s.records[dupIdx]
+		better := rec.DurationSec > ex.DurationSec || (rec.DurationSec == ex.DurationSec && rec.DistanceM > ex.DistanceM)
+		if !better {
+			cp := make([]MatchRecord, len(s.records))
+			copy(cp, s.records)
+			return ex, cp, ComputeSummary(cp), nil
+		}
+		rec.ID = ex.ID
+		rec.ManualResult = ex.ManualResult
+		rec.ManualNote = ex.ManualNote
+		s.records[dupIdx] = rec
+		for i := dupIdx; i < len(s.records); i++ {
+			if i == 0 {
+				s.records[i].Delta = 0
+			} else {
+				s.records[i].Delta = s.records[i].Score - s.records[i-1].Score
+			}
+		}
+		rec = s.records[dupIdx]
+	} else {
+		if len(s.records) > 0 {
+			rec.Delta = rec.Score - s.records[len(s.records)-1].Score
+		}
+		s.records = append(s.records, rec)
+		if len(s.records) > MaxHistoryRecords {
+			s.records = append([]MatchRecord(nil), s.records[len(s.records)-MaxHistoryRecords:]...)
+		}
+	}
+
 	err := writeJSONAtomic(s.historyPath, s.records)
-
 	cp := make([]MatchRecord, len(s.records))
 	copy(cp, s.records)
 	return rec, cp, ComputeSummary(cp), err
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	rs := []rune(s)
+	return string(rs[:maxRunes])
+}
+
+func (s *Store) AnnotateMatch(id, manualResult, manualNote string) (MatchRecord, []MatchRecord, Summary, error) {
+	id = strings.TrimSpace(id)
+	res := strings.ToLower(strings.TrimSpace(manualResult))
+	if res != "" && res != "win" && res != "loss" {
+		return MatchRecord{}, nil, Summary{}, fmt.Errorf("invalid manual_result: %s", manualResult)
+	}
+	note := truncateRunes(manualNote, 80)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	foundIdx := -1
+	for i := range s.records {
+		if s.records[i].ID == id {
+			foundIdx = i
+			break
+		}
+	}
+	if foundIdx < 0 {
+		return MatchRecord{}, nil, Summary{}, fmt.Errorf("record not found: %s", id)
+	}
+
+	s.records[foundIdx].ManualResult = res
+	s.records[foundIdx].ManualNote = note
+	if err := writeJSONAtomic(s.historyPath, s.records); err != nil {
+		return MatchRecord{}, nil, Summary{}, err
+	}
+	cp := make([]MatchRecord, len(s.records))
+	copy(cp, s.records)
+	return s.records[foundIdx], cp, ComputeSummary(cp), nil
 }

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1e2229">
   <meta name="description" content="战雷战术面板 v2.0 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
   <title>战雷战术面板 v2.0</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=20261129">
 </head>
 <body>
   <div id="appRoot" class="app-shell">
@@ -106,6 +106,30 @@
         </div>
       </div>
 
+      <!-- 移动端抽屉遮罩 -->
+      <div id="sidebarBackdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
+
+      <!-- 移动端紧凑底部战术与快捷控制条（PC 默认隐藏） -->
+      <div id="mobileQuickBar" class="mobile-quick-bar hidden" aria-label="移动端快捷控制栏">
+        <button type="button" id="mobilePolicyStrip" class="mobile-policy-strip hidden" title="轻点切换战术推荐档位"></button>
+        <div id="mobileDrawToolsStrip" class="mobile-draw-tools hidden">
+          <button type="button" class="mobile-tool-chip active" data-tool="polyline">折线</button>
+          <button type="button" class="mobile-tool-chip" data-tool="curve">曲线</button>
+          <button type="button" class="mobile-tool-chip" data-tool="ellipse">椭圆</button>
+          <button type="button" class="mobile-tool-chip" data-tool="marker">卡点</button>
+          <button type="button" class="mobile-tool-chip" data-tool="zone">交火区</button>
+          <button type="button" id="btnMobileFinishLine" class="mobile-tool-chip mobile-tool-accent hidden">完成线段</button>
+          <button type="button" id="btnMobileSaveRoutes" class="mobile-tool-chip mobile-tool-save">保存</button>
+        </div>
+        <div class="mobile-quick-actions">
+          <button type="button" id="btnMobileStrategy" class="mobile-qbtn" title="切换动态路线推荐档位">策略:关</button>
+          <button type="button" id="btnMobileFollow" class="mobile-qbtn" title="切换自动居中跟随">跟随</button>
+          <button type="button" id="btnMobileDraw" class="mobile-qbtn" title="开启/退出标绘模式">标绘</button>
+          <button type="button" id="btnMobileUndo" class="mobile-qbtn" title="快捷撤回">撤回</button>
+          <button type="button" id="btnMobileClearDraw" class="mobile-qbtn mobile-qbtn-warn" title="快捷清空标绘/路标">清空</button>
+        </div>
+      </div>
+
       <!-- Toast 提示 -->
       <div id="toastContainer" class="toast-container"></div>
     </main>
@@ -194,6 +218,16 @@
           <div class="btn-grid-2 spaced-top">
             <button id="btnOpenHistory" class="btn btn-primary" type="button"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 13h12M4 10V7m4 3V4m4 6V6"/></svg><span>评分与走势</span></button>
             <button id="btnSettleMatch" class="btn btn-secondary" type="button" title="手动结算当前对局并生成打分">结算本局</button>
+          </div>
+          <div id="sidebarLanBox" class="sidebar-lan-box hidden">
+            <div class="sidebar-lan-head">
+              <span class="sidebar-lan-title">手机 / 热点访问地址</span>
+              <div class="sidebar-lan-ops">
+                <button id="btnSidebarSwitchLan" class="btn-mini hidden" type="button" title="切换其他网卡地址">切换</button>
+                <button id="btnSidebarRefreshLan" class="btn-mini" type="button" title="刷新热点/USB共享地址">刷新</button>
+              </div>
+            </div>
+            <button id="btnSidebarCopyLan" class="standby-lan-link sidebar-lan-copy" type="button" title="点击复制手机访问地址"></button>
           </div>
         </section>
 
@@ -514,36 +548,64 @@
         <div class="kpi-box">
           <div class="kpi-label">历史均分</div>
           <div id="kpiAvgScore" class="kpi-val">--</div>
+          <div id="kpiSessionSub" class="kpi-sub">--</div>
         </div>
       </div>
 
+      <div id="historyAlertBar" class="history-alert-bar hidden">
+        <span id="historyAlertText"></span>
+        <button id="btnAlertSwitchConservative" class="btn btn-mini hidden" type="button">切保守路线</button>
+      </div>
+
       <div id="latestCommentBox" class="latest-comment-box">暂无已结算战局，进图后打完一局（或点击「结算本局」）将自动生成评分与评语。</div>
+      <div id="latestMetaRow" class="latest-meta-row hidden"></div>
 
       <div class="trend-chart-wrap">
-        <canvas id="scoreTrendCanvas" width="540" height="140" aria-label="历史对局分数波动趋势图"></canvas>
+        <div class="trend-header-row">
+          <span class="trend-title">分数走势（悬浮看明细，点击定位行）</span>
+          <div id="historyScopeGroup" class="pill-seg" role="group" aria-label="统计范围">
+            <button type="button" class="pill-seg-btn active" data-scope="all">全部</button>
+            <button type="button" class="pill-seg-btn" data-scope="today">今日</button>
+            <button type="button" class="pill-seg-btn" data-scope="session">本轮</button>
+          </div>
+        </div>
+        <canvas id="scoreTrendCanvas" width="680" height="145" aria-label="历史对局分数波动趋势图"></canvas>
+        <div id="scoreTrendTooltip" class="trend-tooltip hidden"></div>
       </div>
 
       <div class="history-toolbar">
-        <button id="btnCopyMatchSummary" class="btn btn-primary" type="button">复制战绩摘要</button>
-        <button id="btnClearHistory" class="btn btn-secondary" type="button">清空历史记录</button>
+        <div id="historyViewTabs" class="pill-seg" role="tablist" aria-label="历史视图">
+          <button type="button" class="pill-seg-btn active" data-view="detail">对局明细</button>
+          <button type="button" class="pill-seg-btn" data-view="maps">地图体感</button>
+          <button type="button" class="pill-seg-btn" data-view="vehicles">载具表现</button>
+        </div>
+        <div class="history-actions">
+          <button id="btnCopyMatchSummary" class="btn btn-primary" type="button">复制本局</button>
+          <button id="btnCopySessionSummary" class="btn btn-secondary" type="button">复制本轮</button>
+          <button id="btnExportHistoryCsv" class="btn btn-secondary" type="button">导出 CSV</button>
+          <button id="btnClearHistory" class="btn btn-secondary" type="button">清空</button>
+        </div>
       </div>
 
-      <div class="history-table-wrap">
-        <table class="history-table">
-          <thead>
-            <tr>
-              <th>时间</th>
-              <th>地图</th>
-              <th>载具</th>
-              <th>得分</th>
-              <th>波动</th>
-              <th>来源</th>
-              <th>评语</th>
-            </tr>
-          </thead>
-          <tbody id="historyTableBody"></tbody>
-        </table>
-      </div>
+      <details id="historyDetailDetails" class="history-detail-details" open>
+        <summary class="history-detail-summary">展开 / 收起局后明细表格</summary>
+        <div class="history-table-wrap">
+          <table class="history-table">
+            <thead id="historyTableHead">
+              <tr>
+                <th>时间</th>
+                <th>地图</th>
+                <th>载具</th>
+                <th>得分</th>
+                <th>波动</th>
+                <th>来源</th>
+                <th>评语</th>
+              </tr>
+            </thead>
+            <tbody id="historyTableBody"></tbody>
+          </table>
+        </div>
+      </details>
 
       <details class="ai-config-details">
         <summary>外部大模型接口配置（可选，仅本工具主动请求，不对外提供服务）</summary>

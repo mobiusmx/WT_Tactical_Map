@@ -60,20 +60,42 @@
     return fallback || "medium_tank";
   }
 
+  function stripVehiclePath(rawType) {
+    return String(rawType || "")
+      .trim()
+      .replace(/\\/g, "/")
+      .replace(/^(?:tankmodels|groundmodels|aircraft|ships)\/+/i, "")
+      .trim();
+  }
+
+  function isPlaceholderVehicle(rawType) {
+    const low = stripVehiclePath(rawType).toLowerCase();
+    if (!low) return true;
+    return /^(?:tankmodel[s]?|dummy_plane|unknown|none|null|未知载具|载具|陆战载具)$/.test(low) || low.startsWith("tankmodel");
+  }
+
   function resolvePlayerVehicle(rawType, fallbackIcon) {
-    const raw = String(rawType || "").trim();
+    const raw = stripVehiclePath(rawType);
     const low = raw.toLowerCase();
-    if (!low) {
+    if (isPlaceholderVehicle(raw)) {
       const gc = inferClassFromIcon(fallbackIcon, "medium_tank");
-      return { shortName: "", groundClass: gc, mobility: gc === "light_tank" ? "fast" : "medium" };
+      const classLabel = CLASS_LABELS[gc] ? `${CLASS_LABELS[gc]}(未知)` : "陆战载具";
+      return {
+        shortName: "",
+        displayName: classLabel,
+        groundClass: gc,
+        mobility: gc === "light_tank" ? "fast" : "medium",
+        isPlaceholder: true,
+      };
     }
 
     if (EXACT_VEHICLES[low]) {
-      return EXACT_VEHICLES[low];
+      const hit = EXACT_VEHICLES[low];
+      return { ...hit, displayName: hit.shortName, isPlaceholder: false };
     }
     for (const [k, v] of Object.entries(EXACT_VEHICLES)) {
       if (low.includes(k) || k.includes(low)) {
-        return v;
+        return { ...v, displayName: v.shortName, isPlaceholder: false };
       }
     }
 
@@ -110,7 +132,13 @@
       shortName = shortName.slice(0, 9);
     }
 
-    return { shortName, groundClass, mobility };
+    return {
+      shortName,
+      displayName: shortName || (CLASS_LABELS[groundClass] ? `${CLASS_LABELS[groundClass]}(未知)` : "陆战载具"),
+      groundClass,
+      mobility,
+      isPlaceholder: !shortName,
+    };
   }
 
   function getIconUrl(groundClass) {
@@ -121,6 +149,7 @@
     CLASS_ICONS,
     CLASS_LABELS,
     inferClassFromIcon,
+    isPlaceholderVehicle,
     resolvePlayerVehicle,
     getIconUrl,
   };
