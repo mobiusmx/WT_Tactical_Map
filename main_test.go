@@ -12,6 +12,7 @@ import (
 
 	"wt-tactical-map/internal/history"
 	"wt-tactical-map/internal/hotkeys"
+	"wt-tactical-map/internal/netprobe"
 	"wt-tactical-map/internal/store"
 	"wt-tactical-map/internal/wtclient"
 )
@@ -235,11 +236,15 @@ func TestHTTPHelpersAndLANClassification(t *testing.T) {
 		t.Fatalf("expected etagMatches not to match different etags")
 	}
 
-	k, lbl := classifyLANKind("Local Area Connection* 10", "192.168.137.1")
+	k, lbl := netprobe.ClassifyWithContext("Local Area Connection* 10", "192.168.1.100", true, true)
 	if k != "hotspot" || lbl != "热点" {
 		t.Fatalf("expected hotspot classification, got %s/%s", k, lbl)
 	}
-	k2, lbl2 := classifyLANKind("Remote NDIS based Internet Sharing Device", "192.168.42.129")
+	kIdle, _ := netprobe.ClassifyWithContext("Local Area Connection* 10", "192.168.1.100", false, false)
+	if kIdle != "virtual" {
+		t.Fatalf("idle Wi-Fi Direct should be virtual, got %s", kIdle)
+	}
+	k2, lbl2 := classifyLANKind("Remote NDIS based Internet Sharing Device", "192.168.1.130")
 	if k2 != "usb" || lbl2 != "USB共享" {
 		t.Fatalf("expected usb classification, got %s/%s", k2, lbl2)
 	}

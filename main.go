@@ -17,7 +17,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +26,7 @@ import (
 	"wt-tactical-map/internal/history"
 	"wt-tactical-map/internal/hotkeys"
 	"wt-tactical-map/internal/mock"
+	"wt-tactical-map/internal/netprobe"
 	"wt-tactical-map/internal/store"
 	"wt-tactical-map/internal/wtclient"
 )
@@ -54,36 +54,36 @@ type cachedRoutesResp struct {
 	etag          string
 }
 
-type lanEntry struct {
-	URL   string `json:"url"`
-	IP    string `json:"ip"`
-	Iface string `json:"iface"`
-	Kind  string `json:"kind"`
-	Label string `json:"label"`
+// lanEntry mirrors netprobe.Entry; the alias keeps /api/network compatible
+// while adding virtual/physical/private/source/note fields.
+type lanEntry = netprobe.Entry
+
+// classifyLANKind is kept as a thin wrapper for existing tests.
+func classifyLANKind(ifaceName, ip string) (string, string) {
+	return netprobe.Classify(ifaceName, ip)
 }
 
 type serverCtx struct {
-	appCfg         wtclient.AppConfig
-	routeStore     *store.RouteStore
-	historyStore   *history.Store
-	wtClient       *wtclient.Client
-	targetCtrl     *hotkeys.TargetControlQueue
-	devMode        bool
-	baseDir        string
-	httpClient     *http.Client
-	presetMu       sync.Mutex
-	presetCache    map[string]cachedPresetImg
-	inflight       map[string]chan struct{}
-	assetMu        sync.RWMutex
-	assetCache     map[string]cachedAsset
-	routesMu       sync.Mutex
-	routesCache    cachedRoutesResp
-	lanMu          sync.Mutex
-	lanEntries     []lanEntry
-	lanRefreshedAt time.Time
-	listenHost     string
-	listenPort     int
-	lanURLs        []string
+	appCfg       wtclient.AppConfig
+	routeStore   *store.RouteStore
+	historyStore *history.Store
+	wtClient     *wtclient.Client
+	targetCtrl   *hotkeys.TargetControlQueue
+	devMode      bool
+	baseDir      string
+	httpClient   *http.Client
+	presetMu     sync.Mutex
+	presetCache  map[string]cachedPresetImg
+	inflight     map[string]chan struct{}
+	assetMu      sync.RWMutex
+	assetCache   map[string]cachedAsset
+	routesMu     sync.Mutex
+	routesCache  cachedRoutesResp
+	lanMu        sync.Mutex
+	netInfo      netprobe.Info
+	netInfoAt    time.Time
+	listenHost   string
+	listenPort   int
 }
 
 func loadAppConfig(baseDir string) wtclient.AppConfig {
@@ -595,14 +595,23 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, r, http.StatusOK, st)
 			return
 
+		case path == "/api/netinfo":
+			info := s.getNetInfo(r.URL.Query().Get("refresh") == "1")
+			writeJSON(w, r, http.StatusOK, info)
+			return
+
 		case path == "/api/network":
 			forceRefresh := r.URL.Query().Get("refresh") == "1"
 			lanURLs, lanEntries := s.getNetworkInfo(forceRefresh)
+			info := s.getNetInfo(forceRefresh)
 			writeJSON(w, r, http.StatusOK, map[string]any{
 				"listen_host": s.listenHost,
 				"listen_port": s.listenPort,
 				"lan_urls":    lanURLs,
 				"lan_entries": lanEntries,
+				"primary":     info.Primary,
+				"note":        info.Note,
+				"container":   info.Container,
 			})
 			return
 
@@ -883,203 +892,54 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
 }
 
-func classifyLANKind(ifaceName, ip string) (string, string) {
-	low := strings.ToLower(ifaceName)
-	if strings.HasPrefix(ip, "192.168.137.") ||
-		strings.Contains(low, "wi-fi direct") ||
-		strings.Contains(low, "local area connection*") ||
-		strings.Contains(low, "hotspot") ||
-		strings.Contains(low, "无线网络连接*") {
-		return "hotspot", "热点"
+func (s *serverCtx) getNetInfo(forceRefresh bool) netprobe.Info {
+	if !isWildcardHost(s.listenHost) {
+		return netprobe.Detect(s.listenHost, s.listenPort)
 	}
-	if strings.HasPrefix(ip, "192.168.42.") ||
-		strings.Contains(low, "rndis") ||
-		strings.Contains(low, "usb") ||
-		strings.Contains(low, "mobile") ||
-		strings.Contains(low, "android") ||
-		strings.Contains(low, "vivo") ||
-		strings.Contains(low, "iphone") {
-		return "usb", "USB共享"
+	s.lanMu.Lock()
+	defer s.lanMu.Unlock()
+	if !forceRefresh && !s.netInfoAt.IsZero() && time.Since(s.netInfoAt) < 4*time.Second {
+		return cloneNetInfo(s.netInfo)
 	}
-	return "lan", "局域网"
+	info := netprobe.Detect(s.listenHost, s.listenPort)
+	s.netInfo = info
+	s.netInfoAt = time.Now()
+	return cloneNetInfo(info)
 }
 
-func detectLANEntries(port int) []lanEntry {
-	defaultIP := ""
-	if conn, err := net.DialTimeout("udp", "8.8.8.8:80", 250*time.Millisecond); err == nil {
-		if addr, ok := conn.LocalAddr().(*net.UDPAddr); ok && addr.IP != nil {
-			if ip4 := addr.IP.To4(); ip4 != nil && ip4.IsPrivate() {
-				defaultIP = ip4.String()
-			}
-		}
-		_ = conn.Close()
-	}
-
-	isVirtualIface := func(name string) bool {
-		low := strings.ToLower(name)
-		for _, kw := range []string{
-			"vethernet", "wsl", "vmware", "virtualbox", "vbox", "docker",
-			"hyper-v", "tailscale", "zerotier", "clash", "mihomo", "sing-box",
-			"wintun", "utun", "hamachi", "radmin", "tunnel", "loopback",
-		} {
-			if strings.Contains(low, kw) {
-				return true
-			}
-		}
-		return false
-	}
-
-	isRFC1918 := func(ip string) bool {
-		if strings.HasPrefix(ip, "192.168.") || strings.HasPrefix(ip, "10.") {
-			return true
-		}
-		if strings.HasPrefix(ip, "172.") {
-			parts := strings.Split(ip, ".")
-			if len(parts) >= 2 {
-				n, err := strconv.Atoi(parts[1])
-				return err == nil && n >= 16 && n <= 31
-			}
-		}
-		return false
-	}
-
-	type rawCand struct {
-		ip        string
-		ifaceName string
-	}
-	var cands []rawCand
-	if ifaces, err := net.Interfaces(); err == nil {
-		for _, iface := range ifaces {
-			if (iface.Flags&net.FlagUp) == 0 || (iface.Flags&net.FlagLoopback) != 0 {
-				continue
-			}
-			if isVirtualIface(iface.Name) {
-				continue
-			}
-			addrs, _ := iface.Addrs()
-			for _, a := range addrs {
-				var ip net.IP
-				switch v := a.(type) {
-				case *net.IPNet:
-					ip = v.IP
-				case *net.IPAddr:
-					ip = v.IP
-				}
-				if ip != nil && ip.To4() != nil {
-					cands = append(cands, rawCand{ip: ip.To4().String(), ifaceName: iface.Name})
-				}
-			}
-		}
-	}
-
-	if defaultIP != "" {
-		found := false
-		for _, c := range cands {
-			if c.ip == defaultIP {
-				found = true
-				break
-			}
-		}
-		if !found {
-			cands = append([]rawCand{{ip: defaultIP, ifaceName: ""}}, cands...)
-		}
-	}
-
-	var unique []lanEntry
-	seen := map[string]bool{}
-	for _, c := range cands {
-		ip := c.ip
-		if ip == "" || strings.HasPrefix(ip, "127.") || strings.HasPrefix(ip, "169.254.") || strings.HasPrefix(ip, "0.") {
-			continue
-		}
-		if seen[ip] {
-			continue
-		}
-		seen[ip] = true
-		kind, label := classifyLANKind(c.ifaceName, ip)
-		urlStr := ip
-		if port > 0 {
-			urlStr = fmt.Sprintf("http://%s:%d", ip, port)
-		}
-		unique = append(unique, lanEntry{
-			URL:   urlStr,
-			IP:    ip,
-			Iface: c.ifaceName,
-			Kind:  kind,
-			Label: label,
-		})
-	}
-
-	var rfc1918 []lanEntry
-	for _, e := range unique {
-		if isRFC1918(e.IP) {
-			rfc1918 = append(rfc1918, e)
-		}
-	}
-	if len(rfc1918) > 0 {
-		unique = rfc1918
-	}
-
-	rank := func(e lanEntry) int {
-		if defaultIP != "" && e.IP == defaultIP {
-			return -1
-		}
-		switch {
-		case e.Kind == "hotspot":
-			return 0
-		case e.Kind == "usb":
-			return 1
-		case strings.HasPrefix(e.IP, "192.168."):
-			return 2
-		case strings.HasPrefix(e.IP, "10."):
-			return 3
-		case strings.HasPrefix(e.IP, "172."):
-			return 4
-		default:
-			return 5
-		}
-	}
-	sort.SliceStable(unique, func(i, j int) bool {
-		return rank(unique[i]) < rank(unique[j])
-	})
-	return unique
-}
-
-func detectLANIPv4() []string {
-	entries := detectLANEntries(0)
-	out := make([]string, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, e.IP)
-	}
-	return out
+func cloneNetInfo(info netprobe.Info) netprobe.Info {
+	info.Candidates = append([]netprobe.Entry(nil), info.Candidates...)
+	return info
 }
 
 func (s *serverCtx) getNetworkInfo(forceRefresh bool) ([]string, []lanEntry) {
-	if s.listenHost != "0.0.0.0" && s.listenHost != "" && s.listenHost != "::" {
+	info := s.getNetInfo(forceRefresh)
+	if len(info.Candidates) == 0 {
 		return nil, nil
 	}
-	s.lanMu.Lock()
-	if !forceRefresh && !s.lanRefreshedAt.IsZero() && time.Since(s.lanRefreshedAt) < 5*time.Second {
-		urls := append([]string(nil), s.lanURLs...)
-		entries := append([]lanEntry(nil), s.lanEntries...)
-		s.lanMu.Unlock()
-		return urls, entries
-	}
-	s.lanMu.Unlock()
-
-	entries := detectLANEntries(s.listenPort)
-	urls := make([]string, 0, len(entries))
-	for _, e := range entries {
+	urls := make([]string, 0, len(info.Candidates))
+	entries := make([]lanEntry, 0, len(info.Candidates))
+	for _, e := range info.Candidates {
 		urls = append(urls, e.URL)
+		entries = append(entries, e)
 	}
+	return urls, entries
+}
 
-	s.lanMu.Lock()
-	s.lanEntries = entries
-	s.lanURLs = urls
-	s.lanRefreshedAt = time.Now()
-	s.lanMu.Unlock()
+func isWildcardHost(host string) bool {
+	host = strings.TrimSpace(host)
+	return host == "" || host == "0.0.0.0" || host == "::" || host == "[::]"
+}
 
-	return append([]string(nil), urls...), append([]lanEntry(nil), entries...)
+func detectLANIPv4() []string {
+	info := netprobe.Detect("0.0.0.0", 0)
+	out := make([]string, 0, len(info.Candidates))
+	for _, e := range info.Candidates {
+		if !e.Virtual {
+			out = append(out, e.IP)
+		}
+	}
+	return out
 }
 
 func openBrowser(urlStr string) {
@@ -1143,7 +1003,7 @@ func main() {
 		wtClient:     client,
 		targetCtrl:   targetCtrl,
 		devMode:      *devFlag,
-		baseDir: baseDir,
+		baseDir:      baseDir,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 			Transport: &http.Transport{
@@ -1173,7 +1033,7 @@ func main() {
 	}
 	srvCtx.listenHost = *hostFlag
 	srvCtx.listenPort = actualPort
-	lanURLs, lanEntries := srvCtx.getNetworkInfo(true)
+	netInfo := srvCtx.getNetInfo(true)
 
 	modeLabel := fmt.Sprintf("实时模式 (8111 @ %.0fHz)", appCfg.PollHz)
 	if *mockFlag {
@@ -1183,15 +1043,21 @@ func main() {
 	fmt.Println("")
 	fmt.Println("==================================================================")
 	fmt.Printf("[战雷战术面板] 本机访问:        http://127.0.0.1:%d\n", actualPort)
-	if len(lanEntries) > 0 {
-		for _, e := range lanEntries {
-			fmt.Printf("[战雷战术面板] 手机访问[%s]: %s\n", e.Label, e.URL)
+	if netInfo.Primary != "" {
+		fmt.Printf("[战雷战术面板] 手机访问主地址:  %s\n", netInfo.Primary)
+		for _, e := range netInfo.Candidates {
+			if e.URL == netInfo.Primary {
+				continue
+			}
+			tag := e.Label
+			if e.Virtual {
+				tag = "虚拟/手机不可用"
+			}
+			fmt.Printf("[战雷战术面板] 其他地址[%s]: %s\n", tag, e.URL)
 		}
 		fmt.Println("[战雷战术面板] 支持同一 Wi-Fi、手机热点或 USB 网络共享；首次启动如弹防火墙，请允许「专用网络」。")
-	} else if len(lanURLs) > 0 {
-		for _, u := range lanURLs {
-			fmt.Printf("[战雷战术面板] 手机局域网访问:  %s\n", u)
-		}
+	} else {
+		fmt.Printf("[战雷战术面板] 手机访问: 暂无可用地址（%s）\n", netInfo.Note)
 	}
 	fmt.Println("==================================================================")
 	fmt.Println("[战雷战术面板] 按 Ctrl+C 退出服务")

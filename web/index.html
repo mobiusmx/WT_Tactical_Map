@@ -34,6 +34,21 @@
         [H] 显示面板
       </button>
 
+      <!-- 运行时网卡探测：手机真正可用的访问地址（可复制 / 二维码） -->
+      <div id="netInfoBar" class="netinfo-bar hidden">
+        <span class="netinfo-label">手机访问</span>
+        <button id="netPrimaryUrl" class="netinfo-url" type="button" title="点击复制">--</button>
+        <button id="btnNetCopy" class="btn-mini" type="button">复制</button>
+        <button id="btnNetOthers" class="btn-mini hidden" type="button">其他地址</button>
+        <button id="btnNetQr" class="btn-mini hidden" type="button">二维码</button>
+        <button id="btnNetRefresh" class="btn-mini" type="button" title="重新探测网卡">刷新</button>
+        <div id="netOthersList" class="netinfo-list hidden"></div>
+        <div id="netQrPanel" class="netinfo-qr hidden">
+          <div id="netQrTarget" class="netinfo-qr-target"></div>
+          <span class="netinfo-qr-hint">手机扫码打开</span>
+        </div>
+      </div>
+
       <!-- 左下角低调速度遥测 HUD -->
       <div id="telemetryHud" class="telemetry-hud">
         <span class="telemetry-label">速度</span>
@@ -629,6 +644,7 @@
   </div>
 
   <script src="/js/vehicle_meta.js"></script>
+  <script src="/js/vendor/qrcode.js"></script>
   <script src="/js/tactical_engine.js"></script>
   <script src="/js/map_canvas.js"></script>
   <script src="/js/route_editor.js"></script>

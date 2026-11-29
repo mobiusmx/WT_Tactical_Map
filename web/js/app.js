@@ -14,6 +14,16 @@
   const btnSidebarCopyLan = document.getElementById("btnSidebarCopyLan");
   const btnSidebarSwitchLan = document.getElementById("btnSidebarSwitchLan");
   const btnSidebarRefreshLan = document.getElementById("btnSidebarRefreshLan");
+  // 手机访问地址条（/api/netinfo，运行时网卡探测）
+  const netInfoBar = document.getElementById("netInfoBar");
+  const netPrimaryUrl = document.getElementById("netPrimaryUrl");
+  const btnNetCopy = document.getElementById("btnNetCopy");
+  const btnNetOthers = document.getElementById("btnNetOthers");
+  const btnNetQr = document.getElementById("btnNetQr");
+  const btnNetRefresh = document.getElementById("btnNetRefresh");
+  const netOthersList = document.getElementById("netOthersList");
+  const netQrPanel = document.getElementById("netQrPanel");
+  const netQrTarget = document.getElementById("netQrTarget");
   const sidebarBackdrop = document.getElementById("sidebarBackdrop");
   const mobileQuickBar = document.getElementById("mobileQuickBar");
   const mobilePolicyStrip = document.getElementById("mobilePolicyStrip");
@@ -1260,6 +1270,157 @@
   }
 
   refreshNetworkInfo(false);
+
+  // ---- 手机访问地址条：主地址 / 其他候选 / 二维码 ----
+  let netInfoData = null;
+  let netQrRenderedFor = "";
+
+  function copyNetPrimary() {
+    const url = netInfoData && netInfoData.primary;
+    if (!url) {
+      showToast("未检测到手机可用地址", true);
+      return;
+    }
+    copyTextToClipboard(url).then((ok) => {
+      if (!ok) {
+        showToast("复制失败，请手动选中复制", true);
+        return;
+      }
+      if (btnNetCopy) {
+        btnNetCopy.textContent = "已复制 ✓";
+        setTimeout(() => {
+          btnNetCopy.textContent = "复制";
+        }, 1400);
+      }
+      showToast(`已复制手机访问链接：${url}`, false);
+    });
+  }
+
+  function renderNetOthers(others) {
+    if (!netOthersList) return;
+    netOthersList.textContent = "";
+    for (const c of others) {
+      const row = document.createElement("div");
+      row.className = "netinfo-item" + (c.virtual ? " netinfo-item-virtual" : "");
+
+      const code = document.createElement("code");
+      code.textContent = c.url;
+      row.appendChild(code);
+
+      const meta = document.createElement("span");
+      meta.className = "netinfo-iface";
+      meta.textContent = [c.iface, c.label].filter(Boolean).join(" · ");
+      row.appendChild(meta);
+
+      if (c.virtual) {
+        const warn = document.createElement("span");
+        warn.className = "netinfo-virtual";
+        warn.textContent = "仅本机/容器内部，请在手机上忽略";
+        row.appendChild(warn);
+      } else if (c.note) {
+        const note = document.createElement("span");
+        note.className = "netinfo-note";
+        note.textContent = c.note;
+        row.appendChild(note);
+      }
+      netOthersList.appendChild(row);
+    }
+  }
+
+  function renderNetInfo(info) {
+    if (!netInfoBar) return;
+    netInfoData = info || null;
+    const candidates = info && Array.isArray(info.candidates) ? info.candidates : [];
+    const primary = (info && info.primary) || "";
+    const others = candidates.filter((c) => c && typeof c.url === "string" && c.url && c.url !== primary);
+
+    netInfoBar.classList.remove("hidden");
+
+    if (primary) {
+      netPrimaryUrl.textContent = primary;
+      netPrimaryUrl.title = `点击复制 ${primary}`;
+      netPrimaryUrl.classList.remove("netinfo-missing");
+      if (btnNetCopy) btnNetCopy.classList.remove("hidden");
+      if (btnNetQr) btnNetQr.classList.remove("hidden");
+    } else {
+      netPrimaryUrl.textContent = "未检测到手机可用地址";
+      netPrimaryUrl.title = (info && info.note) || "";
+      netPrimaryUrl.classList.add("netinfo-missing");
+      if (btnNetCopy) btnNetCopy.classList.add("hidden");
+      if (btnNetQr) btnNetQr.classList.add("hidden");
+      if (netQrPanel) netQrPanel.classList.add("hidden");
+    }
+
+    if (btnNetOthers) {
+      btnNetOthers.classList.toggle("hidden", others.length === 0);
+      btnNetOthers.textContent = `其他地址 (${others.length})`;
+    }
+    renderNetOthers(others);
+
+    // 侧栏/待机页只展示非虚拟地址，避免把 docker/vEthernet 当成手机可访问
+    const usable = candidates.filter((c) => c && !c.virtual && typeof c.url === "string" && c.url);
+    if (usable.length > 0) {
+      renderStandbyLanBar(
+        usable.map((c) => c.url),
+        usable
+      );
+    }
+  }
+
+  function toggleNetQr() {
+    if (!netQrPanel) return;
+    const willShow = netQrPanel.classList.contains("hidden");
+    if (!willShow) {
+      netQrPanel.classList.add("hidden");
+      return;
+    }
+    const url = netInfoData && netInfoData.primary;
+    if (!url) return;
+    if (netQrRenderedFor !== url) {
+      if (typeof qrcode !== "function") {
+        netQrTarget.textContent = "二维码组件未加载，请手动输入地址";
+      } else {
+        try {
+          const qr = qrcode(0, "M");
+          qr.addData(url);
+          qr.make();
+          netQrTarget.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+          netQrRenderedFor = url;
+        } catch (_) {
+          netQrTarget.textContent = "二维码生成失败，请手动输入地址";
+        }
+      }
+    }
+    netQrPanel.classList.remove("hidden");
+  }
+
+  async function refreshNetInfo(forceRefresh) {
+    try {
+      const resp = await fetch(forceRefresh ? "/api/netinfo?refresh=1" : "/api/netinfo", {
+        cache: "no-store",
+      });
+      if (!resp.ok) return;
+      renderNetInfo(await resp.json());
+    } catch (_) {
+      /* 网络探测失败时保持静默，不影响主界面 */
+    }
+  }
+
+  if (netPrimaryUrl) netPrimaryUrl.addEventListener("click", copyNetPrimary);
+  if (btnNetCopy) btnNetCopy.addEventListener("click", copyNetPrimary);
+  if (btnNetOthers) {
+    btnNetOthers.addEventListener("click", () => {
+      if (netOthersList) netOthersList.classList.toggle("hidden");
+    });
+  }
+  if (btnNetQr) btnNetQr.addEventListener("click", toggleNetQr);
+  if (btnNetRefresh) {
+    btnNetRefresh.addEventListener("click", async () => {
+      await refreshNetInfo(true);
+      showToast("已重新探测网卡地址", false);
+    });
+  }
+  refreshNetInfo(false);
 
   function updateUIWithState(live) {
     state.latestLive = live;
