@@ -3144,9 +3144,23 @@
       }
 
       const isRetreat = route.policy === "tactical_retreat";
-      const primaryColor = "#00E5FF";
+      const tierKey = route.tier || this.strategyTier || "balanced";
+      const primaryColor =
+        tierKey === "conservative" ? "#34D399" : tierKey === "aggressive" ? "#FF6B4A" : "#00E5FF";
+      const glowRgba =
+        tierKey === "conservative"
+          ? "rgba(52, 211, 153, 0.52)"
+          : tierKey === "aggressive"
+            ? "rgba(255, 107, 74, 0.56)"
+            : "rgba(0, 229, 255, 0.55)";
+      const haloTintRgba =
+        tierKey === "conservative"
+          ? "rgba(52, 211, 153, 0.22)"
+          : tierKey === "aggressive"
+            ? "rgba(255, 107, 74, 0.22)"
+            : "rgba(0, 229, 255, 0.22)";
       const labelBorder = isRetreat ? "#FF9100" : primaryColor;
-      const labelGlow = isRetreat ? "rgba(255, 145, 0, 0.6)" : "rgba(0, 229, 255, 0.6)";
+      const labelGlow = isRetreat ? "rgba(255, 145, 0, 0.6)" : glowRgba;
       ctx.save();
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -3154,15 +3168,15 @@
 
       // Subtle outer glow for primary recommended route
       if (this._mobilePerfMode) {
-        ctx.strokeStyle = "rgba(0, 229, 255, 0.24)";
+        ctx.strokeStyle = haloTintRgba;
         ctx.lineWidth = 10;
         tracePath();
         ctx.stroke();
       } else {
         ctx.save();
-        ctx.shadowColor = "rgba(0, 229, 255, 0.55)";
+        ctx.shadowColor = glowRgba;
         ctx.shadowBlur = 10;
-        ctx.strokeStyle = "rgba(0, 229, 255, 0.18)";
+        ctx.strokeStyle = haloTintRgba;
         ctx.lineWidth = 12;
         tracePath();
         ctx.stroke();

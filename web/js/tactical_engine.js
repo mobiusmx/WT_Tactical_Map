@@ -1557,20 +1557,100 @@
     const minFriendlyCapFwd = fwdMin + (m.minFriendlyCapProg || 0.4) * battleSpan;
     const emaP75Fwd = fwdMin + (m.emaP75 || 0.5) * battleSpan;
 
-    let endFwdMax = fwdMax - battleSpan * 0.08;
+    const gClass = String((playerMeta && playerMeta.groundClass) || "").toLowerCase();
+    const mob = String((playerMeta && playerMeta.mobility) || "medium").toLowerCase();
+    const isFast = mob === "fast" || gClass === "light_tank";
+    const isHeavy = mob === "heavy" || gClass === "heavy_tank";
+    const isSupport = gClass === "spaa" || gClass === "tank_destroyer";
+
+    const getTierProfile = (t) => {
+      if (t === "conservative") {
+        return {
+          tier: "conservative",
+          expand: 0.86,
+          hardLatLimitScale: 1.04,
+          dangerMargin: 0.088,
+          dangerPush: 0.032,
+          dangerRetreatPush: 0.022,
+          p1LatMix: 0.52,
+          p2LatExtra: 0,
+          dzLaneW: 3.4,
+          dangerRimW: 6.8,
+          dangerCoreW: 9.0,
+          travelLenW: 1.15,
+          rimRadiusScale: 1.25,
+        };
+      }
+      if (t === "aggressive") {
+        return {
+          tier: "aggressive",
+          expand: isFast ? 1.27 : isHeavy || isSupport ? 1.18 : 1.23,
+          hardLatLimitScale: isFast ? 1.32 : 1.26,
+          dangerMargin: 0.022,
+          dangerPush: 0.012,
+          dangerRetreatPush: 0,
+          p1LatMix: 0.92,
+          p2LatExtra: isFast ? 0.14 : 0.08,
+          dzLaneW: 0.75,
+          dangerRimW: 2.0,
+          dangerCoreW: 5.8,
+          travelLenW: 0.15,
+          rimRadiusScale: 0.94,
+        };
+      }
+      return {
+        tier: "balanced",
+        expand: 1.06,
+        hardLatLimitScale: 1.15,
+        dangerMargin: 0.048,
+        dangerPush: 0.020,
+        dangerRetreatPush: 0.006,
+        p1LatMix: 0.75,
+        p2LatExtra: 0,
+        dzLaneW: 1.9,
+        dangerRimW: 4.0,
+        dangerCoreW: 6.5,
+        travelLenW: 0.55,
+        rimRadiusScale: 1.05,
+      };
+    };
+
+    const profile = getTierProfile(tier);
+
+    let endFwdMax = fwdMax - battleSpan * (tier === "conservative" ? 0.26 : tier === "aggressive" ? (isFast ? 0.06 : 0.09) : 0.14);
     if (tacState === "stalled_hold") {
-      endFwdMax = Math.min(
-        fwdMax - battleSpan * 0.24,
-        Math.max(maxCapFwd + 0.06 * battleSpan, emaP75Fwd - 0.05 * battleSpan)
-      );
-      endFwdMax = Math.max(fwdMin + battleSpan * 0.35, endFwdMax);
-    } else if (tacState === "dominating" && tier === "conservative") {
-      endFwdMax = fwdMax - battleSpan * 0.2;
+      if (tier === "conservative") {
+        endFwdMax = clamp(
+          Math.min(emaP75Fwd - 0.10 * battleSpan, maxCapFwd - 0.03 * battleSpan),
+          fwdMin + 0.24 * battleSpan,
+          fwdMax - 0.34 * battleSpan
+        );
+      } else if (tier === "aggressive") {
+        const pushExtra = isFast ? 0.16 : isHeavy || isSupport ? 0.09 : 0.12;
+        endFwdMax = clamp(
+          Math.max(maxCapFwd + pushExtra * battleSpan, emaP75Fwd + 0.09 * battleSpan),
+          fwdMin + 0.48 * battleSpan,
+          fwdMax - 0.11 * battleSpan
+        );
+      } else {
+        endFwdMax = clamp(
+          Math.max(maxCapFwd + 0.03 * battleSpan, emaP75Fwd - 0.04 * battleSpan),
+          fwdMin + 0.36 * battleSpan,
+          fwdMax - 0.24 * battleSpan
+        );
+      }
+    } else if (tacState === "dominating") {
+      if (tier === "conservative") {
+        endFwdMax = clamp(maxCapFwd + 0.05 * battleSpan, fwdMin + 0.42 * battleSpan, fwdMax - 0.24 * battleSpan);
+      } else if (tier === "aggressive") {
+        endFwdMax = fwdMax - battleSpan * (isFast ? 0.06 : 0.09);
+      } else {
+        endFwdMax = fwdMax - battleSpan * 0.15;
+      }
     }
 
-    const expand = tier === "aggressive" || (tacState === "dominating" && tier !== "conservative") ? 1.13 : 1.1;
-    const flankLatMag = baseHalf * expand;
-    const hardLatLimit = baseHalf * 1.15;
+    const flankLatMag = baseHalf * profile.expand;
+    const hardLatLimit = baseHalf * profile.hardLatLimitScale;
     const laneThresh = baseHalf * 0.35;
 
     const classifyLane = (lat) => {
@@ -1580,8 +1660,8 @@
       return "center";
     };
 
-    const MAP_MIN = 0.03;
-    const MAP_MAX = 0.97;
+    const MAP_MIN = 0.04;
+    const MAP_MAX = 0.96;
     const boundPt = (pt, fwdHi = fwdMax) => {
       const loc = toLocal(pt[0], pt[1]);
       const w = fromLocal(
@@ -1593,9 +1673,9 @@
 
     // Weighted ally density per corridor (discount spawn-lingering allies, emphasize forward units)
     const laneStats = {
-      left: { name: "左翼", allyCount: 0, heavyCount: 0, capPull: 0, dangerZones: 0, dangerWrecks: 0 },
-      center: { name: "中路", allyCount: 0, heavyCount: 0, capPull: 0, dangerZones: 0, dangerWrecks: 0 },
-      right: { name: "右翼", allyCount: 0, heavyCount: 0, capPull: 0, dangerZones: 0, dangerWrecks: 0 },
+      left: { name: "左翼", allyCount: 0, heavyCount: 0, capPull: 0, hasHostileCap: false, hasFriendlyCap: false, hasNeutralCap: false, dangerZones: 0, dangerWrecks: 0 },
+      center: { name: "中路", allyCount: 0, heavyCount: 0, capPull: 0, hasHostileCap: false, hasFriendlyCap: false, hasNeutralCap: false, dangerZones: 0, dangerWrecks: 0 },
+      right: { name: "右翼", allyCount: 0, heavyCount: 0, capPull: 0, hasHostileCap: false, hasFriendlyCap: false, hasNeutralCap: false, dangerZones: 0, dangerWrecks: 0 },
     };
 
     for (const a of allies) {
@@ -1633,9 +1713,13 @@
       const loc = toLocal(c.x, c.y);
       const lane = classifyLane(loc.lat);
       const hostile = isHostileHex(c.color);
-      const pull = hostile ? 1.3 : 0.8;
+      const friendly = isFriendlyCapHex(c.color);
+      if (hostile) laneStats[lane].hasHostileCap = true;
+      else if (friendly) laneStats[lane].hasFriendlyCap = true;
+      else laneStats[lane].hasNeutralCap = true;
+      const pull = hostile ? 1.35 : friendly ? 0.55 : 0.95;
       laneStats[lane].capPull = Math.max(laneStats[lane].capPull, pull);
-      capsByLane[lane].push({ cap: c, hostile, lat: loc.lat, fwd: loc.fwd });
+      capsByLane[lane].push({ cap: c, hostile, friendly, lat: loc.lat, fwd: loc.fwd });
     }
 
     for (const dz of activeDangerZones) {
@@ -1645,7 +1729,6 @@
       laneStats[lane].dangerWrecks += Number(dz.count) || 2;
     }
 
-    const isFast = Boolean(playerMeta && playerMeta.mobility === "fast");
     const lanes = ["left", "center", "right"];
     const dynamicCandidates = [];
 
@@ -1673,12 +1756,18 @@
         const dx = x - dz.x;
         const dy = y - dz.y;
         const d = Math.hypot(dx, dy);
-        const safeR = dz.radiusNorm + 0.04;
+        const safeR = dz.radiusNorm + profile.dangerMargin;
         if (d < safeR) {
           const latProj = dx * latX + dy * latY;
-          const sign = latProj >= 0 ? 1 : -1;
-          const push = safeR - d + 0.02;
-          [x, y] = boundPt([x + sign * latX * push, y + sign * latY * push], fwdHi);
+          let sign = latProj >= 0 ? 1 : -1;
+          if (Math.abs(latProj) < 0.015) {
+            const dzLoc = toLocal(dz.x, dz.y);
+            sign = dzLoc.lat >= latMid ? -1 : 1;
+          }
+          const push = safeR - d + profile.dangerPush;
+          const nx = x + sign * latX * push - axX * profile.dangerRetreatPush;
+          const ny = y + sign * latY * push - axY * profile.dangerRetreatPush;
+          [x, y] = boundPt([nx, ny], fwdHi);
         }
       }
       return [x, y];
@@ -1693,42 +1782,73 @@
       const laneCaps = capsByLane[lane];
 
       if (isRetreatMode) {
+        const retreatOffset = tier === "conservative" ? 0.18 : tier === "aggressive" ? 0.04 : 0.11;
         const retreatFwd = clamp(
-          minFriendlyCapFwd - 0.12 * battleSpan,
-          fwdMin + 0.16 * battleSpan,
-          originLoc.fwd - 0.14 * battleSpan
+          minFriendlyCapFwd - retreatOffset * battleSpan,
+          fwdMin + 0.14 * battleSpan,
+          originLoc.fwd - (tier === "aggressive" ? 0.08 : 0.14) * battleSpan
         );
-        endPt = boundPt(fromLocal(latTarget, retreatFwd), originLoc.fwd - 0.06 * battleSpan);
+        endPt = boundPt(fromLocal(latTarget, retreatFwd), originLoc.fwd - 0.05 * battleSpan);
       } else if (isFallbackMode) {
+        const fbHi = tier === "conservative" ? 0.38 : tier === "aggressive" ? 0.56 : 0.47;
+        const fbOffset = tier === "conservative" ? 0.18 : tier === "aggressive" ? 0.04 : 0.11;
         const fallbackFwd = clamp(
-          maxCapFwd - 0.12 * battleSpan,
-          fwdMin + 0.22 * battleSpan,
-          fwdMin + 0.48 * battleSpan
+          maxCapFwd - fbOffset * battleSpan,
+          fwdMin + 0.20 * battleSpan,
+          fwdMin + fbHi * battleSpan
         );
         endPt = boundPt(fromLocal(latTarget, fallbackFwd), endFwdMax);
-      } else if (tacState === "dominating" && tier !== "conservative") {
-        // Push past captured zones toward enemy staging / spawn perimeter
-        const pushFwd = tier === "aggressive" || isFast ? endFwdMax : Math.min(endFwdMax, fwdMax - 0.14 * battleSpan);
+      } else if (tacState === "dominating") {
+        let pushFwd = endFwdMax;
+        if (tier === "conservative") {
+          pushFwd = Math.min(endFwdMax, maxCapFwd + 0.04 * battleSpan);
+        } else if (tier === "balanced") {
+          pushFwd = Math.min(endFwdMax, fwdMax - 0.15 * battleSpan);
+        } else {
+          pushFwd = endFwdMax;
+        }
         endPt = boundPt(fromLocal(latTarget, pushFwd), endFwdMax);
       } else if (tacState === "stalled_hold") {
-        endPt = boundPt(fromLocal(latTarget, endFwdMax), endFwdMax);
+        let stallFwd = endFwdMax;
+        if (tier === "conservative") {
+          stallFwd = clamp(endFwdMax - 0.03 * battleSpan, fwdMin + 0.24 * battleSpan, endFwdMax);
+        } else if (tier === "aggressive") {
+          const bonus = (st.hasHostileCap || st.allyCount <= 1.1 ? 0.03 : -0.02) * battleSpan;
+          stallFwd = clamp(endFwdMax + bonus, fwdMin + 0.46 * battleSpan, fwdMax - 0.10 * battleSpan);
+        }
+        endPt = boundPt(fromLocal(latTarget, stallFwd), endFwdMax);
       } else if (laneCaps.length > 0) {
         laneCaps.sort((a, b) => Number(b.hostile) - Number(a.hostile));
-        const chosen = laneCaps[0].cap;
-        endPt = boundPt(
-          [chosen.x + (latTarget - latMid) * 0.14 * latX, chosen.y + (latTarget - latMid) * 0.14 * latY],
-          endFwdMax
-        );
+        const chosen = laneCaps[0];
+        const chosenFwd = chosen.fwd;
+        let targetFwd = chosenFwd;
+        let latOffset = (latTarget - latMid) * 0.14;
+        if (tier === "conservative") {
+          targetFwd = Math.max(fwdMin + 0.22 * battleSpan, chosenFwd - 0.12 * battleSpan);
+          latOffset = (latTarget - latMid) * 0.06;
+        } else if (tier === "aggressive") {
+          const depthShift = isFast ? 0.14 : isHeavy || isSupport ? 0.07 : 0.10;
+          targetFwd = Math.min(endFwdMax, chosenFwd + depthShift * battleSpan);
+          latOffset = (latTarget - latMid) * 0.28;
+        }
+        const rawEnd = fromLocal(clamp(chosen.lat + latOffset, latMid - flankLatMag, latMid + flankLatMag), targetFwd);
+        endPt = boundPt(rawEnd, endFwdMax);
       } else {
-        const endFwd = tier === "aggressive" ? 0.25 * battleSpan : 0.14 * battleSpan;
+        const endFwdFrac =
+          tier === "conservative"
+            ? 0.38
+            : tier === "aggressive"
+              ? isFast ? 0.72 : isHeavy || isSupport ? 0.60 : 0.66
+              : 0.54;
+        const endFwd = fwdMin + endFwdFrac * battleSpan;
         endPt = boundPt(fromLocal(latTarget, endFwd), endFwdMax);
       }
 
       let endLoc = toLocal(endPt[0], endPt[1]);
       // Directional monotonic guard: prevent backward fold when advancing
-      if (routeDir === 1 && endLoc.fwd < originLoc.fwd + battleSpan * 0.10) {
+      if (routeDir === 1 && endLoc.fwd < originLoc.fwd + battleSpan * 0.08) {
         if (originLoc.fwd < endFwdMax - 0.04) {
-          const targetFwd = Math.min(endFwdMax, originLoc.fwd + battleSpan * 0.14);
+          const targetFwd = Math.min(endFwdMax, originLoc.fwd + battleSpan * 0.12);
           endPt = boundPt(fromLocal(endLoc.lat, targetFwd), endFwdMax);
           endLoc = toLocal(endPt[0], endPt[1]);
         } else {
@@ -1741,14 +1861,19 @@
       const p1Fwd = originLoc.fwd + (endLoc.fwd - originLoc.fwd) * 0.34;
       const p2Fwd = originLoc.fwd + (endLoc.fwd - originLoc.fwd) * 0.68;
 
-      const rawP1 = fromLocal(originLoc.lat * 0.25 + latTarget * 0.75, p1Fwd);
-      const rawP2 = fromLocal(latTarget, p2Fwd);
+      const p1Lat = originLoc.lat * (1 - profile.p1LatMix) + latTarget * profile.p1LatMix;
+      const p2LatBase = latTarget + (lane === "left" ? -1 : lane === "right" ? 1 : 0) * baseHalf * profile.p2LatExtra;
+      const rawP1 = fromLocal(p1Lat, p1Fwd);
+      const rawP2 = fromLocal(clamp(p2LatBase, latMid - flankLatMag, latMid + flankLatMag), p2Fwd);
 
       const p0 = [clamp(origin.x, MAP_MIN, MAP_MAX), clamp(origin.y, MAP_MIN, MAP_MAX)];
       const fwdCeiling = isRetreatMode ? originLoc.fwd : routeDir === 1 ? Math.max(originLoc.fwd + 0.02, endLoc.fwd) : fwdMax;
       let p1 = deflectDanger(rawP1, fwdCeiling);
       let p2 = deflectDanger(rawP2, fwdCeiling);
-      let p3 = boundPt(deflectDanger(endPt, isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax), isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax);
+      let p3 = boundPt(
+        deflectDanger(endPt, isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax),
+        isRetreatMode ? originLoc.fwd - 0.04 * battleSpan : endFwdMax
+      );
 
       // Enforce monotonic fwd ordering on control points
       const enforceFwdOrder = (pts) => {
@@ -1782,17 +1907,38 @@
           ctrlPts[i] = fromLocal(latMid + (L.lat - latMid) * k, L.fwd);
         }
       }
-      const sampled = sampleCurve(ctrlPts, 8);
+      const sampled = sampleCurve(ctrlPts, 10);
 
-      let dangerHits = 0;
+      let dangerCoreHits = 0;
+      let dangerHeavyCoreHits = 0;
+      let dangerRimHits = 0;
       for (const dz of activeDangerZones) {
+        let hitCore = false;
+        let hitRim = false;
         for (const p of sampled) {
-          if (Math.hypot(p[0] - dz.x, p[1] - dz.y) <= dz.radiusNorm) {
-            dangerHits += 1;
+          const dist = Math.hypot(p[0] - dz.x, p[1] - dz.y);
+          if (dist <= dz.radiusNorm * 0.78) {
+            hitCore = true;
             break;
           }
+          if (dist <= dz.radiusNorm * profile.rimRadiusScale) {
+            hitRim = true;
+          }
+        }
+        if (hitCore) {
+          dangerCoreHits += 1;
+          if (Number(dz.count) >= 4) dangerHeavyCoreHits += 1;
+        } else if (hitRim) {
+          dangerRimHits += 1;
         }
       }
+      const dangerPenalty =
+        st.dangerZones * profile.dzLaneW +
+        dangerRimHits * profile.dangerRimW +
+        dangerCoreHits * profile.dangerCoreW +
+        dangerHeavyCoreHits * 1.6;
+      const travelLen = Math.hypot(ctrlPts[1][0] - ctrlPts[0][0], ctrlPts[1][1] - ctrlPts[0][1]) +
+        Math.hypot(ctrlPts[3][0] - ctrlPts[1][0], ctrlPts[3][1] - ctrlPts[1][1]);
 
       let score = 0;
       let policy = "contested_standard";
@@ -1801,97 +1947,154 @@
 
       if (isRetreatMode) {
         policy = "tactical_retreat";
-        score = 3.0 + Math.min(2.5, ac * 0.6) - st.dangerZones * 2.4 - dangerHits * 4.8;
-        if (!isFlank) score += 0.3;
-        reasonTag = `前线减员过快 · 经${st.name}收缩二线重整`;
+        if (tier === "conservative") {
+          score = 3.2 + Math.min(3.0, ac * 0.85) + (st.hasFriendlyCap ? 0.9 : 0) - dangerPenalty;
+          reasonTag = `前线减员过快 · 经${st.name}深退二线掩护`;
+        } else if (tier === "aggressive") {
+          score = 2.8 + (isFlank ? 1.1 : 0.2) + (dangerCoreHits === 0 ? 0.9 : 0) - dangerPenalty * 0.85;
+          reasonTag = `前线减员过快 · 退守${st.name}侧翼反打位`;
+        } else {
+          score = 3.0 + Math.min(2.4, ac * 0.6) - dangerPenalty;
+          if (!isFlank) score += 0.3;
+          reasonTag = `前线减员过快 · 经${st.name}收缩二线重整`;
+        }
       } else if (isFallbackMode) {
         policy = "defensive_fallback";
-        score = 2.5 + Math.min(2.0, ac * 0.5) - st.dangerZones * 2.2 - dangerHits * 4.5;
-        reasonTag = `前线速减 · ${st.name}二线卡位止损`;
+        if (tier === "conservative") {
+          score = 2.8 + Math.min(2.6, ac * 0.75) + (st.hasFriendlyCap ? 0.8 : 0) - dangerPenalty;
+          reasonTag = `前线速减 · 依托${st.name}二线稳守`;
+        } else if (tier === "aggressive") {
+          score = 2.4 + (isFlank ? 1.2 : 0.3) + (st.hasHostileCap ? 0.6 : 0) - dangerPenalty * 0.85;
+          reasonTag = `前线速减 · ${st.name}侧翼卡位截击`;
+        } else {
+          score = 2.5 + Math.min(2.0, ac * 0.5) - dangerPenalty;
+          reasonTag = `前线速减 · ${st.name}二线卡位止损`;
+        }
       } else if (tacState === "stalled_hold") {
-        policy = isFlank ? "spawn_cutoff" : "hold_push";
-        score = 2.0 + (isFlank ? 0.9 : 0.4) - st.dangerZones * 2.0 - dangerHits * 4.0;
-        if (ac >= 4.0) score -= (ac - 3.0) * 1.2;
-        else if (ac >= 1.5) score += 0.8;
-        reasonTag =
-          ts.subReason === "counter_push"
-            ? `战线略微反推 · 稳固${st.name}卡位`
-            : `正面推进受阻 · 转${st.name}掩体架点`;
+        if (tier === "conservative") {
+          policy = "hold_push";
+          score = 2.2 - dangerPenalty - travelLen * profile.travelLenW;
+          if (ac >= 1.0 && ac <= 3.6) score += 2.4 + st.heavyCount * 1.1;
+          else if (ac < 0.8) score -= 2.2;
+          else score -= (ac - 3.4) * 1.0;
+          if (st.hasFriendlyCap) score += 0.9;
+          if (!isFlank) score += 0.4;
+          reasonTag =
+            ts.subReason === "counter_push"
+              ? `战线略微反推 · ${st.name}二线稳固架枪`
+              : `推进受阻 · 依托${st.name}友军二线架点`;
+        } else if (tier === "aggressive") {
+          policy = isFlank ? "fast_flank_cut" : "spawn_cutoff";
+          score = 2.0 - dangerPenalty - travelLen * profile.travelLenW;
+          if (ac <= 1.1) score += 3.8 + (isFast ? 1.5 : isHeavy || isSupport ? 0.3 : 0.9);
+          else if (ac < 2.0) score += 1.0;
+          else score -= (ac - 1.6) * 1.8;
+          if (st.hasHostileCap) score += 2.6;
+          if (isFlank && dangerCoreHits === 0) score += 1.3;
+          reasonTag = st.hasHostileCap
+            ? `推进受阻 · ${st.name}强插敌点破局`
+            : ac <= 1.1
+              ? `推进受阻 · ${st.name}空虚缺口浅纵深切入`
+              : `推进受阻 · ${st.name}侧翼主动破局`;
+        } else {
+          policy = isFlank ? "spawn_cutoff" : "hold_push";
+          score = 2.1 + (isFlank ? 0.9 : 0.4) - dangerPenalty - travelLen * profile.travelLenW;
+          if (ac >= 4.0) score -= (ac - 3.0) * 1.2;
+          else if (ac >= 1.2 && ac <= 3.2) score += 0.9;
+          if (st.hasHostileCap) score += 0.8;
+          reasonTag =
+            ts.subReason === "counter_push"
+              ? `战线略微反推 · 稳固${st.name}卡位`
+              : `正面推进受阻 · 转${st.name}掩体架点`;
+        }
       } else if (tacState === "dominating") {
         const capTag = m.totalCaps > 0 && m.friendlyCaps === m.totalCaps ? "三点全控" : "过点压制";
         if (tier === "conservative") {
           policy = "spawn_cutoff";
-          score = 2.5 + (isFlank ? 1.2 : 0.4) + Math.min(1.5, ac * 0.3) - st.dangerZones * 1.8 - dangerHits * 3.8;
-          reasonTag = `优势控图 · ${st.name}卡住敌方增援`;
-        } else if (isFast) {
-          if (isFlank && st.dangerZones === 0 && dangerHits === 0) {
+          score = 2.5 + (isFlank ? 0.7 : 0.9) + Math.min(2.0, ac * 0.45) + (st.hasFriendlyCap ? 0.6 : 0) - dangerPenalty;
+          reasonTag = `优势稳控 · ${st.name}二线防反打`;
+        } else if (tier === "aggressive") {
+          if (isFlank && dangerCoreHits === 0) {
             policy = "fast_flank_cut";
-            score = 5.5 + (lane !== mainLane ? 0.8 : 0);
-            reasonTag = `${capTag} · ${st.name}高速绕后压家`;
-          } else if (lane === mainLane) {
-            policy = "follow_main_push";
-            score = 4.2 + Math.min(1.2, ac * 0.15) - dangerHits * 2.0;
-            reasonTag = `随主力顺${st.name}正面压家`;
+            score = 5.6 + (lane !== mainLane ? 1.1 : 0.3) + (isFast ? 1.0 : 0) - dangerPenalty;
+            reasonTag = `${capTag} · ${st.name}外翼深切断援`;
           } else {
-            policy = isFlank ? "fast_flank_cut" : "follow_main_push";
-            score = 2.2 - st.dangerZones * 1.4 - dangerHits * 2.8;
-            reasonTag = `${capTag} · ${st.name}侧翼压制`;
+            policy = lane === mainLane ? "follow_main_push" : "fast_flank_cut";
+            score = 3.8 + (lane !== mainLane ? 0.6 : 0.2) - dangerPenalty;
+            reasonTag = `${capTag} · ${st.name}纵深压制`;
           }
         } else {
           if (lane === mainLane) {
             policy = "follow_main_push";
-            score = 5.8 + Math.min(1.5, ac * 0.15) - dangerHits * 1.8;
-            reasonTag = `${capTag} · 随主力顺${st.name}压家`;
-          } else if (isFlank && st.dangerZones === 0 && dangerHits === 0) {
+            score = 5.4 + Math.min(1.5, ac * 0.15) - dangerPenalty;
+            reasonTag = `${capTag} · 随主力顺${st.name}稳步前压`;
+          } else if (isFlank && dangerCoreHits === 0) {
             policy = "spawn_cutoff";
-            score = 3.8;
-            reasonTag = `${st.name}侧翼切入封锁`;
+            score = 3.8 - dangerPenalty;
+            reasonTag = `${capTag} · ${st.name}侧翼切入封锁`;
           } else {
             policy = "spawn_cutoff";
-            score = 1.8 - st.dangerZones * 1.5 - dangerHits * 2.8;
+            score = 2.0 - dangerPenalty;
             reasonTag = `${st.name}侧翼推进支援`;
           }
         }
       } else {
         // Conventional CONTESTED / DEFENSIVE corridor scoring
-        if (ac <= 1.0) {
-          if (tier === "aggressive") {
-            score += 4.0 + (isFast ? 1.6 : 0) + (isFlank ? 0.8 : 0);
-          } else if (tier === "balanced") {
-            score += 1.9 + (isFast ? 0.7 : 0) + (isFlank ? 0.3 : 0);
+        if (tier === "conservative") {
+          if (ac >= 1.0 && ac <= 3.6) {
+            score += 2.6 + st.heavyCount * 1.4;
+          } else if (ac < 0.8) {
+            score -= 2.4;
+          } else if (ac <= 1.0) {
+            score += 0.6;
           } else {
-            score += 1.3 + (isFast ? 0.4 : 0);
+            score -= (ac - 3.4) * 1.4;
           }
-        } else if (ac < 3.0) {
-          if (tier === "conservative") {
-            score += 2.4 + st.heavyCount * 1.2;
-          } else if (tier === "balanced") {
-            score += 1.5 + st.heavyCount * 0.6;
+          if (st.hasFriendlyCap) score += 0.9;
+          score += st.capPull * 0.55;
+          score -= dangerPenalty;
+          score -= travelLen * profile.travelLenW;
+          reasonTag =
+            ac >= 1.0
+              ? `保守控线 · ${st.name}依托友军二线架点`
+              : `保守控线 · ${st.name}谨慎外线警戒`;
+        } else if (tier === "aggressive") {
+          policy = isFlank ? "fast_flank_cut" : "contested_standard";
+          if (ac <= 1.1) {
+            score += 4.5 + (isFast ? 1.8 : isHeavy || isSupport ? 0.4 : 1.0) + (isFlank ? 1.4 : 0);
+          } else if (ac < 2.2) {
+            score += 1.0 + (isFlank ? 0.6 : 0);
           } else {
-            score += 0.4;
+            score -= 1.6 + (ac - 1.8) * 2.1;
           }
-        } else if (ac < 4.0) {
-          score -= tier === "aggressive" ? 2.0 : 1.4;
+          if (st.hasHostileCap) score += 2.4;
+          if (st.hasNeutralCap) score += 1.0;
+          score += st.capPull * 1.45;
+          score -= dangerPenalty;
+          score -= travelLen * profile.travelLenW;
+          reasonTag = st.hasHostileCap
+            ? `激进穿插 · ${st.name}直切敌点侧后`
+            : ac <= 1.1
+              ? `激进穿插 · ${st.name}空虚外翼深切`
+              : `激进压迫 · ${st.name}前压拉扯`;
         } else {
-          const extra = ac - 3.0;
-          score -= tier === "aggressive" ? 2.2 + extra * 2.2 : 1.4 + extra * 1.8;
-        }
-
-        score += st.capPull * (tier === "conservative" ? 0.7 : 1.3);
-        score -= st.dangerZones * (tier === "conservative" ? 1.8 : 1.2);
-        score -= dangerHits * (tier === "conservative" ? 4.5 : tier === "balanced" ? 3.2 : 2.4);
-        score -= Math.hypot(ctrlPts[1][0] - ctrlPts[0][0], ctrlPts[1][1] - ctrlPts[0][1]) * 0.6;
-
-        if (ac <= 1.0) {
-          reasonTag = isFast
-            ? `${st.name}空间较大 · 可快速切入`
-            : isFlank
-              ? `${st.name}空间较大 · 可侧翼补防`
-              : `${st.name}缺口 · 可适度补位`;
-        } else if (ac >= 3.0) {
-          reasonTag = `${st.name}偏挤 · 谨慎跟进`;
-        } else if (tier === "conservative" && st.heavyCount >= 1) {
-          reasonTag = `${st.name}稳健 · 依托主力`;
+          if (ac <= 1.0) {
+            score += 1.8 + (isFast ? 0.6 : 0) + (isFlank ? 0.3 : 0);
+          } else if (ac < 3.2) {
+            score += 1.4 + st.heavyCount * 0.6;
+          } else {
+            score -= 1.4 + (ac - 3.0) * 1.8;
+          }
+          score += st.capPull * 1.4;
+          score -= dangerPenalty;
+          score -= travelLen * profile.travelLenW;
+          if (ac <= 1.0) {
+            reasonTag = isFlank ? `均衡补防 · ${st.name}空间较大可补位` : `均衡推进 · ${st.name}缺口适度补位`;
+          } else if (ac >= 3.2) {
+            reasonTag = `均衡推进 · ${st.name}偏挤谨慎跟进`;
+          } else {
+            reasonTag = `均衡推进 · 沿${st.name}协同交叉火力`;
+          }
         }
       }
 
@@ -1899,6 +2102,7 @@
         id: `dyn:${lane}`,
         lane,
         laneName: st.name,
+        tier,
         allyCount: ac,
         points: ctrlPts,
         score,
@@ -1916,7 +2120,7 @@
       const validAlts = ranked.slice(1).filter((cand) => {
         if (cand.lane === primary.lane) return false;
         const cEnd = cand.points[cand.points.length - 1];
-        return Math.hypot(pEnd[0] - cEnd[0], pEnd[1] - cEnd[1]) >= baseHalf * 0.55;
+        return Math.hypot(pEnd[0] - cEnd[0], pEnd[1] - cEnd[1]) >= baseHalf * 0.45;
       });
       if (primary.policy === "fast_flank_cut") {
         alternate = validAlts.find((c) => c.policy === "follow_main_push") || validAlts[0] || null;
@@ -1937,7 +2141,11 @@
         .sort((a, b) => b.allyCount - a.allyCount)[0];
 
       const chosenSt = laneStats[bestDyn.lane];
-      if (avoidDangerLane && chosenSt.allyCount <= 1.0) {
+      if (tier === "conservative" && avoidDangerLane) {
+        bestDyn.reason = `保守避险(${avoidDangerLane.name}高危) · ${bestDyn.laneName}二线稳守`;
+      } else if (tier === "aggressive" && avoidDangerLane && chosenSt.allyCount <= 1.1) {
+        bestDyn.reason = `绕开${avoidDangerLane.name}高危 · ${bestDyn.laneName}外翼深切`;
+      } else if (avoidDangerLane && chosenSt.allyCount <= 1.0) {
         bestDyn.reason = `避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}补防`;
       } else if (avoidDangerLane) {
         bestDyn.reason = `避开${avoidDangerLane.name}高危 · 可走${bestDyn.laneName}支援`;
@@ -1949,7 +2157,8 @@
     }
     if (primary) {
       primary.role = "primary";
-      const prefix = primary.policy === "tactical_retreat" ? "★ 战术回撤" : "★ 推荐路线";
+      const tierBadge = tier === "conservative" ? "[保守]" : tier === "aggressive" ? "[激进]" : "[平衡]";
+      const prefix = primary.policy === "tactical_retreat" ? `★ 战术回撤${tierBadge}` : `★ 推荐${tierBadge}`;
       primary.label = `${prefix} · ${primary.reason}`;
     }
     if (alternate) {
@@ -1957,7 +2166,12 @@
       if (isRetreatMode) {
         alternate.label = `备选 · 后撤依托${alternate.laneName}掩体`;
       } else if (tacState === "stalled_hold") {
-        alternate.label = `备选 · ${alternate.laneName}侧翼防反推`;
+        alternate.label =
+          tier === "conservative"
+            ? `备选 · ${alternate.laneName}二线协防`
+            : tier === "aggressive"
+              ? `备选 · ${alternate.laneName}侧翼牵制`
+              : `备选 · ${alternate.laneName}侧翼防反推`;
       } else {
         alternate.label = `备选 · ${alternate.reason}`;
       }
@@ -1971,28 +2185,19 @@
     const vName = playerMeta && playerMeta.shortName ? playerMeta.shortName : airMode ? "当前战机" : "当前载具";
     const unitNoun = airMode ? "机" : "人";
     const modePrefix = airMode ? "空域 " : "";
+    const tierTag = tier === "conservative" ? "保守" : tier === "aggressive" ? "激进" : "平衡";
     const summary = `${modePrefix}左${laneStats.left.allyCount.toFixed(1)}/中${laneStats.center.allyCount.toFixed(1)}/右${laneStats.right.allyCount.toFixed(1)}${unitNoun}`;
     let tip = "";
     if (bestDyn) {
       if (tacState === "collapse_retreat") {
-        tip = `${vName} (${summary} · 前线速减) · 策略：${bestDyn.reason}`;
+        tip = `${vName} (${summary} · 前线速减) · [${tierTag}] ${bestDyn.reason}`;
       } else if (tacState === "stalled_hold") {
-        tip = `${vName} (${summary} · 推进受阻) · 策略：${bestDyn.reason}`;
+        tip = `${vName} (${summary} · 推进受阻) · [${tierTag}] ${bestDyn.reason}`;
       } else if (tacState === "dominating") {
         const capTag = m.totalCaps > 0 && m.friendlyCaps === m.totalCaps ? "三点全控" : "优势压制";
-        tip = `${vName} (${summary} · ${capTag}) · 策略：${bestDyn.reason}`;
+        tip = `${vName} (${summary} · ${capTag}) · [${tierTag}] ${bestDyn.reason}`;
       } else {
-        const parts = [];
-        if (bestDyn._avoidDangerLane) {
-          parts.push(`避开${bestDyn._avoidDangerLane.name}高危(×${bestDyn._avoidDangerLane.dangerWrecks})`);
-        }
-        if (bestDyn._crowdedLane) {
-          parts.push(`${bestDyn._crowdedLane.name}偏挤`);
-        }
-        const action =
-          bestDyn.allyCount <= 1.0 ? `可考虑走${bestDyn.laneName}补防` : `可走${bestDyn.laneName}交叉支援`;
-        parts.push(action);
-        tip = `${vName} (${summary}) · 参考：${parts.join("，")}`;
+        tip = `${vName} (${summary}) · [${tierTag}] ${bestDyn.reason}`;
       }
     }
 
