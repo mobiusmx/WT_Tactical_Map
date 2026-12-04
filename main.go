@@ -30,6 +30,7 @@ import (
 	"wt-tactical-map/internal/hotkeys"
 	"wt-tactical-map/internal/mock"
 	"wt-tactical-map/internal/netprobe"
+	"wt-tactical-map/internal/offlinedata"
 	"wt-tactical-map/internal/overlay"
 	"wt-tactical-map/internal/store"
 	"wt-tactical-map/internal/uistate"
@@ -74,6 +75,7 @@ type serverCtx struct {
 	historyStore *history.Store
 	aiHub        *aihub.Hub
 	airLoadouts  *airloadout.Store
+	offlineData  *offlinedata.Store
 	wtClient     *wtclient.Client
 	targetCtrl   *hotkeys.TargetControlQueue
 	overlayMgr   *overlay.Manager
@@ -829,13 +831,15 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			normKey := airloadout.NormalizeModelKey(currentModel)
-			prefID := ""
-			if s.uiStore != nil && normKey != "" {
-				prefID = s.uiStore.Snapshot().AirSelectedPresets[normKey]
-			}
 			var currentEnv *airloadout.ResolvedAirEnvelope
 			if strings.TrimSpace(currentModel) != "" {
-				env := s.airLoadouts.Resolve(currentModel, ias, tas, mach, prefID)
+				var altM float64
+				if tel, ok := st["telemetry"].(map[string]any); ok && tel != nil {
+					if v, okV := tel["altitude_m"].(float64); okV {
+						altM = v
+					}
+				}
+				env := resolveAirEnvelopeWithOffline(s.airLoadouts, s.offlineData, s.uiStore, currentModel, ias, tas, mach, altM)
 				currentEnv = &env
 			}
 			writeJSON(w, r, http.StatusOK, map[string]any{
@@ -879,6 +883,112 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeJSON(w, r, http.StatusOK, s.uiStore.Snapshot())
+			return
+
+		case path == "/api/offline/status":
+			if s.offlineData == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{"loaded": false})
+				return
+			}
+			st := s.wtClient.GetState()
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"loaded":            true,
+				"stats":             s.offlineData.Stats(),
+				"active_terrain_id": s.offlineData.ActiveTerrainLevelID(),
+				"hmap_loaded":       s.offlineData.HasActiveTerrain(),
+				"terrain_map":       st["terrain_map"],
+			})
+			return
+
+		case path == "/api/offline/missiles":
+			if s.offlineData == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{"missiles": []any{}})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"missiles": s.offlineData.ListMissiles(),
+			})
+			return
+
+		case path == "/api/offline/aircraft":
+			if s.offlineData == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{
+					"aircraft": []any{},
+					"spec":     nil,
+					"missiles": []any{},
+				})
+				return
+			}
+			model := strings.TrimSpace(r.URL.Query().Get("model"))
+			if model != "" {
+				spec, missiles := s.offlineData.GetAircraftMissileDetails(model)
+				if missiles == nil {
+					missiles = []offlinedata.AircraftMissileDetail{}
+				}
+				writeJSON(w, r, http.StatusOK, map[string]any{
+					"model":    model,
+					"spec":     spec,
+					"missiles": missiles,
+				})
+				return
+			}
+			q := strings.TrimSpace(r.URL.Query().Get("q"))
+			limit := 40
+			if lStr := strings.TrimSpace(r.URL.Query().Get("limit")); lStr != "" {
+				if lVal, err := strconv.Atoi(lStr); err == nil && lVal > 0 {
+					limit = lVal
+				}
+			}
+			list := s.offlineData.SearchAircraft(q, true, limit)
+			if list == nil {
+				list = []offlinedata.AircraftSearchItem{}
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"aircraft": list,
+			})
+			return
+
+		case path == "/api/offline/bombs":
+			if s.offlineData == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{
+					"current_model":   "",
+					"recommended":     []any{},
+					"default_bomb_id": "",
+					"total_bombs":     0,
+					"bombs":           []any{},
+				})
+				return
+			}
+			q := strings.TrimSpace(r.URL.Query().Get("q"))
+			cat := strings.TrimSpace(r.URL.Query().Get("category"))
+			model := strings.TrimSpace(r.URL.Query().Get("model"))
+			if model == "" && s.wtClient != nil {
+				st := s.wtClient.GetState()
+				if tel, ok := st["telemetry"].(map[string]any); ok && tel != nil {
+					model, _ = tel["vehicle_type"].(string)
+				}
+			}
+			limit := 0
+			if lStr := strings.TrimSpace(r.URL.Query().Get("limit")); lStr != "" {
+				if lVal, err := strconv.Atoi(lStr); err == nil && lVal > 0 {
+					limit = lVal
+				}
+			}
+			recommended, defBombID := s.offlineData.ResolveBombOptionsForAircraft(model)
+			if recommended == nil {
+				recommended = []offlinedata.BombSpec{}
+			}
+			bombs := s.offlineData.SearchBombs(q, cat, limit)
+			if bombs == nil {
+				bombs = []offlinedata.BombSpec{}
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"current_model":   model,
+				"recommended":     recommended,
+				"default_bomb_id": defBombID,
+				"total_bombs":     len(s.offlineData.ListBombs()),
+				"bombs":           bombs,
+			})
 			return
 
 		case strings.HasPrefix(path, "/overlays/"):
@@ -1648,17 +1758,191 @@ func openBrowser(urlStr string) {
 	}
 }
 
-func attachAirEnvelopeResolver(client *wtclient.Client, airLoadouts *airloadout.Store, uiStore *uistate.Store) {
+func resolveAirEnvelopeWithOffline(
+	airLoadouts *airloadout.Store,
+	offlineData *offlinedata.Store,
+	uiStore *uistate.Store,
+	model string,
+	ias, tas, mach, altM float64,
+) airloadout.ResolvedAirEnvelope {
+	normKey := airloadout.NormalizeModelKey(model)
+	prefID := ""
+	envMode := "own"
+	threatID := ""
+	if uiStore != nil {
+		snap := uiStore.Snapshot()
+		if normKey != "" {
+			prefID = snap.AirSelectedPresets[normKey]
+		}
+		if snap.AirEnvelopeMode == "threat" {
+			envMode = "threat"
+		}
+		threatID = snap.AirThreatMissileID
+	}
+
+	effMach := mach
+	if effMach <= 0 && tas > 10 {
+		effMach = (tas / 3.6) / offlinedata.SpeedOfSound(altM)
+	}
+
+	baseEnv := airLoadouts.Resolve(model, ias, tas, effMach, prefID)
+	baseEnv.EnvelopeMode = envMode
+	baseEnv.ThreatMissileID = threatID
+
+	var availMissiles []offlinedata.AircraftMissileRef
+	if offlineData != nil {
+		if acM, ok := offlineData.LookupAircraftMissiles(model); ok && len(acM.Missiles) > 0 {
+			availMissiles = acM.Missiles
+			baseEnv.AvailableMissiles = availMissiles
+		}
+		if spec, ok := offlineData.LookupAircraft(model); ok && spec != nil {
+			if spec.NameZh != "" {
+				baseEnv.DisplayName = spec.NameZh
+			} else if spec.NameEn != "" {
+				baseEnv.DisplayName = spec.NameEn
+			}
+		}
+	}
+
+	// Threat-missile override mode (24-sector enemy threat envelope)
+	if envMode == "threat" && offlineData != nil && threatID != "" {
+		if physEnv, ok := offlineData.InterpolateEnvelope(threatID, altM, effMach, "threat"); ok {
+			baseEnv.PhysicsEnvelope = physEnv
+			baseEnv.Source = "offline_physics"
+			baseEnv.TierLabel = "假想敌威胁包线"
+			baseEnv.ActivePresetID = "threat:" + physEnv.MissileID
+			baseEnv.ActivePreset = airloadout.LoadoutPreset{
+				ID:           "threat:" + physEnv.MissileID,
+				Name:         "敌威胁 · " + physEnv.DisplayName,
+				InnerRadiusM: physEnv.HeadOnRNezM,
+				OuterRadiusM: physEnv.HeadOnRMaxM,
+				InnerLabel:   "NEZ",
+				OuterLabel:   physEnv.GuidanceType,
+			}
+			return baseEnv
+		}
+	}
+
+	// Respect explicit non-physics user custom preset selection (and bind 3B 24-sector envelope if missile_ids attached)
+	if prefID != "" && !strings.HasPrefix(prefID, "phys:") && baseEnv.Source == "user" {
+		if offlineData != nil && len(baseEnv.ActivePreset.MissileIDs) > 0 {
+			primaryID := pickPrimaryMissileFromIDs(offlineData, baseEnv.ActivePreset.MissileIDs)
+			if physEnv, ok := offlineData.InterpolateEnvelope(primaryID, altM, effMach, "own"); ok {
+				baseEnv.PhysicsEnvelope = physEnv
+				baseEnv.ActivePreset.InnerRadiusM = physEnv.HeadOnRNezM
+				baseEnv.ActivePreset.OuterRadiusM = physEnv.HeadOnRMaxM
+				baseEnv.ActivePreset.OuterLabel = physEnv.GuidanceType
+				baseEnv.TierLabel = "自定义挂载 · 3B真物理"
+			}
+		}
+		return baseEnv
+	}
+
+	// Own-aircraft offline 24-sector physics missiles
+	if offlineData != nil && len(availMissiles) > 0 {
+		physPresets := make([]airloadout.LoadoutPreset, 0, len(availMissiles)+len(baseEnv.Presets))
+		for _, m := range availMissiles {
+			disp := m.NameEn
+			if disp == "" {
+				disp = m.NameZh
+			}
+			if disp == "" {
+				disp = m.ID
+			}
+			rMax, rNez := 12000, 4000
+			if pe, ok := offlineData.InterpolateEnvelope(m.ID, altM, effMach, "own"); ok {
+				rMax = pe.HeadOnRMaxM
+				rNez = pe.HeadOnRNezM
+			}
+			physPresets = append(physPresets, airloadout.LoadoutPreset{
+				ID:           "phys:" + m.ID,
+				Name:         disp,
+				InnerRadiusM: rNez,
+				OuterRadiusM: rMax,
+				InnerLabel:   "NEZ",
+				OuterLabel:   m.GuidanceType,
+			})
+		}
+		if baseEnv.Source == "user" {
+			physPresets = append(physPresets, baseEnv.Presets...)
+		}
+
+		activeMissileID := ""
+		if strings.HasPrefix(prefID, "phys:") {
+			candID := strings.TrimPrefix(prefID, "phys:")
+			for _, m := range availMissiles {
+				if m.ID == candID {
+					activeMissileID = candID
+					break
+				}
+			}
+		}
+		if activeMissileID == "" {
+			if acM, ok := offlineData.LookupAircraftMissiles(model); ok {
+				activeMissileID = offlineData.PickDefaultMissileID(acM)
+			}
+		}
+
+		if physEnv, ok := offlineData.InterpolateEnvelope(activeMissileID, altM, effMach, "own"); ok {
+			baseEnv.Source = "offline_physics"
+			baseEnv.TierLabel = "离线真物理库"
+			baseEnv.PhysicsEnvelope = physEnv
+			baseEnv.Presets = physPresets
+			baseEnv.ActivePresetID = "phys:" + physEnv.MissileID
+			for _, p := range physPresets {
+				if p.ID == baseEnv.ActivePresetID {
+					baseEnv.ActivePreset = p
+					break
+				}
+			}
+			return baseEnv
+		}
+	}
+
+	return baseEnv
+}
+
+func pickPrimaryMissileFromIDs(offlineData *offlinedata.Store, ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	rankG := func(g string) int {
+		switch strings.ToUpper(strings.TrimSpace(g)) {
+		case "ARH":
+			return 3
+		case "SARH":
+			return 2
+		case "IR":
+			return 1
+		default:
+			return 0
+		}
+	}
+	bestID := ids[0]
+	bestRank := -1
+	bestRange := -1.0
+	for _, id := range ids {
+		rk := 0
+		rng := 0.0
+		if meta, ok := offlineData.GetMissileMeta(id); ok {
+			rk = rankG(meta.GuidanceType)
+			rng = meta.SlM09HeadRMaxM
+		}
+		if rk > bestRank || (rk == bestRank && rng > bestRange) {
+			bestRank = rk
+			bestRange = rng
+			bestID = id
+		}
+	}
+	return bestID
+}
+
+func attachAirEnvelopeResolver(client *wtclient.Client, airLoadouts *airloadout.Store, offlineData *offlinedata.Store, uiStore *uistate.Store) {
 	if client == nil || airLoadouts == nil {
 		return
 	}
-	client.SetAirEnvelopeResolver(func(model string, ias, tas, mach float64) any {
-		normKey := airloadout.NormalizeModelKey(model)
-		prefID := ""
-		if uiStore != nil && normKey != "" {
-			prefID = uiStore.Snapshot().AirSelectedPresets[normKey]
-		}
-		return airLoadouts.Resolve(model, ias, tas, mach, prefID)
+	client.SetAirEnvelopeResolver(func(model string, ias, tas, mach, altM float64) any {
+		return resolveAirEnvelopeWithOffline(airLoadouts, offlineData, uiStore, model, ias, tas, mach, altM)
 	})
 }
 
@@ -1743,10 +2027,31 @@ func main() {
 
 	aiHub := aihub.NewHub(rs.RoutesDir)
 	airLoadouts := airloadout.NewStore(baseDir)
+	offlineData := offlinedata.NewStore(baseDir)
+	client.SetOfflineStore(offlineData)
 	histStore := history.NewStore(rs.RoutesDir)
 	histStore.SetAIHub(aiHub)
 
-	attachAirEnvelopeResolver(client, airLoadouts, uiStore)
+	attachAirEnvelopeResolver(client, airLoadouts, offlineData, uiStore)
+	client.SetBombingConfigProvider(func() wtclient.BombingConfig {
+		snap := uiStore.Snapshot()
+		return wtclient.BombingConfig{
+			Enabled:            snap.BombingGuideEnabled,
+			SelectedBombID:     snap.BombingSelectedBombID,
+			ManualTargetX:      snap.BombingManualTargetX,
+			ManualTargetY:      snap.BombingManualTargetY,
+			ShowCasCorridors:   snap.ShowCasCorridors,
+			ReleaseDelaySec:    snap.BombingReleaseDelaySec,
+			FollowInGameMarker: snap.BombingFollowInGameMarker,
+		}
+	})
+	client.SetFlightConfigProvider(func() wtclient.FlightConfig {
+		snap := uiStore.Snapshot()
+		return wtclient.FlightConfig{
+			PullupAlertMode: snap.PullupAlertMode,
+			PullupMarginSec: snap.PullupMarginSec,
+		}
+	})
 
 	srvCtx := &serverCtx{
 		appCfg:       appCfg,
@@ -1754,6 +2059,7 @@ func main() {
 		historyStore: histStore,
 		aiHub:        aiHub,
 		airLoadouts:  airLoadouts,
+		offlineData:  offlineData,
 		wtClient:     client,
 		targetCtrl:   targetCtrl,
 		overlayMgr:   overlayMgr,

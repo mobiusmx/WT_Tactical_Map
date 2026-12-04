@@ -187,6 +187,7 @@
         chkMinimapHideStandby: document.getElementById("chkOverlayMinimapHideStandby"),
         chkCompassEnabled: document.getElementById("chkOverlayCompassEnabled"),
         chkCompassHideStandby: document.getElementById("chkOverlayCompassHideStandby"),
+        selGroundCompassMode: document.getElementById("selGroundCompassMode"),
         rangeCompassFov: document.getElementById("rangeCompassFov"),
         inputCompassFov: document.getElementById("inputCompassFov"),
         rangeCompassOffsetY: document.getElementById("rangeCompassOffsetY"),
@@ -418,6 +419,11 @@
         } else {
           this._debouncedPatchConfig({ compass_hide_on_standby: e.chkCompassHideStandby.checked }, true);
         }
+      });
+      e.selGroundCompassMode?.addEventListener("change", () => {
+        const mode = e.selGroundCompassMode.value === "compact_abs" ? "compact_abs" : "tape";
+        this.compassBar?.setGroundCompassMode?.(mode);
+        this.uiStateSync?.patch({ ground_compass_mode: mode });
       });
       const applyCompassFov = (val, immediate) => {
         const v = Math.max(80, Math.min(160, Math.round(Number(val))));
@@ -1191,7 +1197,19 @@
     }
 
     _syncCompassVisibility() {
-      if (!this.isOverlayMode) return;
+      if (!this.isOverlayMode) {
+        const activeMatch = Boolean(this._liveActive);
+        const compassShow = this._compassEnabled !== false && activeMatch;
+        if (this.els.compassBarWrap) {
+          this.els.compassBarWrap.classList.toggle("hidden", !compassShow);
+        }
+        this.compassBar?.setConfig({
+          enabled: this._compassEnabled !== false,
+          visible: compassShow,
+          fovDeg: this.overlayState?.config?.compass_fov_deg || 120,
+        });
+        return;
+      }
       const root = document.documentElement;
       const mapHidden = root.classList.contains("overlay-map-hidden");
       const isStandby = root.classList.contains("overlay-standby");
@@ -1273,8 +1291,12 @@
 
     onLiveState(live) {
       if (!live) return;
+      this._liveActive = live.status === "active" && live.in_match !== false;
       if (live.overlay) {
         this.onOverlaySnapshot(live.overlay);
+      }
+      if (!this.isOverlayMode) {
+        this._syncCompassVisibility();
       }
       if (this.isOverlayMode) {
         const isStandby =
@@ -1501,6 +1523,11 @@
       }
       if (e.chkCompassHideStandby && typeof st.compass_hide_on_standby === "boolean") {
         e.chkCompassHideStandby.checked = st.compass_hide_on_standby;
+      }
+      if (typeof st.ground_compass_mode === "string") {
+        const gcm = st.ground_compass_mode === "compact_abs" ? "compact_abs" : "tape";
+        if (e.selGroundCompassMode) e.selGroundCompassMode.value = gcm;
+        this.compassBar?.setGroundCompassMode?.(gcm);
       }
       if (e.chkMinimapEnabled && typeof st.minimap_enabled === "boolean") {
         e.chkMinimapEnabled.checked = st.minimap_enabled;

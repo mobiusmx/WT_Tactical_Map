@@ -48,6 +48,29 @@
       this.onOpenAiHub = typeof opts?.onOpenAiHub === "function" ? opts.onOpenAiHub : () => {};
       this.userLibrary = [];
       this.builtinLibrary = [];
+      this.allMissiles = [];
+      this._missilesFetched = false;
+      this.allBombs = [];
+      this._bombsFetched = false;
+      this.recommendedBombs = [];
+      this.defaultBombId = "";
+      this._bombsModelKey = "";
+      this.bombingUIState = {
+        enabled: false,
+        selectedBombId: "",
+        hasManualTarget: false,
+        audioEnabled: true,
+        followInGameMarker: true,
+        releaseDelaySec: 0.25,
+        pullupAlertMode: "combat",
+        pullupMarginSec: 1.1,
+        pickActive: false,
+      };
+      this.selectedMissileIDs = [];
+      this.loadedMissilesForModel = [];
+      this._acSearchTimer = 0;
+      this.onRequestBombTargetPick =
+        typeof opts?.onRequestBombTargetPick === "function" ? opts.onRequestBombTargetPick : () => {};
       this.currentModelRaw = "";
       this.currentKey = "";
       this.currentEnvelope = null;
@@ -71,7 +94,12 @@
         // Quick preset bar in viewport
         quickBar: document.getElementById("airPresetQuickBar"),
 
-        // Manual form
+        // Manual / 3B Picker form
+        inputAircraftSearch: document.getElementById("inputAirAircraftSearch"),
+        aircraftSearchResults: document.getElementById("airAircraftSearchResults"),
+        missilesBox: document.getElementById("airAircraftMissilesBox"),
+        lblSelectedSpec: document.getElementById("lblAirSelectedSpec"),
+        manualFold: document.getElementById("airManualOverrideFold"),
         inputModelKey: document.getElementById("inputAirModelKey"),
         inputDisplayName: document.getElementById("inputAirDisplayName"),
         inputPresetId: document.getElementById("inputAirPresetId"),
@@ -109,13 +137,29 @@
 
       e.btnUseCurrentModel?.addEventListener("click", () => {
         if (this.currentKey || this.currentModelRaw) {
-          if (e.inputModelKey) e.inputModelKey.value = this.currentKey || this.currentModelRaw;
-          if (e.inputDisplayName && this.currentEnvelope?.display_name) {
-            e.inputDisplayName.value = this.currentEnvelope.display_name;
-          }
+          const mk = this.currentKey || this.currentModelRaw;
+          const disp = this.currentEnvelope?.display_name || mk;
+          if (e.inputModelKey) e.inputModelKey.value = mk;
+          if (e.inputDisplayName) e.inputDisplayName.value = disp;
+          if (e.inputAircraftSearch) e.inputAircraftSearch.value = disp;
           if (e.inputPresetId) e.inputPresetId.value = "";
+          this._loadAircraftMissiles(mk, disp);
         } else {
-          this.showToast("当前 8111 暂未识别到固定翼机型，请手动填写代号", true);
+          this.showToast("当前 8111 暂未识别到固定翼机型，请在下方搜索选择机型", true);
+        }
+      });
+
+      e.inputAircraftSearch?.addEventListener("input", () => {
+        clearTimeout(this._acSearchTimer);
+        const q = e.inputAircraftSearch.value.trim();
+        this._acSearchTimer = setTimeout(() => this._searchOfflineAircraft(q), 140);
+      });
+      e.inputAircraftSearch?.addEventListener("focus", () => {
+        const q = e.inputAircraftSearch.value.trim();
+        if (q || (e.aircraftSearchResults && e.aircraftSearchResults.children.length === 0)) {
+          this._searchOfflineAircraft(q);
+        } else {
+          e.aircraftSearchResults?.classList.remove("hidden");
         }
       });
 
@@ -182,10 +226,20 @@
       if (!this.els.modal) return;
       this.els.modal.classList.remove("hidden");
       this.load().then(() => {
-        if (this.els.inputModelKey && !this.els.inputModelKey.value.trim() && (this.currentKey || this.currentModelRaw)) {
-          this.els.inputModelKey.value = this.currentKey || this.currentModelRaw;
-          if (this.els.inputDisplayName && this.currentEnvelope?.display_name) {
-            this.els.inputDisplayName.value = this.currentEnvelope.display_name;
+        if (this.currentKey || this.currentModelRaw) {
+          const mk = this.currentKey || this.currentModelRaw;
+          const disp = this.currentEnvelope?.display_name || mk;
+          if (this.els.inputModelKey && !this.els.inputModelKey.value.trim()) {
+            this.els.inputModelKey.value = mk;
+          }
+          if (this.els.inputDisplayName && !this.els.inputDisplayName.value.trim()) {
+            this.els.inputDisplayName.value = disp;
+          }
+          if (this.els.inputAircraftSearch && !this.els.inputAircraftSearch.value.trim()) {
+            this.els.inputAircraftSearch.value = disp;
+          }
+          if (this.loadedMissilesForModel.length === 0) {
+            this._loadAircraftMissiles(mk, disp);
           }
         }
       });
@@ -235,6 +289,13 @@
       }
       this.currentEnvelope = env;
 
+      if (live && live.ui_state) {
+        this.setBombingUIState(live.ui_state);
+      }
+      if (isAirAlive && this.bombingUIState.enabled && this.currentModelRaw && this._bombsModelKey !== this.currentModelRaw) {
+        this._ensureBombsLoaded(this.currentModelRaw);
+      }
+
       if (this.els.sidebarBadge) {
         if (isAirAlive && env) {
           this.els.sidebarBadge.textContent = `${env.display_name || env.model_key} (${env.tier_label || env.source})`;
@@ -245,13 +306,95 @@
         }
       }
 
+      this._isAirAlive = isAirAlive;
       this._renderQuickBar(isAirAlive ? env : null);
+    }
+
+    setBombingUIState(st) {
+      if (!st || typeof st !== "object") return;
+      if (typeof st.bombing_guide_enabled === "boolean") {
+        this.bombingUIState.enabled = st.bombing_guide_enabled;
+      }
+      if (typeof st.bombing_selected_bomb_id === "string") {
+        this.bombingUIState.selectedBombId = st.bombing_selected_bomb_id;
+      }
+      if ("bombing_manual_target_x" in st || "bombing_manual_target_y" in st) {
+        this.bombingUIState.hasManualTarget =
+          typeof st.bombing_manual_target_x === "number" && typeof st.bombing_manual_target_y === "number";
+      }
+      if (typeof st.bombing_audio_enabled === "boolean") {
+        this.bombingUIState.audioEnabled = st.bombing_audio_enabled;
+      }
+      if (typeof st.bombing_follow_ingame_marker === "boolean") {
+        this.bombingUIState.followInGameMarker = st.bombing_follow_ingame_marker;
+      }
+      if (typeof st.bombing_release_delay_sec === "number" && Number.isFinite(st.bombing_release_delay_sec)) {
+        this.bombingUIState.releaseDelaySec = st.bombing_release_delay_sec;
+      }
+      if (typeof st.pullup_alert_mode === "string") {
+        this.bombingUIState.pullupAlertMode = st.pullup_alert_mode;
+      }
+      if (typeof st.pullup_margin_sec === "number" && Number.isFinite(st.pullup_margin_sec)) {
+        this.bombingUIState.pullupMarginSec = st.pullup_margin_sec;
+      }
+      if (this._isAirAlive) {
+        if (this.bombingUIState.enabled && this.currentModelRaw && this._bombsModelKey !== this.currentModelRaw) {
+          this._ensureBombsLoaded(this.currentModelRaw);
+        }
+        this._renderQuickBar(this.currentEnvelope);
+      }
+    }
+
+    setBombTargetPickActive(active) {
+      this.bombingUIState.pickActive = Boolean(active);
+      if (this._isAirAlive) {
+        this._renderQuickBar(this.currentEnvelope);
+      }
+    }
+
+    async _ensureBombsLoaded(model) {
+      const mKey = String(model || "");
+      this._bombsModelKey = mKey;
+      try {
+        const q = mKey ? `?model=${encodeURIComponent(mKey)}` : "";
+        const res = await fetch(`/api/offline/bombs${q}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        this.recommendedBombs = Array.isArray(data.recommended) ? data.recommended : [];
+        this.defaultBombId = data.default_bomb_id || "";
+        if (Array.isArray(data.bombs) && data.bombs.length > 0) {
+          this.allBombs = data.bombs;
+          this._bombsFetched = true;
+        }
+        this._lastQuickSig = "";
+        if (this._isAirAlive) {
+          this._renderQuickBar(this.currentEnvelope);
+        }
+      } catch (_) {}
+    }
+
+    async _ensureAllMissilesLoaded() {
+      if (this._missilesFetched) return;
+      this._missilesFetched = true;
+      try {
+        const res = await fetch("/api/offline/missiles", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.missiles)) {
+          this.allMissiles = data.missiles;
+          this._lastQuickSig = "";
+          if (this.currentEnvelope) {
+            this._renderQuickBar(this.currentEnvelope);
+          }
+        }
+      } catch (_) {}
     }
 
     _renderQuickBar(env) {
       const bar = this.els.quickBar;
       if (!bar) return;
-      if (!env || !Array.isArray(env.presets) || env.presets.length === 0) {
+      const hasMissileEnv = Boolean(env && Array.isArray(env.presets) && env.presets.length > 0);
+      if (!this._isAirAlive || (!hasMissileEnv && !this.bombingUIState.enabled && !this.currentModelRaw)) {
         if (this._lastQuickSig !== "") {
           this._lastQuickSig = "";
           bar.classList.add("hidden");
@@ -259,30 +402,376 @@
         }
         return;
       }
-      const sig = `${env.model_key}|${env.active_preset_id}|${env.presets.map((p) => `${p.id}:${p.name}:${p.outer_radius_m}`).join(",")}`;
+
+      const mode = hasMissileEnv && env.envelope_mode === "threat" ? "threat" : "own";
+      const threatId = (env && env.threat_missile_id) || "us_aim_120a";
+      if (mode === "threat" && !this._missilesFetched) {
+        this._ensureAllMissilesLoaded();
+      }
+
+      const bSt = this.bombingUIState;
+      const activeBombId = bSt.selectedBombId || this.defaultBombId || "";
+      const envSig = hasMissileEnv
+        ? `${mode}|${threatId}|${this.allMissiles.length}|${env.model_key}|${env.active_preset_id}|${env.presets.map((p) => `${p.id}:${p.name}:${p.outer_radius_m}`).join(",")}`
+        : `nobomb_env:${this.currentModelRaw}`;
+      const bombSig = `${bSt.enabled ? 1 : 0}|${activeBombId}|${bSt.hasManualTarget ? 1 : 0}|${bSt.audioEnabled ? 1 : 0}|${bSt.followInGameMarker ? 1 : 0}|${bSt.releaseDelaySec}|${bSt.pullupAlertMode}|${bSt.pullupMarginSec}|${bSt.pickActive ? 1 : 0}|${this.recommendedBombs.length}|${this.allBombs.length}`;
+      const sig = `${envSig}||${bombSig}`;
       if (sig === this._lastQuickSig) return;
       this._lastQuickSig = sig;
 
       bar.innerHTML = "";
-      const title = document.createElement("span");
-      title.className = "air-qbar-title";
-      title.textContent = `${env.display_name || env.model_key}:`;
-      bar.appendChild(title);
+      if (hasMissileEnv) {
+        const title = document.createElement("span");
+        title.className = "air-qbar-title";
+        title.textContent = `${env.display_name || env.model_key}:`;
+        bar.appendChild(title);
 
-      for (const pr of env.presets) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "air-qbar-chip" + (pr.id === env.active_preset_id ? " active" : "");
-        btn.textContent = `${pr.name} (${fmtRadiusKm(pr.outer_radius_m)})`;
-        btn.title = `内圈 ${fmtRadiusKm(pr.inner_radius_m)} / 外圈 ${fmtRadiusKm(pr.outer_radius_m)}`;
-        btn.addEventListener("click", () => {
+        // Mode toggle: Own missile vs Threat missile
+        const btnOwn = document.createElement("button");
+        btnOwn.type = "button";
+        btnOwn.className = "air-qbar-chip air-qbar-mode" + (mode === "own" ? " active" : "");
+        btnOwn.textContent = "我方挂载";
+        btnOwn.addEventListener("click", () => {
+          this.uiStateSync?.patch({ air_envelope_mode: "own" });
+        });
+        bar.appendChild(btnOwn);
+
+        const btnThreat = document.createElement("button");
+        btnThreat.type = "button";
+        btnThreat.className = "air-qbar-chip air-qbar-mode is-threat" + (mode === "threat" ? " active" : "");
+        btnThreat.textContent = "敌威胁";
+        btnThreat.addEventListener("click", () => {
+          this._ensureAllMissilesLoaded();
           this.uiStateSync?.patch({
-            air_selected_presets: { [env.model_key]: pr.id },
+            air_envelope_mode: "threat",
+            air_threat_missile_id: env.threat_missile_id || "us_aim_120a",
           });
         });
-        bar.appendChild(btn);
+        bar.appendChild(btnThreat);
+
+        if (mode === "threat") {
+          const commonThreats = [
+            { id: "us_aim_120a", label: "AIM-120A" },
+            { id: "us_aim_120c_5", label: "AIM-120C-5" },
+            { id: "su_r_27er", label: "R-27ER" },
+            { id: "su_r_77", label: "R-77" },
+            { id: "cn_pl12", label: "PL-12" },
+            { id: "fr_mica_em", label: "MICA-EM" },
+            { id: "us_aim9m_sidewinder", label: "AIM-9M" },
+            { id: "su_r_73", label: "R-73" },
+          ];
+          for (const tm of commonThreats) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "air-qbar-chip is-threat" + (threatId === tm.id ? " active" : "");
+            btn.textContent = tm.label;
+            btn.addEventListener("click", () => {
+              this.uiStateSync?.patch({
+                air_envelope_mode: "threat",
+                air_threat_missile_id: tm.id,
+              });
+            });
+            bar.appendChild(btn);
+          }
+          if (this.allMissiles.length > 0) {
+            const sel = document.createElement("select");
+            sel.className = "air-qbar-select";
+            sel.title = "选择任意离线库威胁导弹";
+            for (const m of this.allMissiles) {
+              const opt = document.createElement("option");
+              opt.value = m.missile_id;
+              const nm = m.name_en || m.name_zh || m.missile_id;
+              opt.textContent = `[${m.guidance_type || "?"}] ${nm}`;
+              if (m.missile_id === threatId) opt.selected = true;
+              sel.appendChild(opt);
+            }
+            sel.addEventListener("change", () => {
+              if (sel.value) {
+                this.uiStateSync?.patch({
+                  air_envelope_mode: "threat",
+                  air_threat_missile_id: sel.value,
+                });
+              }
+            });
+            bar.appendChild(sel);
+          }
+        } else {
+          for (const pr of env.presets) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "air-qbar-chip" + (pr.id === env.active_preset_id ? " active" : "");
+            const typeTag = pr.outer_label && pr.outer_label !== pr.name ? `${pr.outer_label} ` : "";
+            btn.textContent = `${typeTag}${pr.name} (${fmtRadiusKm(pr.outer_radius_m)})`;
+            btn.title = `内圈 NEZ ${fmtRadiusKm(pr.inner_radius_m)} / 外圈 ${fmtRadiusKm(pr.outer_radius_m)}`;
+            btn.addEventListener("click", () => {
+              this.uiStateSync?.patch({
+                air_envelope_mode: "own",
+                air_selected_presets: { [env.model_key]: pr.id },
+              });
+            });
+            bar.appendChild(btn);
+          }
+        }
+
+        const sep = document.createElement("span");
+        sep.className = "air-qbar-sep";
+        bar.appendChild(sep);
       }
+
+      // Bombing guidance quick controls (fixed-wing only)
+      const btnBomb = document.createElement("button");
+      btnBomb.type = "button";
+      btnBomb.className = "air-qbar-chip is-bomb" + (bSt.enabled ? " active" : "");
+      btnBomb.textContent = bSt.enabled ? "投弹引导:开" : "投弹引导";
+      btnBomb.title = "开启/关闭全角度定角投弹引导（开启后左键短点地图标靶，右键短点清靶）";
+      btnBomb.addEventListener("click", () => {
+        const next = !bSt.enabled;
+        if (next && this.currentModelRaw) {
+          this._ensureBombsLoaded(this.currentModelRaw);
+        }
+        this.uiStateSync?.patch({ bombing_guide_enabled: next });
+      });
+      bar.appendChild(btnBomb);
+
+      if (bSt.enabled) {
+        const selBomb = document.createElement("select");
+        selBomb.className = "air-qbar-select";
+        selBomb.title = "选择当前挂载炸弹（用于 RK4 气动弹道解算）";
+
+        const fmtBombLabel = (b) => {
+          const catTag = b.category === "retarded" ? "[高阻]" : b.category === "guided" ? "[制导]" : "";
+          const nm = b.name_zh || b.name_en || b.bomb_id;
+          return `${catTag}${nm} (${Math.round(b.mass_kg)}kg)`;
+        };
+
+        const seenIds = new Set();
+        if (this.recommendedBombs.length > 0) {
+          const ogRec = document.createElement("optgroup");
+          ogRec.label = "本机推荐挂载";
+          for (const b of this.recommendedBombs) {
+            seenIds.add(b.bomb_id);
+            const opt = document.createElement("option");
+            opt.value = b.bomb_id;
+            opt.textContent = fmtBombLabel(b);
+            if (b.bomb_id === activeBombId) opt.selected = true;
+            ogRec.appendChild(opt);
+          }
+          selBomb.appendChild(ogRec);
+        }
+        if (this.allBombs.length > 0) {
+          const ogAll = document.createElement("optgroup");
+          ogAll.label = "全库炸弹";
+          for (const b of this.allBombs) {
+            if (seenIds.has(b.bomb_id)) continue;
+            const opt = document.createElement("option");
+            opt.value = b.bomb_id;
+            opt.textContent = fmtBombLabel(b);
+            if (b.bomb_id === activeBombId) opt.selected = true;
+            ogAll.appendChild(opt);
+          }
+          selBomb.appendChild(ogAll);
+        }
+        if (selBomb.options.length === 0) {
+          const opt = document.createElement("option");
+          opt.value = activeBombId || "";
+          opt.textContent = "加载炸弹库中…";
+          selBomb.appendChild(opt);
+        }
+        selBomb.addEventListener("change", () => {
+          if (selBomb.value) {
+            this.uiStateSync?.patch({ bombing_selected_bomb_id: selBomb.value });
+          }
+        });
+        bar.appendChild(selBomb);
+
+        const btnFollowMarker = document.createElement("button");
+        btnFollowMarker.type = "button";
+        btnFollowMarker.className = "air-qbar-chip" + (bSt.followInGameMarker ? " active" : "");
+        btnFollowMarker.textContent = bSt.followInGameMarker ? "跟随游戏内标点:开" : "跟随游戏内标点:关";
+        btnFollowMarker.title = "开启时游戏内轰炸指示标出现即强锁；多人局队友乱点可一键关闭";
+        btnFollowMarker.addEventListener("click", () => {
+          this.uiStateSync?.patch({ bombing_follow_ingame_marker: !bSt.followInGameMarker });
+        });
+        bar.appendChild(btnFollowMarker);
+
+        const selDelay = document.createElement("select");
+        selDelay.className = "air-qbar-select";
+        selDelay.title = "投弹脱钩/反应延迟提前量补偿（默认 0.25s）";
+        for (const dVal of [0.0, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0]) {
+          const opt = document.createElement("option");
+          opt.value = String(dVal);
+          opt.textContent = `延迟+${dVal.toFixed(2)}s`;
+          if (Math.abs((bSt.releaseDelaySec ?? 0.25) - dVal) < 0.03) opt.selected = true;
+          selDelay.appendChild(opt);
+        }
+        selDelay.addEventListener("change", () => {
+          this.uiStateSync?.patch({ bombing_release_delay_sec: Number(selDelay.value) || 0 });
+        });
+        bar.appendChild(selDelay);
+
+        const btnPick = document.createElement("button");
+        btnPick.type = "button";
+        btnPick.className = "air-qbar-chip is-bomb" + (bSt.pickActive ? " active" : "");
+        btnPick.textContent = bSt.pickActive ? "点选地图中…" : "标定目标";
+        btnPick.title = "左键短点地图可直接标靶，右键短点清除";
+        btnPick.addEventListener("click", () => {
+          this.onRequestBombTargetPick(!bSt.pickActive);
+        });
+        bar.appendChild(btnPick);
+
+        if (bSt.hasManualTarget) {
+          const btnClear = document.createElement("button");
+          btnClear.type = "button";
+          btnClear.className = "air-qbar-chip is-warn";
+          btnClear.textContent = "清除手动目标";
+          btnClear.addEventListener("click", () => {
+            this.uiStateSync?.patch({
+              bombing_manual_target_x: null,
+              bombing_manual_target_y: null,
+            });
+          });
+          bar.appendChild(btnClear);
+        }
+
+        const btnCue = document.createElement("button");
+        btnCue.type = "button";
+        btnCue.className = "air-qbar-chip" + (bSt.audioEnabled ? " active" : "");
+        btnCue.textContent = bSt.audioEnabled ? "提示音:开" : "提示音:关";
+        btnCue.title = "开启/关闭最后 3-2-1 投弹节拍提示音";
+        btnCue.addEventListener("click", () => {
+          this.uiStateSync?.patch({ bombing_audio_enabled: !bSt.audioEnabled });
+        });
+        bar.appendChild(btnCue);
+      }
+
+      // Pull-up alert quick mode selector
+      const selPullup = document.createElement("select");
+      selPullup.className = "air-qbar-select";
+      selPullup.title = "防撞山/拉起告警灵敏度模式";
+      for (const item of [
+        { v: "combat", t: "拉起:钻山谷" },
+        { v: "cruise", t: "拉起:稳健巡航" },
+        { v: "visual_only", t: "拉起:仅视觉静默" },
+      ]) {
+        const opt = document.createElement("option");
+        opt.value = item.v;
+        opt.textContent = item.t;
+        if (bSt.pullupAlertMode === item.v) opt.selected = true;
+        selPullup.appendChild(opt);
+      }
+      selPullup.addEventListener("change", () => {
+        const modeVal = selPullup.value;
+        const defMargin = modeVal === "cruise" ? 2.7 : 1.1;
+        this.uiStateSync?.patch({
+          pullup_alert_mode: modeVal,
+          pullup_margin_sec: defMargin,
+        });
+      });
+      bar.appendChild(selPullup);
+
       bar.classList.remove("hidden");
+    }
+
+    async _searchOfflineAircraft(q) {
+      const box = this.els.aircraftSearchResults;
+      if (!box) return;
+      try {
+        const res = await fetch(`/api/offline/aircraft?q=${encodeURIComponent(q || "")}&limit=25`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const list = Array.isArray(data.aircraft) ? data.aircraft : [];
+        box.innerHTML = "";
+        if (list.length === 0) {
+          box.innerHTML = '<div class="air-ac-empty">未匹配到离线机型，可在下方「高级微调」手动填写代号</div>';
+          box.classList.remove("hidden");
+          return;
+        }
+        for (const ac of list) {
+          const row = document.createElement("button");
+          row.type = "button";
+          row.className = "air-ac-item";
+          const zh = ac.name_zh || ac.name_en || ac.model_key;
+          const mTag = ac.missile_count > 0 ? `${ac.missile_count}弹` : "无弹";
+          row.textContent = `${zh} [${ac.model_key}] · BR ${Number(ac.br_rb || 0).toFixed(1)} · ${mTag}`;
+          row.addEventListener("click", () => {
+            if (this.els.inputModelKey) this.els.inputModelKey.value = ac.model_key;
+            if (this.els.inputDisplayName) this.els.inputDisplayName.value = zh;
+            if (this.els.inputAircraftSearch) this.els.inputAircraftSearch.value = zh;
+            if (this.els.inputPresetId) this.els.inputPresetId.value = "";
+            box.classList.add("hidden");
+            this._loadAircraftMissiles(ac.model_key, zh);
+          });
+          box.appendChild(row);
+        }
+        box.classList.remove("hidden");
+      } catch (_) {}
+    }
+
+    async _loadAircraftMissiles(modelKey, displayName) {
+      const box = this.els.missilesBox;
+      if (!box || !modelKey) return;
+      box.innerHTML = '<span class="meta-line">正在读取 3B 离线导弹库…</span>';
+      try {
+        const res = await fetch(`/api/offline/aircraft?model=${encodeURIComponent(modelKey)}`, {
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const spec = data.spec || null;
+        const missiles = Array.isArray(data.missiles) ? data.missiles : [];
+        this.loadedMissilesForModel = missiles;
+        this.selectedMissileIDs = [];
+
+        if (this.els.lblSelectedSpec) {
+          if (spec) {
+            const nm = spec.name_zh || spec.name_en || spec.model_key;
+            if (this.els.inputDisplayName && !this.els.inputDisplayName.value.trim()) {
+              this.els.inputDisplayName.value = nm;
+            }
+            this.els.lblSelectedSpec.textContent = `BR ${Number(spec.br_rb || 0).toFixed(1)} · ${missiles.length}款导弹`;
+          } else {
+            this.els.lblSelectedSpec.textContent = displayName || modelKey;
+          }
+        }
+
+        box.innerHTML = "";
+        if (missiles.length === 0) {
+          box.innerHTML = '<span class="meta-line">该机型在离线库暂无空空导弹记录，可展开下方「高级微调」手动填写或使用右侧 AI 识图</span>';
+          return;
+        }
+
+        for (const m of missiles) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "air-missile-chip";
+          const nm = m.name_en || m.name_zh || m.id;
+          const rngKm = m.sl_m09_head_r_max_m > 0 ? ` · ${(m.sl_m09_head_r_max_m / 1000).toFixed(1)}km` : "";
+          btn.textContent = `[${m.guidance_type || "?"}] ${nm}${rngKm}`;
+          btn.title = `${m.name_zh || nm} (${m.id})`;
+          btn.addEventListener("click", () => {
+            const idx = this.selectedMissileIDs.indexOf(m.id);
+            if (idx >= 0) {
+              this.selectedMissileIDs.splice(idx, 1);
+              btn.classList.remove("active");
+            } else {
+              this.selectedMissileIDs.push(m.id);
+              btn.classList.add("active");
+            }
+            const pickedNames = this.selectedMissileIDs.map((id) => {
+              const found = missiles.find((x) => x.id === id);
+              return found ? found.name_en || found.name_zh || found.id : id;
+            });
+            if (this.els.inputPresetName) {
+              this.els.inputPresetName.value = pickedNames.join(" + ");
+            }
+          });
+          box.appendChild(btn);
+        }
+      } catch (_) {
+        box.innerHTML = '<span class="meta-line">读取导弹列表失败</span>';
+      }
     }
 
     async saveForm() {
@@ -291,30 +780,36 @@
       const displayName = e.inputDisplayName?.value.trim() || "";
       const presetId = e.inputPresetId?.value.trim() || "";
       const presetName = e.inputPresetName?.value.trim() || "";
+      const manualOpen = Boolean(e.manualFold && e.manualFold.open);
       const innerM = Number(e.inputInnerRadius?.value) || 0;
       const outerM = Number(e.inputOuterRadius?.value) || 0;
 
       if (!modelKey) {
-        this.showToast("请填写飞机代号（如 f_16c）", true);
+        this.showToast("请先搜索选择机型或点「带入当前机型」", true);
         return;
       }
-      if (innerM < 100 || outerM < 100) {
-        this.showToast("导弹射程半径至少为 100 米", true);
+      if (this.selectedMissileIDs.length === 0 && (innerM < 100 || outerM < 100)) {
+        this.showToast("请至少点选一款导弹，或展开「高级微调」填写射程半径（≥100m）", true);
         return;
+      }
+
+      const payload = {
+        model_key: modelKey,
+        display_name: displayName,
+        preset_id: presetId,
+        preset_name: presetName || "自定义挂载",
+        missile_ids: this.selectedMissileIDs.slice(),
+      };
+      if (manualOpen || this.selectedMissileIDs.length === 0) {
+        payload.inner_radius_m = Math.round(innerM);
+        payload.outer_radius_m = Math.round(Math.max(innerM, outerM));
       }
 
       try {
         const resp = await fetch("/api/air/loadouts/save", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model_key: modelKey,
-            display_name: displayName,
-            preset_id: presetId,
-            preset_name: presetName || "自定义挂载",
-            inner_radius_m: Math.round(innerM),
-            outer_radius_m: Math.round(Math.max(innerM, outerM)),
-          }),
+          body: JSON.stringify(payload),
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || !data.ok) {
@@ -365,6 +860,7 @@
         if (e.inputPresetName && r.preset_name) e.inputPresetName.value = r.preset_name;
         if (e.inputInnerRadius && r.inner_radius_m) e.inputInnerRadius.value = String(r.inner_radius_m);
         if (e.inputOuterRadius && r.outer_radius_m) e.inputOuterRadius.value = String(r.outer_radius_m);
+        if (e.manualFold) e.manualFold.open = true;
 
         if (e.visionStatus) {
           e.visionStatus.className = "ai-test-result ok";

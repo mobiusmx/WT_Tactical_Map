@@ -118,6 +118,18 @@
   const chkShowNotchGuides = document.getElementById("chkShowNotchGuides");
   const chkShowAirThreatBand = document.getElementById("chkShowAirThreatBand");
   const chkShowCasCorridors = document.getElementById("chkShowCasCorridors");
+  const chkBombingGuide = document.getElementById("chkBombingGuide");
+  const chkFollowInGameMarker = document.getElementById("chkFollowInGameMarker");
+  const selPullupAlertMode = document.getElementById("selPullupAlertMode");
+  const rangePullupMargin = document.getElementById("rangePullupMargin");
+  const lblPullupMargin = document.getElementById("lblPullupMargin");
+  const rangeBombDelay = document.getElementById("rangeBombDelay");
+  const lblBombDelay = document.getElementById("lblBombDelay");
+  const btnOpenHelpGuide = document.getElementById("btnOpenHelpGuide");
+  const btnOpenHelpGuideCard = document.getElementById("btnOpenHelpGuideCard");
+  const helpGuideModal = document.getElementById("helpGuideModal");
+  const btnCloseHelpGuide = document.getElementById("btnCloseHelpGuide");
+  const btnCloseHelpGuideFooter = document.getElementById("btnCloseHelpGuideFooter");
   const rangeAirBandWidth = document.getElementById("rangeAirBandWidth");
   const lblAirBandWidth = document.getElementById("lblAirBandWidth");
   const rangeAirBandOffset = document.getElementById("rangeAirBandOffset");
@@ -130,6 +142,7 @@
   const lblAudioVolume = document.getElementById("lblAudioVolume");
   const chkDangerZoneSound = document.getElementById("chkDangerZoneSound");
   const chkFlightAlertSound = document.getElementById("chkFlightAlertSound");
+  const chkBombingAudio = document.getElementById("chkBombingAudio");
   const chkVoiceAlert = document.getElementById("chkVoiceAlert");
   const selAudioOutputMode = document.getElementById("selAudioOutputMode");
   const selAudioLocalOverride = document.getElementById("selAudioLocalOverride");
@@ -664,6 +677,24 @@
         airModeStatusBadge.className = "badge badge-muted";
       }
     },
+    onBombTargetPicked(nx, ny) {
+      uiStateSync?.patch({
+        bombing_guide_enabled: true,
+        bombing_manual_target_x: nx,
+        bombing_manual_target_y: ny,
+      });
+      showToast("已标定手动投弹目标点");
+    },
+    onBombTargetCleared() {
+      uiStateSync?.patch({
+        bombing_manual_target_x: null,
+        bombing_manual_target_y: null,
+      });
+      showToast("已清除手动目标，恢复自动锁靶");
+    },
+    onBombTargetPickModeChange(active) {
+      airLoadoutModal?.setBombTargetPickActive(active);
+    },
   });
 
   const routeEditor = new RouteEditor({
@@ -739,6 +770,12 @@
       ? new window.WTAirLoadoutModal({
           showToast,
           onOpenAiHub: () => aiHubModal?.open(),
+          onRequestBombTargetPick: (active) => {
+            tacticalCanvas.setBombTargetPickMode(active);
+            if (active) {
+              showToast("请在地图上点击标定投弹目标（右键或 Esc 取消）");
+            }
+          },
         })
       : null;
 
@@ -851,6 +888,37 @@
       if (chkShowCasCorridors) chkShowCasCorridors.checked = st.show_cas_corridors;
       tacticalCanvas.setShowCasCorridors(st.show_cas_corridors);
     }
+    if (typeof st.bombing_guide_enabled === "boolean") {
+      if (chkBombingGuide) chkBombingGuide.checked = st.bombing_guide_enabled;
+      tacticalCanvas.setBombingGuideEnabled(st.bombing_guide_enabled);
+    }
+    if (typeof st.bombing_audio_enabled === "boolean" && chkBombingAudio) {
+      chkBombingAudio.checked = st.bombing_audio_enabled;
+    }
+    if (typeof st.bombing_follow_ingame_marker === "boolean" && chkFollowInGameMarker) {
+      chkFollowInGameMarker.checked = st.bombing_follow_ingame_marker;
+    }
+    if (typeof st.bombing_release_delay_sec === "number") {
+      const bd = Math.min(1.0, Math.max(0.0, Number(st.bombing_release_delay_sec)));
+      if (rangeBombDelay && document.activeElement !== rangeBombDelay) {
+        rangeBombDelay.value = String(bd);
+      }
+      if (lblBombDelay) lblBombDelay.textContent = `${bd.toFixed(2)}s`;
+    }
+    if (typeof st.pullup_alert_mode === "string" && selPullupAlertMode) {
+      selPullupAlertMode.value = st.pullup_alert_mode;
+    }
+    if (typeof st.pullup_margin_sec === "number") {
+      const pm = Math.min(3.0, Math.max(0.5, Number(st.pullup_margin_sec)));
+      if (rangePullupMargin && document.activeElement !== rangePullupMargin) {
+        rangePullupMargin.value = String(pm);
+      }
+      if (lblPullupMargin) lblPullupMargin.textContent = `${pm.toFixed(1)}s`;
+    }
+    if (typeof st.ground_compass_mode === "string") {
+      compassBar?.setGroundCompassMode?.(st.ground_compass_mode);
+    }
+    airLoadoutModal?.setBombingUIState(st);
     if (typeof st.air_threat_band_width_pct === "number") {
       const bw = Math.min(30, Math.max(4, Math.round(st.air_threat_band_width_pct)));
       if (rangeAirBandWidth && document.activeElement !== rangeAirBandWidth) {
@@ -1999,8 +2067,14 @@
       } else if (tel.fuel_low) {
         spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
       }
+      if (!tel.pullup_risk && subMode === "air") {
+        spatialAudio.updateBombingCue(live.bombing_guidance, tel);
+      } else {
+        spatialAudio.resetBombingCue();
+      }
     } else if (spatialAudio) {
       spatialAudio.resetPullupRisk();
+      spatialAudio.resetBombingCue();
     }
   }
 
@@ -2251,9 +2325,14 @@
     }
 
     const entry = getActiveMapEntry();
-    hudMapName.textContent = entry ? entry.name : "未识别地图（可在右侧绑定）";
+    const tm = live.terrain_map || null;
+    const terrainDisplayName = tm ? String(tm.name_zh || tm.name_en || tm.level_id || "").trim() : "";
+    const resolvedHudMapName = entry ? entry.name : terrainDisplayName || "未识别地图（可在右侧绑定）";
+    hudMapName.textContent = resolvedHudMapName;
     if (entry && entry.name) {
       maybeNotifyPainMap(entry.name, live);
+    } else if (terrainDisplayName) {
+      maybeNotifyPainMap(terrainDisplayName, live);
     }
 
     if (live.mock_mode) {
@@ -2262,9 +2341,12 @@
     } else if (state.manualMapOverride) {
       hudMatchBadge.className = "badge badge-cyan";
       hudMatchBadge.textContent = "手动切换";
-    } else if (live.match_type === "exact") {
+    } else if (live.match_type === "exact" || live.match_type === "terrain_index") {
       hudMatchBadge.className = "badge badge-green";
       hudMatchBadge.textContent = "自动识别";
+    } else if (tm && terrainDisplayName) {
+      hudMatchBadge.className = "badge badge-cyan";
+      hudMatchBadge.textContent = "精准认图";
     } else if (live.match_type === "physical") {
       hudMatchBadge.className = "badge badge-cyan";
       hudMatchBadge.textContent = "尺寸匹配";
@@ -3136,6 +3218,77 @@
       uiStateSync?.patch({ show_cas_corridors: chkShowCasCorridors.checked });
     });
   }
+
+  if (chkBombingGuide) {
+    chkBombingGuide.addEventListener("change", () => {
+      tacticalCanvas.setBombingGuideEnabled(chkBombingGuide.checked);
+      uiStateSync?.patch({ bombing_guide_enabled: chkBombingGuide.checked });
+    });
+  }
+
+  if (chkBombingAudio) {
+    chkBombingAudio.addEventListener("change", () => {
+      if (chkBombingAudio.checked) ensureAudioContext();
+      spatialAudio?.applySettings({ bombing_audio_enabled: chkBombingAudio.checked });
+      uiStateSync?.patch({ bombing_audio_enabled: chkBombingAudio.checked });
+    });
+  }
+
+  if (chkFollowInGameMarker) {
+    chkFollowInGameMarker.addEventListener("change", () => {
+      uiStateSync?.patch({ bombing_follow_ingame_marker: chkFollowInGameMarker.checked });
+    });
+  }
+
+  if (selPullupAlertMode) {
+    selPullupAlertMode.addEventListener("change", () => {
+      const modeVal = selPullupAlertMode.value;
+      const defMargin = modeVal === "cruise" ? 2.7 : 1.1;
+      if (rangePullupMargin) rangePullupMargin.value = String(defMargin);
+      if (lblPullupMargin) lblPullupMargin.textContent = `${defMargin.toFixed(1)}s`;
+      spatialAudio?.applySettings({ pullup_alert_mode: modeVal });
+      uiStateSync?.patch({
+        pullup_alert_mode: modeVal,
+        pullup_margin_sec: defMargin,
+      });
+    });
+  }
+
+  if (rangePullupMargin) {
+    rangePullupMargin.addEventListener("input", () => {
+      const v = Math.min(3.0, Math.max(0.5, Number(rangePullupMargin.value) || 1.1));
+      if (lblPullupMargin) lblPullupMargin.textContent = `${v.toFixed(1)}s`;
+    });
+    rangePullupMargin.addEventListener("change", () => {
+      const v = Math.min(3.0, Math.max(0.5, Number(rangePullupMargin.value) || 1.1));
+      uiStateSync?.patch({ pullup_margin_sec: v });
+    });
+  }
+
+  if (rangeBombDelay) {
+    rangeBombDelay.addEventListener("input", () => {
+      const v = Math.min(1.0, Math.max(0.0, Number(rangeBombDelay.value) || 0));
+      if (lblBombDelay) lblBombDelay.textContent = `${v.toFixed(2)}s`;
+    });
+    rangeBombDelay.addEventListener("change", () => {
+      const v = Math.min(1.0, Math.max(0.0, Number(rangeBombDelay.value) || 0));
+      uiStateSync?.patch({ bombing_release_delay_sec: v });
+    });
+  }
+
+  function openHelpGuideModal() {
+    helpGuideModal?.classList.remove("hidden");
+  }
+  function closeHelpGuideModal() {
+    helpGuideModal?.classList.add("hidden");
+  }
+  btnOpenHelpGuide?.addEventListener("click", openHelpGuideModal);
+  btnOpenHelpGuideCard?.addEventListener("click", openHelpGuideModal);
+  btnCloseHelpGuide?.addEventListener("click", closeHelpGuideModal);
+  btnCloseHelpGuideFooter?.addEventListener("click", closeHelpGuideModal);
+  helpGuideModal?.addEventListener("click", (ev) => {
+    if (ev.target === helpGuideModal) closeHelpGuideModal();
+  });
 
   function applyAirThreatBandTuning(widthPct, offsetPct, pushSync) {
     const w = Math.min(30, Math.max(4, Math.round(widthPct)));
@@ -4120,7 +4273,9 @@
     const tel = live.telemetry || {};
     const objs = Array.isArray(live.objects) ? live.objects : [];
     const player = objs.find((o) => o && o.role === "player");
-    const resolvedMapName = String(entry ? entry.name : (live.matched_map_id || "")).trim();
+    const tm = live.terrain_map || null;
+    const terrainName = tm ? String(tm.name_zh || tm.name_en || tm.level_id || "").trim() : "";
+    const resolvedMapName = String(entry ? entry.name : terrainName || live.matched_map_id || "").trim();
     const hasValidMap = Boolean(
       resolvedMapName && resolvedMapName !== "未知地图" && resolvedMapName.toLowerCase() !== "unknown"
     );
@@ -5435,6 +5590,10 @@
         routeEditor.finishLine();
       }
     } else if (e.key === "Escape") {
+      if (tacticalCanvas._bombTargetPickMode) {
+        tacticalCanvas.setBombTargetPickMode(false);
+        return;
+      }
       if (aiHubModal && aiHubModal.els?.modal && !aiHubModal.els.modal.classList.contains("hidden")) {
         aiHubModal.close();
         return;

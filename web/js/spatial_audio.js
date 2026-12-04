@@ -35,6 +35,8 @@
         allyLossSound: true,
         dangerZoneSound: true,
         flightAlertSound: true,
+        bombingAudioEnabled: true,
+        pullupAlertMode: "combat",
         voiceEnabled: false,
         outputMode: "auto_single", // "auto_single" | "all"
       };
@@ -47,7 +49,14 @@
       this._channel = null;
       this._leaseTimer = 0;
       this._cachedFemaleVoice = null;
-      this._pullupState = { count: 0, lastAt: 0, cooldownUntil: 0 };
+      this._pullupState = {
+        count: 0,
+        lastAt: 0,
+        cooldownUntil: 0,
+        activePriority: 0,
+        activeReason: "",
+      };
+      this._bombingCueState = { lastStage: "", lastAt: 0 };
 
       this._initCoordinator();
       this._initVoiceCache();
@@ -89,6 +98,12 @@
       }
       if (typeof partial.flight_alert_sound === "boolean") {
         this.settings.flightAlertSound = partial.flight_alert_sound;
+      }
+      if (typeof partial.bombing_audio_enabled === "boolean") {
+        this.settings.bombingAudioEnabled = partial.bombing_audio_enabled;
+      }
+      if (partial.pullup_alert_mode === "combat" || partial.pullup_alert_mode === "cruise" || partial.pullup_alert_mode === "visual_only") {
+        this.settings.pullupAlertMode = partial.pullup_alert_mode;
       }
       if (typeof partial.voice_alert_enabled === "boolean") {
         this.settings.voiceEnabled = partial.voice_alert_enabled;
@@ -361,6 +376,85 @@
       this._pullupState.count = 0;
       this._pullupState.lastAt = 0;
       this._pullupState.cooldownUntil = 0;
+      this._pullupState.activePriority = 0;
+      this._pullupState.activeReason = "";
+    }
+
+    resetBombingCue() {
+      this._bombingCueState.lastStage = "";
+      this._bombingCueState.lastAt = 0;
+    }
+
+    updateBombingCue(bg, tel) {
+      if (!bg || !bg.enabled || !bg.valid || !this.settings.bombingAudioEnabled) {
+        this.resetBombingCue();
+        return false;
+      }
+      if (!bg.target_source || bg.target_source === "none") {
+        this.resetBombingCue();
+        return false;
+      }
+      if (tel && tel.pullup_risk) {
+        return false;
+      }
+      const now = Date.now();
+      if (now - (this._pullupState.lastAt || 0) < 1500) {
+        return false;
+      }
+      if (!this.shouldPlayHere(false)) return false;
+
+      const errAbs = typeof bg.heading_error_deg === "number" ? Math.abs(bg.heading_error_deg) : 999;
+      if (errAbs > 25) {
+        return false;
+      }
+      const tRel = typeof bg.time_to_release_sec === "number" ? bg.time_to_release_sec : null;
+      if (tRel === null && !bg.in_release_window) {
+        return false;
+      }
+
+      let stage = "";
+      if (bg.in_release_window || (tRel !== null && tRel <= 0.35 && tRel >= -0.6)) {
+        if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
+          return false;
+        }
+        stage = "drop";
+      } else if (tRel !== null && tRel > 0.35 && tRel <= 1.3) {
+        stage = "1";
+      } else if (tRel !== null && tRel > 1.3 && tRel <= 2.3) {
+        stage = "2";
+      } else if (tRel !== null && tRel > 2.3 && tRel <= 3.3) {
+        stage = "3";
+      } else if (tRel !== null && tRel > 4.5) {
+        this._bombingCueState.lastStage = "";
+        return false;
+      }
+
+      if (!stage || stage === this._bombingCueState.lastStage) {
+        return false;
+      }
+      if (now - this._bombingCueState.lastAt < 250) {
+        return false;
+      }
+
+      this._bombingCueState.lastStage = stage;
+      this._bombingCueState.lastAt = now;
+
+      if (stage === "drop") {
+        return this._playToneBurst(
+          [
+            { type: "sine", freq: 1420, offset: 0.0, duration: 0.075, gain: 0.34 },
+            { type: "sine", freq: 1780, offset: 0.085, duration: 0.11, gain: 0.36 },
+          ],
+          0,
+          false
+        );
+      }
+      const freq = stage === "1" ? 1180 : stage === "2" ? 1040 : 920;
+      return this._playToneBurst(
+        [{ type: "sine", freq, offset: 0.0, duration: 0.065, gain: 0.25 }],
+        0,
+        false
+      );
     }
 
     _speakBrief(text, force, opts) {
@@ -478,12 +572,29 @@
 
       if (kind === "flight_risk") {
         if (tel && tel.pullup_risk) {
+          if (!force && (this.settings.pullupAlertMode === "visual_only" || tel.pullup_voice_muted || tel.pullup_audio_suppressed)) {
+            return false;
+          }
           const now = Date.now();
+          const isRidge = tel.pullup_reason === "terrain_ridge" || tel.pullup_reason === "terrain_profile";
+          const reason = isRidge ? "terrain_ridge" : "ground_dive";
+          const prio = isRidge ? 2 : 1;
+          const escalated = prio > (this._pullupState.activePriority || 0);
           if (!force) {
-            if (now < this._pullupState.cooldownUntil) return false;
-            if (now - this._pullupState.lastAt < PULLUP_REPEAT_MS) return false;
-            this._pullupState.count += 1;
+            if (!escalated) {
+              if (now < this._pullupState.cooldownUntil) return false;
+              if (now - this._pullupState.lastAt < PULLUP_REPEAT_MS) return false;
+              if (typeof window !== "undefined" && window.speechSynthesis && window.speechSynthesis.speaking) {
+                return false;
+              }
+            } else if (now - this._pullupState.lastAt < 250) {
+              return false;
+            }
+            this._pullupState.count = escalated ? 1 : this._pullupState.count + 1;
             this._pullupState.lastAt = now;
+            this._pullupState.activePriority = prio;
+            this._pullupState.activeReason = reason;
+            this._pullupState.cooldownUntil = 0;
             if (this._pullupState.count >= PULLUP_MAX_CYCLES) {
               this._pullupState.cooldownUntil = now + PULLUP_CAP_COOLDOWN_MS;
               this._pullupState.count = 0;
@@ -499,7 +610,8 @@
             force
           );
           if (ok) {
-            this._speakBrief("拉起，拉起，拉起", force, {
+            const voiceText = reason === "terrain_ridge" ? "前方山体，拉起，拉起" : "俯冲过低，拉起，拉起";
+            this._speakBrief(voiceText, force, {
               avionics: true,
               bypassVoiceToggle: true,
               bypassCooldown: true,

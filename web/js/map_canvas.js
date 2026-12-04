@@ -135,9 +135,12 @@
       this.airThreatBandWidthPct = 12;
       this.airThreatBandOffsetPct = 0;
       this.showCasCorridors = true;
+      this.bombingGuideEnabled = false;
+      this._bombTargetPickMode = false;
       this._airEnvelope = null;
       this._airThreatBand = null;
       this._casCorridors = null;
+      this._bombingGuidance = null;
       this._playerLifeState = "waiting_spawn";
       this._validFalseSince = 0;
       this._lastSelfDeathAt = 0;
@@ -194,6 +197,13 @@
       this._panOrigX = 0;
       this._panOrigY = 0;
       this._hasDragged = false;
+      this._panStartedAt = 0;
+      this._panMovedPx = 0;
+      this._pendingBombPickTimer = null;
+      this._rightClickStartedAt = 0;
+      this._rightClickStartX = 0;
+      this._rightClickStartY = 0;
+      this._rightClickMovedPx = 0;
 
       // Touch gesture state (mobile / tablet)
       this._touchMode = null; // "pan" | "pinch" | "longpress"
@@ -385,10 +395,35 @@
           return;
         }
 
+        // Explicit bomb target pick button mode
+        if (e.button === 0 && this.drawMode === "browse" && this._bombTargetPickMode) {
+          e.preventDefault();
+          const norm = this.screenToMap(sx, sy);
+          const nx = clamp(norm.x, 0, 1);
+          const ny = clamp(norm.y, 0, 1);
+          this.setBombTargetPickMode(false);
+          this.callbacks.onBombTargetPicked?.(nx, ny);
+          return;
+        }
+        if (e.button === 2 && this._bombTargetPickMode) {
+          e.preventDefault();
+          this.setBombTargetPickMode(false);
+          return;
+        }
+        if (e.button === 2 && this._isDirectBombingClickActive()) {
+          this._rightClickStartedAt = Date.now();
+          this._rightClickStartX = e.clientX;
+          this._rightClickStartY = e.clientY;
+          this._rightClickMovedPx = 0;
+          return;
+        }
+
         if (e.button === 0) {
           this._isPanning = true;
           this._gestureActive = true;
           this._hasDragged = false;
+          this._panStartedAt = Date.now();
+          this._panMovedPx = 0;
           this._panStartX = e.clientX;
           this._panStartY = e.clientY;
           this._panLastX = e.clientX;
@@ -425,11 +460,18 @@
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
 
+        if (this._rightClickStartedAt > 0) {
+          const rDist = Math.hypot(e.clientX - this._rightClickStartX, e.clientY - this._rightClickStartY);
+          if (rDist > this._rightClickMovedPx) this._rightClickMovedPx = rDist;
+        }
+
         if (this._isPanning) {
           this._autoFitPending = false;
           const dx = e.clientX - this._panStartX;
           const dy = e.clientY - this._panStartY;
-          if (Math.hypot(dx, dy) > 4 && !this._hasDragged) {
+          const distPx = Math.hypot(dx, dy);
+          if (distPx > this._panMovedPx) this._panMovedPx = distPx;
+          if ((distPx >= 5 || Date.now() - this._panStartedAt >= 220) && !this._hasDragged) {
             this._hasDragged = true;
             this._autoFitPending = false;
             if (this.followPlayer) {
@@ -468,11 +510,33 @@
       window.addEventListener("mouseup", (e) => {
         if (this.overlayMode) {
           if (this._overlayDragging) {
+            const elapsed = Date.now() - this._overlayDragStartedAt;
+            const isShortLeftClick =
+              this._overlayDragButton === 0 &&
+              this._overlayDragMoved < 5 &&
+              elapsed < 220;
             const isShortRightClick =
               this._overlayDragButton === 2 &&
               this._overlayDragMoved <= 6 &&
-              Date.now() - this._overlayDragStartedAt <= 350;
-            if (isShortRightClick) {
+              elapsed <= 350;
+            if (isShortLeftClick && this._isDirectBombingClickActive()) {
+              const rect = this.canvas.getBoundingClientRect();
+              const sx = e.clientX - rect.left;
+              const sy = e.clientY - rect.top;
+              if (sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height) {
+                const norm = this.screenToMap(sx, sy);
+                const nx = clamp(norm.x, 0, 1);
+                const ny = clamp(norm.y, 0, 1);
+                if (this._pendingBombPickTimer) clearTimeout(this._pendingBombPickTimer);
+                this._pendingBombPickTimer = setTimeout(() => {
+                  this._pendingBombPickTimer = null;
+                  this.callbacks.onBombTargetPicked?.(nx, ny);
+                }, 200);
+              }
+            } else if (isShortRightClick && this._isDirectBombingClickActive() && elapsed < 220 && this._overlayDragMoved < 5) {
+              this._overlayLastRClickAt = 0;
+              this.callbacks.onBombTargetCleared?.();
+            } else if (isShortRightClick) {
               const now = Date.now();
               if (now - this._overlayLastRClickAt <= 380) {
                 this._overlayLastRClickAt = 0;
@@ -487,6 +551,18 @@
           }
           return;
         }
+        if (e.button === 2 && this._rightClickStartedAt > 0) {
+          const rElapsed = Date.now() - this._rightClickStartedAt;
+          const rMoved = Math.max(
+            this._rightClickMovedPx,
+            Math.hypot(e.clientX - this._rightClickStartX, e.clientY - this._rightClickStartY)
+          );
+          this._rightClickStartedAt = 0;
+          if (this._isDirectBombingClickActive() && rElapsed < 220 && rMoved < 5) {
+            this.callbacks.onBombTargetCleared?.();
+            return;
+          }
+        }
         if (this._isEditorDragging) {
           this._isEditorDragging = false;
           const rect = this.canvas.getBoundingClientRect();
@@ -500,7 +576,13 @@
           return;
         }
         if (this._isPanning) {
-          const wasClick = !this._hasDragged && e.button === 0 && !e.ctrlKey;
+          const elapsed = Date.now() - this._panStartedAt;
+          const wasClick =
+            !this._hasDragged &&
+            this._panMovedPx < 5 &&
+            elapsed < 220 &&
+            e.button === 0 &&
+            !e.ctrlKey;
           this._isPanning = false;
           this._gestureActive = false;
           this.canvas.classList.remove("dragging");
@@ -509,7 +591,18 @@
             const sx = e.clientX - rect.left;
             const sy = e.clientY - rect.top;
             if (sx >= 0 && sy >= 0 && sx <= rect.width && sy <= rect.height) {
-              this._handleTargetClickAt(sx, sy, 22);
+              if (this._isDirectBombingClickActive()) {
+                const norm = this.screenToMap(sx, sy);
+                const nx = clamp(norm.x, 0, 1);
+                const ny = clamp(norm.y, 0, 1);
+                if (this._pendingBombPickTimer) clearTimeout(this._pendingBombPickTimer);
+                this._pendingBombPickTimer = setTimeout(() => {
+                  this._pendingBombPickTimer = null;
+                  this.callbacks.onBombTargetPicked?.(nx, ny);
+                }, 200);
+              } else {
+                this._handleTargetClickAt(sx, sy, 22);
+              }
             }
           }
         }
@@ -532,6 +625,10 @@
           e.preventDefault();
           return;
         }
+        if (this._isDirectBombingClickActive() || this._bombTargetPickMode) {
+          e.preventDefault();
+          return;
+        }
         if (this._touchMode === "longpress" || Date.now() - this._lastTouchEnd < 1200) {
           e.preventDefault(); // suppress Android/iOS long-press menu
           return;
@@ -543,6 +640,10 @@
       });
 
       this.canvas.addEventListener("dblclick", (e) => {
+        if (this._pendingBombPickTimer) {
+          clearTimeout(this._pendingBombPickTimer);
+          this._pendingBombPickTimer = null;
+        }
         if (this.overlayMode) {
           if (this._isOverlayMapInteractive()) {
             e.preventDefault();
@@ -766,6 +867,12 @@
           const norm = this.screenToMap(this._touchStart.x, this._touchStart.y);
           this.callbacks.onEditorClick?.(clamp(norm.x, 0, 1), clamp(norm.y, 0, 1), e);
           this.callbacks.onEditorMove?.(clamp(norm.x, 0, 1), clamp(norm.y, 0, 1));
+        } else if (this._bombTargetPickMode || this._isDirectBombingClickActive()) {
+          const norm = this.screenToMap(this._touchStart.x, this._touchStart.y);
+          if (this._bombTargetPickMode) {
+            this.setBombTargetPickMode(false);
+          }
+          this.callbacks.onBombTargetPicked?.(clamp(norm.x, 0, 1), clamp(norm.y, 0, 1));
         } else {
           this._handleTargetClickAt(this._touchStart.x, this._touchStart.y, 28);
         }
@@ -1527,6 +1634,28 @@
       this.markDirty();
     }
 
+    _isDirectBombingClickActive() {
+      return Boolean(this.subMode === "air" && this.bombingGuideEnabled && this.drawMode === "browse");
+    }
+
+    setBombingGuideEnabled(enabled) {
+      this.bombingGuideEnabled = !!enabled;
+      if (!this.bombingGuideEnabled && this._bombTargetPickMode) {
+        this.setBombTargetPickMode(false);
+      }
+      this.markDirty();
+    }
+
+    setBombTargetPickMode(active) {
+      const next = Boolean(active);
+      if (this._bombTargetPickMode === next) return;
+      this._bombTargetPickMode = next;
+      if (this.canvas && this.canvas.classList) {
+        this.canvas.classList.toggle("bomb-pick-mode", next);
+      }
+      this.callbacks.onBombTargetPickModeChange?.(next);
+    }
+
     setTheme(theme) {
       this.theme = theme === "kimi" ? "kimi" : "default";
       this.markDirty();
@@ -2283,9 +2412,18 @@
         const existing = this._recentPings.find(
           (p) => Math.hypot(p.x - obj.x, p.y - obj.y) < 0.018
         );
+        const pingLabel =
+          obj.ping_kind === "bomb_target"
+            ? "轰炸指示标"
+            : obj.ping_kind === "squad"
+              ? "小队标点"
+              : this.subMode === "air" && /^#?(ff|ef|f8|e[0-9a-f])/i.test(String(obj.color || ""))
+                ? "游戏内指示标"
+                : "队友报点";
         if (existing) {
           existing.x = obj.x;
           existing.y = obj.y;
+          existing.label = pingLabel;
           existing.lastSeenAt = now;
           existing.expiresAt = now + 5000;
         } else {
@@ -2294,7 +2432,7 @@
             x: obj.x,
             y: obj.y,
             color: obj.color || "#facc15",
-            label: obj.ping_kind === "squad" ? "小队标点" : "队友报点",
+            label: pingLabel,
             createdAt: now,
             lastSeenAt: now,
             expiresAt: now + 5000,
@@ -2391,6 +2529,7 @@
       this._lastLivePerfTs = sampleNow;
       this._syncUnitInterpolationTargets(this.objects, sampleNow, this._interpDurationMs);
       this._airEnvelope = state && state.in_match !== false && state.air_envelope ? state.air_envelope : null;
+      this._bombingGuidance = state && state.in_match !== false && state.bombing_guidance ? state.bombing_guidance : null;
       this._syncAirMode(state);
       this._syncMapPings(this.objects);
 
@@ -2764,9 +2903,14 @@
             );
             this._airThreatBand = null;
             if (this.subMode === "air" || this.subMode === "heli") {
+              const tel = this._lastState && this._lastState.telemetry ? this._lastState.telemetry : null;
               this._casCorridors = global.WTTacticalEngine.computeCasCorridors(this.objects, this._dangerZones, player, {
                 isGroundScale: Boolean(this._lastState && this._lastState.is_ground_scale),
                 mapInfo: this.mapInfo,
+                subMode: this.subMode,
+                telemetry: tel,
+                aircraftSpec: tel && tel.aircraft_spec ? tel.aircraft_spec : null,
+                bombingGuidance: this._bombingGuidance,
               });
             } else {
               this._casCorridors = null;
@@ -3458,9 +3602,16 @@
         }
       }
 
-      // 3b. Dynamic frontline band & Air Double Yellow Threat Bands
+      // 3b. Dynamic frontline band & Air Missile Envelope (below Double Yellow Bands) & Double Yellow Threat Bands
       if (this.showFrontline && Array.isArray(this._frontlinePoints) && this._frontlinePoints.length >= 2) {
         this._drawFrontline(ctx, rect, now);
+      }
+      if (this.airModeActive && this.showAirEnvelopes && !this._mapImgLoading) {
+        const player = this.objects.find((o) => o.role === "player");
+        if (player) {
+          const drawn = this._renderPlayer ? { ...player, x: this._renderPlayer.x, y: this._renderPlayer.y } : player;
+          this._drawAirMissileEnvelopeLayer(ctx, rect, drawn);
+        }
       }
       if (this.airModeActive && this.showAirThreatBand && this._airThreatBand && !this._mapImgLoading) {
         this._drawAirThreatBand(ctx, rect, now);
@@ -3553,6 +3704,7 @@
         // Draw at the eased position so the arrow glides with the follow camera.
         const drawn = this._renderPlayer ? { ...player, x: this._renderPlayer.x, y: this._renderPlayer.y } : player;
         this._drawAirCombatTacticalLayer(ctx, rect, drawn);
+        this._drawBombingGuidanceLayer(ctx, rect, drawn, now);
         this._drawPlayerMarker(ctx, rect, drawn);
       }
 
@@ -3758,14 +3910,31 @@
             drawPolylineEndArrow(atkScreen, "rgba(56, 189, 248, 0.98)", cor.primary ? 8 : 6);
 
             if (cor.primary) {
-              const releasePt = atkScreen[atkScreen.length - 1];
+              const rp = cor.releasePoint || null;
+              const releasePt = rp ? this.mapToScreen(rp.x, rp.y, rect) : atkScreen[atkScreen.length - 1];
+              ctx.save();
               ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
               ctx.strokeStyle = "#fbbf24";
-              ctx.lineWidth = 1.6;
-              ctx.beginPath();
-              ctx.arc(releasePt.x, releasePt.y, 4, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
+              ctx.lineWidth = 1.8;
+              if (rp) {
+                ctx.beginPath();
+                ctx.moveTo(releasePt.x, releasePt.y - 6);
+                ctx.lineTo(releasePt.x + 6, releasePt.y);
+                ctx.lineTo(releasePt.x, releasePt.y + 6);
+                ctx.lineTo(releasePt.x - 6, releasePt.y);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+              } else {
+                ctx.beginPath();
+                ctx.arc(releasePt.x, releasePt.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+              }
+              ctx.restore();
+              if (rp && rp.dropRangeM > 0) {
+                this._drawPillLabel(ctx, releasePt.x, releasePt.y, `投弹点 ${rp.dropRangeM}m`, "#fbbf24", 12);
+              }
             }
           }
 
@@ -3783,7 +3952,8 @@
             const inLabelPt = inScreen[Math.floor((inScreen.length - 1) * 0.35)];
             const outLabelPt = outScreen[Math.floor((outScreen.length - 1) * 0.82)];
             this._drawPillLabel(ctx, inLabelPt.x, inLabelPt.y, "CAS 进入", "#22d3ee", -10);
-            this._drawPillLabel(ctx, outLabelPt.x, outLabelPt.y, "脱离", "#34d399", -10);
+            const radiusTag = cor.turnRadiusMeters > 0 ? `脱离 R${cor.turnRadiusMeters}m` : "脱离";
+            this._drawPillLabel(ctx, outLabelPt.x, outLabelPt.y, radiusTag, "#34d399", -10);
           }
         }
       }
@@ -4848,8 +5018,42 @@
       return `${Math.round(meters)}m`;
     }
 
-    _drawAirCombatTacticalLayer(ctx, rect, player) {
-      if (!this.showAirEnvelopes && !this.showNotchGuides) return;
+    _traceSmoothClosedPolygon(ctx, pts) {
+      const n = pts.length;
+      if (n < 3) return;
+      const mid0x = (pts[n - 1].x + pts[0].x) * 0.5;
+      const mid0y = (pts[n - 1].y + pts[0].y) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(mid0x, mid0y);
+      for (let i = 0; i < n; i++) {
+        const cur = pts[i];
+        const next = pts[(i + 1) % n];
+        const mx = (cur.x + next.x) * 0.5;
+        const my = (cur.y + next.y) * 0.5;
+        ctx.quadraticCurveTo(cur.x, cur.y, mx, my);
+      }
+      ctx.closePath();
+    }
+
+    _getAirEnvelopeOuterPxR(rect) {
+      const phys = this._getMapPhysicalMeters();
+      if (!phys) return 0;
+      const pe = this._airEnvelope && this._airEnvelope.physics_envelope;
+      if (pe && Array.isArray(pe.sectors) && pe.sectors.length > 0) {
+        let maxM = 0;
+        for (const s of pe.sectors) {
+          if (s && s.r_max_m > maxM) maxM = s.r_max_m;
+        }
+        return Math.max((maxM / phys.w) * rect.w, (maxM / phys.h) * rect.h);
+      }
+      const preset = this._airEnvelope && this._airEnvelope.active_preset;
+      const outerM = (preset && Number(preset.outer_radius_m)) || 0;
+      if (outerM <= 0) return 0;
+      return Math.max((outerM / phys.w) * rect.w, (outerM / phys.h) * rect.h);
+    }
+
+    _drawAirMissileEnvelopeLayer(ctx, rect, player) {
+      if (!this.showAirEnvelopes) return;
       const st = this._lastState;
       if (!st || st.status !== "active" || st.in_match === false) return;
       if (this.subMode !== "air") return;
@@ -4859,65 +5063,243 @@
 
       const pt = this.mapToScreen(player.x, player.y, rect);
       const phys = this._getMapPhysicalMeters();
-      let outerPxR = 0;
+      if (!phys) return;
 
-      // 1. Missile Envelopes (Inner NEZ + Outer BVR/Effective Range)
-      const preset = this._airEnvelope && this._airEnvelope.active_preset;
-      if (this.showAirEnvelopes && preset && phys) {
-        const innerM = Number(preset.inner_radius_m) || 0;
-        const outerM = Number(preset.outer_radius_m) || 0;
+      const pe = this._airEnvelope && this._airEnvelope.physics_envelope;
+      if (pe && Array.isArray(pe.sectors) && pe.sectors.length >= 8) {
+        const heading =
+          this._renderPlayerHeading !== null && typeof this._renderPlayerHeading === "number"
+            ? this._renderPlayerHeading
+            : typeof this.lastPlayerHeading === "number"
+              ? this.lastPlayerHeading
+              : -Math.PI / 2;
 
-        if (outerM > 0) {
-          const rx = (outerM / phys.w) * rect.w;
-          const ry = (outerM / phys.h) * rect.h;
-          outerPxR = Math.max(rx, ry);
-          if (rx >= 6 && ry >= 6) {
-            ctx.save();
-            ctx.strokeStyle = "rgba(56, 189, 248, 0.44)";
-            ctx.lineWidth = 1.25;
-            ctx.beginPath();
-            ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
-            ctx.stroke();
+        const isThreat = pe.role === "threat";
+        const outerPts = [];
+        const nezPts = [];
+        let headOuterPt = null;
+        let maxPx = 0;
 
-            const outerTag = `${preset.outer_label || preset.name || "中距"} ${this._fmtDistKmOrM(outerM)}`.trim();
-            this._withUpright(ctx, pt.x + rx * 0.68, pt.y - ry * 0.72, (c, tx, ty) => {
-              c.font = "600 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
-              c.fillStyle = "rgba(125, 211, 252, 0.88)";
-              c.textAlign = "left";
-              c.textBaseline = "middle";
-              c.fillText(outerTag, tx + 3, ty);
-            });
-            ctx.restore();
+        for (const s of pe.sectors) {
+          const rad = heading + ((Number(s.angle_deg) || 0) * Math.PI) / 180;
+          const cosA = Math.cos(rad);
+          const sinA = Math.sin(rad);
+          const rMax = Math.max(0, Number(s.r_max_m) || 0);
+          const rNez = Math.max(0, Number(s.r_nez_m) || 0);
+          const ox = pt.x + ((rMax * cosA) / phys.w) * rect.w;
+          const oy = pt.y + ((rMax * sinA) / phys.h) * rect.h;
+          const nx = pt.x + ((rNez * cosA) / phys.w) * rect.w;
+          const ny = pt.y + ((rNez * sinA) / phys.h) * rect.h;
+          const pxLen = Math.hypot(ox - pt.x, oy - pt.y);
+          if (pxLen > maxPx) maxPx = pxLen;
+          outerPts.push({ x: ox, y: oy });
+          nezPts.push({ x: nx, y: ny });
+          if (Number(s.angle_deg) === 0) {
+            headOuterPt = { x: ox, y: oy, cosA, sinA };
           }
         }
 
-        if (innerM > 0) {
-          const rx = (innerM / phys.w) * rect.w;
-          const ry = (innerM / phys.h) * rect.h;
-          if (rx >= 4 && ry >= 4) {
-            ctx.save();
-            ctx.strokeStyle = "rgba(249, 115, 22, 0.56)";
-            ctx.lineWidth = 1.15;
-            ctx.setLineDash([5, 3]);
-            ctx.beginPath();
-            ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.setLineDash([]);
+        if (maxPx >= 6) {
+          ctx.save();
+          // Outer r_max: restrained translucent dashed contour
+          ctx.strokeStyle = isThreat ? "rgba(248, 113, 113, 0.56)" : "rgba(56, 189, 248, 0.50)";
+          ctx.lineWidth = 1.25;
+          ctx.setLineDash([6, 4]);
+          this._traceSmoothClosedPolygon(ctx, outerPts);
+          ctx.stroke();
+          ctx.setLineDash([]);
 
-            const innerTag = `${preset.inner_label || "NEZ"} ${this._fmtDistKmOrM(innerM)}`.trim();
-            this._withUpright(ctx, pt.x, pt.y + ry + 9, (c, tx, ty) => {
-              c.font = "600 9.5px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
-              c.fillStyle = "rgba(253, 186, 116, 0.9)";
+          // Inner r_nez: crisp solid line + light translucent fill
+          ctx.fillStyle = isThreat ? "rgba(239, 68, 68, 0.10)" : "rgba(249, 115, 22, 0.08)";
+          ctx.strokeStyle = isThreat ? "rgba(239, 68, 68, 0.84)" : "rgba(249, 115, 22, 0.80)";
+          ctx.lineWidth = 1.3;
+          this._traceSmoothClosedPolygon(ctx, nezPts);
+          ctx.fill();
+          ctx.stroke();
+
+          // Label active missile name & head-on range along nose direction
+          if (headOuterPt) {
+            const prefix = isThreat ? "[敌威胁] " : "";
+            const mName = pe.display_name || pe.name_en || pe.missile_id || "";
+            const rMaxTxt = this._fmtDistKmOrM(pe.head_on_r_max_m || 0);
+            const rNezTxt = this._fmtDistKmOrM(pe.head_on_r_nez_m || 0);
+            const tag = `${prefix}${mName} ${rMaxTxt} · NEZ ${rNezTxt}`;
+            const lx = headOuterPt.x + headOuterPt.cosA * 10;
+            const ly = headOuterPt.y + headOuterPt.sinA * 10;
+            this._withUpright(ctx, lx, ly, (c, tx, ty) => {
+              c.font = "600 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+              c.fillStyle = isThreat ? "rgba(254, 202, 202, 0.92)" : "rgba(186, 230, 253, 0.90)";
               c.textAlign = "center";
               c.textBaseline = "middle";
-              c.fillText(innerTag, tx, ty);
+              c.fillText(tag, tx, ty);
             });
-            ctx.restore();
           }
+          ctx.restore();
+        }
+        return;
+      }
+
+      // Fallback: original circular dual-ring preset (user custom / BYOK / builtin)
+      const preset = this._airEnvelope && this._airEnvelope.active_preset;
+      if (!preset) return;
+      const innerM = Number(preset.inner_radius_m) || 0;
+      const outerM = Number(preset.outer_radius_m) || 0;
+
+      if (outerM > 0) {
+        const rx = (outerM / phys.w) * rect.w;
+        const ry = (outerM / phys.h) * rect.h;
+        if (rx >= 6 && ry >= 6) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.44)";
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const outerTag = `${preset.outer_label || preset.name || "中距"} ${this._fmtDistKmOrM(outerM)}`.trim();
+          this._withUpright(ctx, pt.x + rx * 0.68, pt.y - ry * 0.72, (c, tx, ty) => {
+            c.font = "600 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+            c.fillStyle = "rgba(125, 211, 252, 0.88)";
+            c.textAlign = "left";
+            c.textBaseline = "middle";
+            c.fillText(outerTag, tx + 3, ty);
+          });
+          ctx.restore();
         }
       }
 
-      // 2. 3-9 O'Clock Notch Guides (perpendicular to player heading)
+      if (innerM > 0) {
+        const rx = (innerM / phys.w) * rect.w;
+        const ry = (innerM / phys.h) * rect.h;
+        if (rx >= 4 && ry >= 4) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(249, 115, 22, 0.56)";
+          ctx.lineWidth = 1.15;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          const innerTag = `${preset.inner_label || "NEZ"} ${this._fmtDistKmOrM(innerM)}`.trim();
+          this._withUpright(ctx, pt.x, pt.y + ry + 9, (c, tx, ty) => {
+            c.font = "600 9.5px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+            c.fillStyle = "rgba(253, 186, 116, 0.9)";
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText(innerTag, tx, ty);
+          });
+          ctx.restore();
+        }
+      }
+    }
+
+    _drawBombingGuidanceLayer(ctx, rect, player, now) {
+      const bg = this._bombingGuidance;
+      if (!bg || !bg.enabled || !bg.valid || this.subMode !== "air" || this._mapImgLoading) return;
+      if (!player || typeof player.x !== "number" || typeof player.y !== "number") return;
+
+      const pSp = this.mapToScreen(player.x, player.y, rect);
+      const hasCcip = typeof bg.ccip_x === "number" && typeof bg.ccip_y === "number";
+      const hasTarget = typeof bg.target_x === "number" && typeof bg.target_y === "number";
+
+      ctx.save();
+      if (hasCcip) {
+        const cSp = this.mapToScreen(bg.ccip_x, bg.ccip_y, rect);
+        const dropColor = bg.in_release_window ? "#4ade80" : "#38bdf8";
+
+        ctx.strokeStyle = bg.in_release_window ? "rgba(74, 222, 128, 0.82)" : "rgba(56, 189, 248, 0.65)";
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(pSp.x, pSp.y);
+        ctx.lineTo(cSp.x, cSp.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const rCross = 7;
+        ctx.strokeStyle = dropColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cSp.x, cSp.y, rCross, 0, Math.PI * 2);
+        ctx.moveTo(cSp.x - rCross - 4, cSp.y);
+        ctx.lineTo(cSp.x + rCross + 4, cSp.y);
+        ctx.moveTo(cSp.x, cSp.y - rCross - 4);
+        ctx.lineTo(cSp.x, cSp.y + rCross + 4);
+        ctx.stroke();
+
+        const rLabel = typeof bg.drop_range_m === "number" ? `CCIP ${Math.round(bg.drop_range_m)}m` : "CCIP";
+        this._drawPillLabel(ctx, cSp.x, cSp.y, rLabel, dropColor, 14);
+      }
+
+      if (hasTarget) {
+        const tSp = this.mapToScreen(bg.target_x, bg.target_y, rect);
+        const isManual = bg.target_source === "manual";
+        const isInGame = bg.target_source === "ingame_marker";
+        const blocked = bg.dive_too_steep || bg.lateral_zone === "red";
+        const ringColor = blocked
+          ? "rgba(239, 68, 68, 0.90)"
+          : bg.in_release_window
+            ? "rgba(74, 222, 128, 0.92)"
+            : isManual
+              ? "rgba(251, 191, 36, 0.78)"
+              : isInGame
+                ? "rgba(251, 146, 60, 0.86)"
+                : "rgba(248, 113, 113, 0.78)";
+
+        const ringRangeM =
+          typeof bg.release_range_m === "number" && bg.release_range_m > 0
+            ? bg.release_range_m
+            : bg.drop_range_m;
+
+        const phys = this._getMapPhysicalMeters();
+        if (phys && ringRangeM > 0) {
+          const rx = (ringRangeM / phys.w) * rect.w;
+          const ry = (ringRangeM / phys.h) * rect.h;
+          if (rx >= 4 || ry >= 4) {
+            const pulse = !blocked && bg.in_release_window ? 1 + 0.04 * Math.sin(now / 120) : 1;
+            ctx.strokeStyle = ringColor;
+            ctx.lineWidth = !blocked && bg.in_release_window ? 2.2 : 1.5;
+            ctx.setLineDash([7, 5]);
+            ctx.beginPath();
+            ctx.ellipse(tSp.x, tSp.y, rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+
+        const markerColor = isManual ? "#fbbf24" : isInGame ? "#fb923c" : "#f87171";
+        ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+        ctx.strokeStyle = markerColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(tSp.x, tSp.y - 7);
+        ctx.lineTo(tSp.x + 7, tSp.y);
+        ctx.lineTo(tSp.x, tSp.y + 7);
+        ctx.lineTo(tSp.x - 7, tSp.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const tLabel = isManual ? "手动目标" : isInGame ? bg.target_name || "轰炸指示标" : bg.target_name || "敌方战区";
+        this._drawPillLabel(ctx, tSp.x, tSp.y, tLabel, isManual ? "#fbbf24" : isInGame ? "#fdba74" : "#fca5a5", -14);
+      }
+      ctx.restore();
+    }
+
+    _drawAirCombatTacticalLayer(ctx, rect, player) {
+      if (!this.showNotchGuides) return;
+      const st = this._lastState;
+      if (!st || st.status !== "active" || st.in_match === false) return;
+      if (this.subMode !== "air") return;
+      if (st.lifecycle && st.lifecycle.is_uav) return;
+      if (this._playerLifeState === "waiting_spawn" || this._playerLifeState === "dead") return;
+      if (!player || typeof player.x !== "number" || typeof player.y !== "number") return;
+
+      const pt = this.mapToScreen(player.x, player.y, rect);
+      const outerPxR = this._getAirEnvelopeOuterPxR(rect);
+
+      // 3-9 O'Clock Notch Guides (perpendicular to player heading)
       if (this.showNotchGuides) {
         const heading = typeof this.lastPlayerHeading === "number" ? this.lastPlayerHeading : -Math.PI / 2;
         const notchLen = clamp(

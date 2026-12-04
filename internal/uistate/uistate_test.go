@@ -209,4 +209,103 @@ func TestAirThreatBandAndCasCorridorSync(t *testing.T) {
 	if reloaded.ShowAirThreatBand || reloaded.AirThreatBandWidthPct != 4 || reloaded.AirThreatBandOffsetPct != 0 || reloaded.ShowCasCorridors {
 		t.Fatalf("reloaded threat band state mismatch: %+v", reloaded)
 	}
+
+	snap5, changed5, err := st.Patch(map[string]any{
+		"air_envelope_mode":     "threat",
+		"air_threat_missile_id": "su_r_27er",
+	}, "pc")
+	if err != nil {
+		t.Fatalf("patch threat mode failed: %v", err)
+	}
+	if !changed5 || snap5.AirEnvelopeMode != "threat" || snap5.AirThreatMissileID != "su_r_27er" {
+		t.Fatalf("expected threat mode persisted, got %+v", snap5)
+	}
+}
+
+func TestBombingGuideSyncFieldsAndNullClear(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `{"version": 4, "show_air_envelopes": true}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	snap := st.Snapshot()
+	if snap.BombingGuideEnabled || !snap.BombingAudioEnabled || snap.BombingSelectedBombID != "" || snap.BombingManualTargetX != nil {
+		t.Fatalf("expected legacy json to inherit bombing defaults, got %+v", snap)
+	}
+
+	updated, changed, err := st.Patch(map[string]any{
+		"bombing_guide_enabled":    true,
+		"bombing_audio_enabled":    false,
+		"bombing_selected_bomb_id": "US_500LB_MK_82_LDGP_SNAKEYE",
+		"bombing_manual_target_x":  0.42,
+		"bombing_manual_target_y":  1.5, // clamp to 1.0
+	}, "mobile-2")
+	if err != nil || !changed {
+		t.Fatalf("patch bombing fields failed: changed=%v err=%v", changed, err)
+	}
+	if !updated.BombingGuideEnabled || updated.BombingAudioEnabled || updated.BombingSelectedBombID != "us_500lb_mk_82_ldgp_snakeye" {
+		t.Fatalf("unexpected bombing fields: %+v", updated)
+	}
+	if updated.BombingManualTargetX == nil || updated.BombingManualTargetY == nil ||
+		*updated.BombingManualTargetX != 0.42 || *updated.BombingManualTargetY != 1.0 {
+		t.Fatalf("unexpected manual target coords: x=%v y=%v", updated.BombingManualTargetX, updated.BombingManualTargetY)
+	}
+
+	// Clear manual target with nil
+	cleared, changed2, err := st.Patch(map[string]any{
+		"bombing_manual_target_x": nil,
+		"bombing_manual_target_y": nil,
+	}, "pc-1")
+	if err != nil || !changed2 {
+		t.Fatalf("clear manual target failed: changed=%v err=%v", changed2, err)
+	}
+	if cleared.BombingManualTargetX != nil || cleared.BombingManualTargetY != nil {
+		t.Fatalf("expected nil manual target after clear, got x=%v y=%v", cleared.BombingManualTargetX, cleared.BombingManualTargetY)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if !reloaded.BombingGuideEnabled || reloaded.BombingAudioEnabled || reloaded.BombingManualTargetX != nil {
+		t.Fatalf("reloaded bombing state mismatch: %+v", reloaded)
+	}
+}
+
+func Test3D3FieldsDefaultsClampAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `{"version": 6, "bombing_guide_enabled": true}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	snap := st.Snapshot()
+	if snap.PullupAlertMode != "combat" || snap.PullupMarginSec != 1.1 ||
+		snap.BombingReleaseDelaySec != 0.25 || !snap.BombingFollowInGameMarker ||
+		snap.GroundCompassMode != "tape" {
+		t.Fatalf("unexpected 3D-3 legacy defaults: %+v", snap)
+	}
+
+	updated, changed, err := st.Patch(map[string]any{
+		"pullup_alert_mode":            "cruise",
+		"pullup_margin_sec":            4.5,   // clamp to 3.0
+		"bombing_release_delay_sec":    -0.2,  // clamp to 0.0
+		"bombing_follow_ingame_marker": false,
+		"ground_compass_mode":          "compact_abs",
+	}, "pc-web")
+	if err != nil || !changed {
+		t.Fatalf("patch 3D-3 fields failed: changed=%v err=%v", changed, err)
+	}
+	if updated.PullupAlertMode != "cruise" || updated.PullupMarginSec != 3.0 ||
+		updated.BombingReleaseDelaySec != 0.0 || updated.BombingFollowInGameMarker ||
+		updated.GroundCompassMode != "compact_abs" {
+		t.Fatalf("unexpected 3D-3 patched values: %+v", updated)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.PullupAlertMode != "cruise" || reloaded.PullupMarginSec != 3.0 ||
+		reloaded.BombingReleaseDelaySec != 0.0 || reloaded.BombingFollowInGameMarker ||
+		reloaded.GroundCompassMode != "compact_abs" {
+		t.Fatalf("reloaded 3D-3 values mismatch: %+v", reloaded)
+	}
 }

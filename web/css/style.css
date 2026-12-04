@@ -3071,13 +3071,27 @@ html.mode-overlay.overlay-interactive .ov-map-inline-bar {
 /* Top Horizontal Compass Bar */
 .compass-bar-wrap {
   position: fixed;
-  top: var(--ov-compass-y, 44px);
+  top: 8px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(600px, calc(100vw - 48px));
-  height: 56px;
+  width: min(460px, calc(100vw - 440px));
+  height: 62px;
   pointer-events: none;
+  z-index: 26;
+}
+
+html.mode-overlay .compass-bar-wrap {
+  top: var(--ov-compass-y, 44px);
+  width: min(600px, calc(100vw - 48px));
   z-index: 30;
+}
+
+@media (max-width: 900px) {
+  .compass-bar-wrap {
+    top: 46px;
+    width: calc(100vw - 16px);
+    height: 58px;
+  }
 }
 
 .compass-bar-wrap canvas {
@@ -3593,6 +3607,84 @@ html.mode-overlay.flight-hud-active .achievement-toast-layer.pos-top-center {
   color: #fde68a;
 }
 
+.fhud-bomb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.fhud-bomb.is-soon {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.68);
+}
+
+.fhud-bomb.is-drop {
+  background: rgba(34, 197, 94, 0.28);
+  border-color: rgba(74, 222, 128, 0.9);
+  animation: fhudPulse 0.45s ease-in-out infinite;
+}
+
+.fhud-bomb-tgt {
+  color: #bae6fd;
+  font-weight: 700;
+}
+
+.fhud-bomb-elev {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.fhud-bomb-spec {
+  color: #e2e8f0;
+  font-size: 10px;
+}
+
+.fhud-bomb-err {
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.fhud-bomb-err.is-aligned {
+  color: #86efac;
+}
+
+.fhud-bomb-trel {
+  color: #f8fafc;
+  font-weight: 800;
+}
+
+.fhud-bomb.is-drop .fhud-bomb-trel {
+  color: #86efac;
+}
+
+#mapCanvas.bomb-pick-mode {
+  cursor: crosshair !important;
+}
+
+.air-qbar-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(148, 163, 184, 0.28);
+  margin: 0 2px;
+}
+
+.air-qbar-chip.is-bomb.active {
+  background: rgba(34, 197, 94, 0.22);
+  border-color: rgba(74, 222, 128, 0.72);
+  color: #bbf7d0;
+}
+
+.air-qbar-chip.is-warn {
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fecaca;
+}
+
 /* Spatial Audio Controls */
 .spatial-audio-box {
   margin-top: 8px;
@@ -3851,6 +3943,26 @@ html.mode-overlay #airPresetQuickBar {
   font-weight: 700;
 }
 
+.air-qbar-chip.is-threat.active {
+  background: rgba(153, 27, 27, 0.78);
+  border-color: #f87171;
+  color: #fef2f2;
+}
+
+.air-qbar-mode {
+  font-weight: 700;
+}
+
+.air-qbar-select {
+  background: rgba(15, 23, 42, 0.9);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  max-width: 170px;
+}
+
 .air-vision-dropzone {
   padding: 16px 12px;
   border-radius: 8px;
@@ -3950,4 +4062,237 @@ html.mode-overlay #airPresetQuickBar {
   display: inline-flex;
   gap: 4px;
   flex-shrink: 0;
+}
+
+/* ==================== 3D-3 HUD, 3B Picker & Help Guide ==================== */
+.fhud-alert.soft {
+  background: rgba(245, 158, 11, 0.20);
+  color: #fde68a;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+}
+
+.fhud-climb-advice {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fhud-climb-advice.is-good {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+
+.fhud-bomb-cdi {
+  position: relative;
+  display: inline-block;
+  width: 58px;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(
+    90deg,
+    rgba(239, 68, 68, 0.38) 0%,
+    rgba(245, 158, 11, 0.36) 22%,
+    rgba(34, 197, 94, 0.42) 40%,
+    rgba(34, 197, 94, 0.42) 60%,
+    rgba(245, 158, 11, 0.36) 78%,
+    rgba(239, 68, 68, 0.38) 100%
+  );
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  vertical-align: middle;
+  margin: 0 4px;
+}
+.fhud-bomb-cdi-center {
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  bottom: -1px;
+  width: 1px;
+  background: rgba(248, 250, 252, 0.75);
+}
+.fhud-bomb-cdi-needle {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 8px;
+  border-radius: 2px;
+  transform: translate(-50%, -50%);
+  background: #38bdf8;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.7);
+}
+.fhud-bomb-cdi-needle.is-green {
+  background: #4ade80;
+}
+.fhud-bomb-cdi-needle.is-yellow {
+  background: #fbbf24;
+}
+.fhud-bomb-cdi-needle.is-red {
+  background: #f87171;
+}
+
+.fhud-bomb-err.is-yellow {
+  color: #fde047;
+}
+.fhud-bomb-err.is-red {
+  color: #fca5a5;
+  font-weight: 700;
+}
+.fhud-bomb-trel.is-steep {
+  color: #fca5a5;
+  font-weight: 700;
+}
+.fhud-bomb-att {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.25);
+  border: 1px solid rgba(251, 191, 36, 0.65);
+  color: #fef08a;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+/* 3B Aircraft & Missile Picker */
+.air-ac-results {
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.92);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.air-ac-item {
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 11.5px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.air-ac-item:hover {
+  background: rgba(56, 189, 248, 0.18);
+}
+.air-ac-empty {
+  font-size: 11px;
+  color: #94a3b8;
+  padding: 6px 8px;
+}
+
+.air-missiles-picker {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 6px;
+  padding: 8px;
+  background: rgba(15, 23, 42, 0.45);
+}
+.air-missiles-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+}
+.air-missile-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.air-missile-chip {
+  padding: 4px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 41, 59, 0.7);
+  color: #e2e8f0;
+  font-size: 11px;
+  cursor: pointer;
+}
+.air-missile-chip:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+}
+.air-missile-chip.active {
+  background: rgba(14, 165, 233, 0.28);
+  border-color: #38bdf8;
+  color: #f0f9ff;
+  font-weight: 600;
+}
+
+.air-manual-fold {
+  border: 1px dashed rgba(148, 163, 184, 0.28);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.air-manual-fold summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  color: #94a3b8;
+  user-select: none;
+}
+.air-manual-fold-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* Help Guide Modal */
+.btn-help-pill {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+  font-weight: 600;
+}
+.help-guide-modal .modal-card {
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+}
+.help-guide-body {
+  overflow-y: auto;
+  max-height: 64vh;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+.help-sec h4 {
+  margin: 0 0 6px 0;
+  font-size: 13px;
+  color: #38bdf8;
+}
+.help-sec ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.help-sec li {
+  margin-bottom: 4px;
+}
+.help-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.help-table th,
+.help-table td {
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  padding: 5px 8px;
+  text-align: left;
+}
+.help-table th {
+  background: rgba(30, 41, 59, 0.75);
+  color: #f1f5f9;
 }

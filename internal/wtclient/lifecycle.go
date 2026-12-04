@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"wt-tactical-map/internal/offlinedata"
 )
 
 type MatchState string
@@ -214,6 +216,18 @@ func DetectVehicleSubMode(indicators, stateData, playerObj, telemetry map[string
 	}
 	if pTypeLow == "helicopter" || strings.Contains(pIconLow, "heli") {
 		return SubModeHeli, isNuke, isUAV
+	}
+
+	// Priority 1.5: Offline aircraft_specs.json exact category ("helicopter" / "fixed_wing")
+	if !isUAV && telemetry != nil && armyLow != "tank" && pTypeLow != "ground_model" && pTypeLow != "tank" {
+		if spec, ok := telemetry["aircraft_spec"].(*offlinedata.AircraftSpec); ok && spec != nil {
+			switch spec.Category {
+			case "helicopter":
+				return SubModeHeli, isNuke, false
+			case "fixed_wing":
+				return SubModeAir, isNuke, false
+			}
+		}
 	}
 
 	// Priority 2: /indicators helicopter-exclusive instruments (NOT radio_altitude / prop_pitch) & heli model code

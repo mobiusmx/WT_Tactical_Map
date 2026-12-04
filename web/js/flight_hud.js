@@ -32,6 +32,10 @@
   }
 
   function detectFixedWingRole(live) {
+    const specRole = String(live?.telemetry?.aircraft_spec?.role || "").toLowerCase().trim();
+    if (specRole === "strike" || specRole === "attacker") return "攻击机";
+    if (specRole === "bomber") return "轰炸机";
+    if (specRole === "fighter") return "战斗机";
     const objs = Array.isArray(live && live.objects) ? live.objects : [];
     const player = objs.find((o) => o && o.role === "player");
     const pType = String((player && player.type) || "").toLowerCase().trim();
@@ -64,9 +68,10 @@
       this.root.classList.remove("hidden");
       const isCas = Boolean(opts && opts.isCasMode);
       const isHeli = subMode === "heli";
-      const modelName = formatVehicleShortName(
-        (live && live.air_envelope && live.air_envelope.display_name) || tel.vehicle_type || ""
-      );
+      const specName =
+        (tel.aircraft_spec && (tel.aircraft_spec.name_zh || tel.aircraft_spec.name_en)) || "";
+      const envName = live && live.air_envelope && live.air_envelope.display_name ? live.air_envelope.display_name : "";
+      const modelName = specName || envName || formatVehicleShortName(tel.vehicle_type || "");
       const modelPart = modelName ? ` (${modelName})` : "";
 
       // Mode badge
@@ -149,6 +154,7 @@
       // Nearest friendly airfield
       const af = tel.nearest_airfield || null;
       const pullup = Boolean(tel.pullup_risk);
+      const pullupCaution = Boolean(tel.pullup_caution && !pullup);
       const stall = Boolean(tel.stall_risk);
       const overspeed = Boolean(tel.overspeed_risk);
       const afBlink = Boolean(af && (fuelLow || ohLevel === "critical" || tel.engine_overheat || pullup));
@@ -158,9 +164,36 @@
         afStr = `机场 ${fmtDist(af.dist_m)} · ${String(af.bearing_deg ?? 0).padStart(3, "0")}°`;
       }
 
+      // Dynamic optimal climb angle hint (fixed-wing climb/takeoff only)
+      let climbAdviceHtml = "";
+      const ca = tel.climb_advice;
+      if (!isHeli && ca && ca.active) {
+        const arrow = ca.trend === "up" ? "↑" : ca.trend === "down" ? "↓" : "✓";
+        const cls = ca.trend === "hold" ? "fhud-climb-advice is-good" : "fhud-climb-advice";
+        climbAdviceHtml = `<span class="${cls}" title="最佳爬升表速约 ${ca.opt_ias_kmh || "--"} km/h">爬升 ${ca.cur_deg}° (建议 ${ca.rec_deg}° ${arrow})</span>`;
+      }
+
       // Warning pills
       const warnBadges = [];
-      if (pullup) warnBadges.push('<span class="fhud-alert crit blink">拉起 PULL UP</span>');
+      if (pullup) {
+        const secPart =
+          typeof tel.terrain_impact_sec === "number" && tel.terrain_impact_sec > 0
+            ? ` ${tel.terrain_impact_sec}s`
+            : "";
+        if (tel.pullup_reason === "terrain_ridge" || tel.pullup_reason === "terrain_profile") {
+          warnBadges.push(`<span class="fhud-alert crit blink">前方山体 PULL UP${secPart}</span>`);
+        } else {
+          warnBadges.push(`<span class="fhud-alert crit blink">俯冲拉起 PULL UP${secPart}</span>`);
+        }
+      } else if (pullupCaution) {
+        const secPart =
+          typeof tel.terrain_impact_sec === "number" && tel.terrain_impact_sec > 0
+            ? ` ${tel.terrain_impact_sec}s`
+            : "";
+        const lbl =
+          tel.pullup_reason === "terrain_ridge" ? `前方山体接近${secPart}` : `下降接近地面${secPart}`;
+        warnBadges.push(`<span class="fhud-alert soft">${lbl}</span>`);
+      }
       if (stall) warnBadges.push('<span class="fhud-alert crit blink">失速 STALL</span>');
       if (overspeed) warnBadges.push('<span class="fhud-alert warn">超速</span>');
       if (ohLevel === "critical") {
@@ -177,6 +210,82 @@
       const tempCls = ohLevel === "critical" ? "is-crit blink" : ohLevel === "warn" || tel.engine_overheat ? "is-warn" : "";
       const afCls = afBlink ? "fhud-af is-blink" : "fhud-af";
 
+      // Bombing guidance compact block
+      let bombHtml = "";
+      const bg = live && live.bombing_guidance ? live.bombing_guidance : null;
+      if (bg && bg.enabled && !isHeli) {
+        const elevTag = bg.elev_source === "terrain_3c" ? `实测${Math.round(bg.target_elev_m || 0)}m` : "估算0m";
+        const tgtText =
+          bg.target_source === "manual"
+            ? `手动目标·${elevTag}`
+            : bg.target_source === "ingame_marker"
+              ? `${bg.target_name || "轰炸指示标"}·${elevTag}`
+              : bg.target_source === "auto_base"
+                ? `${bg.target_name || "敌方战区"}·${elevTag}`
+                : `CCIP·${elevTag}`;
+        const bombTag = `${bg.bomb_name || "炸弹"}${bg.is_retarded ? "[高阻]" : ""}`;
+        const dispRange =
+          typeof bg.release_range_m === "number" && bg.release_range_m > 0 ? bg.release_range_m : bg.drop_range_m;
+        const dropStr = bg.valid && typeof dispRange === "number" ? `R${Math.round(dispRange)}m` : "--";
+
+        let errHtml = "";
+        let cdiHtml = "";
+        if (typeof bg.heading_error_deg === "number") {
+          const e = bg.heading_error_deg;
+          const latZone = bg.lateral_zone || (Math.abs(e) <= 1.2 ? "green" : Math.abs(e) <= 3.0 ? "yellow" : "red");
+          const latM = typeof bg.lateral_err_m === "number" ? Math.round(bg.lateral_err_m) : null;
+          const latStr = latM !== null ? ` (偏${latM}m)` : "";
+          if (latZone === "green") {
+            errHtml = `<span class="fhud-bomb-err is-aligned">✓ ${Math.abs(e).toFixed(1)}°${latM !== null ? ` (${latM}m)` : ""}</span>`;
+          } else {
+            const arrow = e < 0 ? "←" : "→";
+            const zCls = latZone === "red" ? "is-red" : "is-yellow";
+            errHtml = `<span class="fhud-bomb-err ${zCls}">${arrow} ${Math.abs(e).toFixed(1)}°${latStr}</span>`;
+          }
+
+          const scaleDeg = Math.max(1.5, Math.min(5.0, Number(bg.auto_zoom_scale_deg) || 3.0));
+          const needlePct = Math.max(6, Math.min(94, 50 + (e / scaleDeg) * 44));
+          cdiHtml =
+            `<span class="fhud-bomb-cdi" title="自动变焦偏航游标 (±${scaleDeg.toFixed(1)}°)">` +
+            `<span class="fhud-bomb-cdi-center"></span>` +
+            `<span class="fhud-bomb-cdi-needle is-${latZone}" style="left:${needlePct.toFixed(1)}%"></span>` +
+            `</span>`;
+        }
+
+        let tRelHtml = "";
+        let bombCls = "fhud-bomb";
+        if (bg.dive_too_steep) {
+          bombCls += " is-steep";
+          tRelHtml = '<span class="fhud-bomb-trel is-steep">俯冲过陡·拉起</span>';
+        } else if (bg.in_release_window && bg.lateral_zone !== "red") {
+          bombCls += " is-drop";
+          tRelHtml = '<span class="fhud-bomb-trel">投弹 DROP!</span>';
+        } else if (bg.release_blocked_reason === "lateral_off") {
+          bombCls += " is-warn";
+          tRelHtml = '<span class="fhud-bomb-trel is-steep">修正航向</span>';
+        } else if (typeof bg.time_to_release_sec === "number") {
+          const tr = bg.time_to_release_sec;
+          if (tr >= 0 && tr <= 3.5) bombCls += " is-soon";
+          tRelHtml = `<span class="fhud-bomb-trel">T${tr >= 0 ? "-" : "+"}${Math.abs(tr).toFixed(1)}s</span>`;
+        } else if (typeof bg.dist_to_release_m === "number") {
+          tRelHtml = `<span class="fhud-bomb-trel">${fmtDist(Math.abs(bg.dist_to_release_m))}</span>`;
+        }
+
+        const attHintHtml = bg.attitude_unstable
+          ? `<span class="fhud-bomb-att">${bg.attitude_hint || "稳住姿态"}</span>`
+          : "";
+
+        bombHtml =
+          `<span class="${bombCls}">` +
+          `<span class="fhud-bomb-tgt">${tgtText}</span>` +
+          `<span class="fhud-bomb-spec">${bombTag} ${dropStr}</span>` +
+          cdiHtml +
+          errHtml +
+          tRelHtml +
+          attHintHtml +
+          `</span>`;
+      }
+
       this.root.classList.toggle("has-danger", pullup || stall || fuelLow || ohLevel === "critical");
 
       this.root.innerHTML =
@@ -184,10 +293,12 @@
         `<span class="fhud-item"><span class="fhud-k">${spdLabel}</span><span class="fhud-v">${spdStr}</span>${spdSub ? `<span class="fhud-sub">${spdSub}</span>` : ""}</span>` +
         `<span class="fhud-item"><span class="fhud-k">${altLabel}</span><span class="fhud-v">${altStr}</span></span>` +
         `<span class="fhud-item"><span class="fhud-k">V/S</span><span class="fhud-v ${climbCls}">${climbStr}</span></span>` +
+        climbAdviceHtml +
         `<span class="fhud-item"><span class="fhud-k">${thrLabel}</span><span class="fhud-v">${thrStr}</span>${wepOn ? '<span class="fhud-wep">WEP</span>' : ""}</span>` +
         `<span class="fhud-item ${fuelCls}"><span class="fhud-k">油量</span><span class="fhud-v">${fuelStr}</span></span>` +
         `<span class="fhud-item ${tempCls}"><span class="fhud-k">温度</span><span class="fhud-v">${tempStr}</span></span>` +
         (afStr ? `<span class="${afCls}">${afStr}</span>` : "") +
+        bombHtml +
         (warnBadges.length ? `<span class="fhud-alerts">${warnBadges.join("")}</span>` : "");
 
       return true;

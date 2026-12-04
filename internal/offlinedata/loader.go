@@ -1,0 +1,459 @@
+package offlinedata
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type activeTerrainGrid struct {
+	meta TerrainMapEntry
+	w    int
+	h    int
+	data []uint16
+}
+
+// Store holds read-only offline War Thunder aircraft, missile, and terrain datasets.
+type Store struct {
+	baseDir string
+	dataDir string
+	stats   LoadStats
+
+	aircraftByKey map[string]*AircraftSpec
+	aircraftKeys  []string // sorted descending by key length for longest-prefix fallback
+	aircraftList  []*AircraftSpec
+
+	missilesByID map[string]MissileMeta
+	missilesList []MissileMeta
+
+	acMissilesByKey map[string]*AircraftMissileEntry
+	acMissileKeys   []string
+
+	bombsByID     map[string]BombSpec
+	bombsList     []BombSpec
+	acBombsByKey  map[string]*AircraftBombEntry
+	acBombKeys    []string
+
+	envMu         sync.RWMutex
+	envelopeCache map[string]*rawEnvelopeFile
+
+	terrainMaps []TerrainMapEntry
+	terrainByID map[string]TerrainMapEntry
+
+	terrainMu     sync.RWMutex
+	activeTerrain *activeTerrainGrid
+}
+
+// NewStore loads all offline JSON indexes from <baseDir>/data/.
+// Missing or unreadable files degrade gracefully without blocking startup.
+func NewStore(baseDir string) *Store {
+	if strings.TrimSpace(baseDir) == "" {
+		baseDir = "."
+	}
+	dataDir := filepath.Join(baseDir, "data")
+	s := &Store{
+		baseDir:         baseDir,
+		dataDir:         dataDir,
+		stats:           LoadStats{DataDir: dataDir},
+		aircraftByKey:   make(map[string]*AircraftSpec),
+		missilesByID:    make(map[string]MissileMeta),
+		acMissilesByKey: make(map[string]*AircraftMissileEntry),
+		bombsByID:       make(map[string]BombSpec),
+		acBombsByKey:    make(map[string]*AircraftBombEntry),
+		envelopeCache:   make(map[string]*rawEnvelopeFile),
+		terrainByID:     make(map[string]TerrainMapEntry),
+	}
+
+	tAll := time.Now()
+	s.loadAircraftSpecs()
+	s.loadMissilesIndex()
+	s.loadAircraftMissilesMap()
+	s.loadBombsPhysics()
+	s.loadAircraftBombsMap()
+	s.loadTerrainIndex()
+	s.stats.TotalLoadMs = time.Since(tAll).Milliseconds()
+
+	fmt.Printf(
+		"[离线资产底座] 加载完成 (%dms): 载机=%d (%dms) | 导弹=%d (%dms) | 载机导弹=%d (%dms) | 炸弹=%d (%dms) | 载机炸弹=%d (%dms) | 地形=%d (%dms)\n",
+		s.stats.TotalLoadMs,
+		s.stats.AircraftSpecs.Count, s.stats.AircraftSpecs.LoadMs,
+		s.stats.MissilesIndex.Count, s.stats.MissilesIndex.LoadMs,
+		s.stats.AircraftMissiles.Count, s.stats.AircraftMissiles.LoadMs,
+		s.stats.BombsPhysics.Count, s.stats.BombsPhysics.LoadMs,
+		s.stats.AircraftBombs.Count, s.stats.AircraftBombs.LoadMs,
+		s.stats.TerrainIndex.Count, s.stats.TerrainIndex.LoadMs,
+	)
+	return s
+}
+
+// Stats returns a snapshot of module load status and timings.
+func (s *Store) Stats() LoadStats {
+	return s.stats
+}
+
+func (s *Store) loadAircraftSpecs() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "aircraft_specs.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.AircraftSpecs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Aircraft map[string]AircraftSpec `json:"aircraft"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.AircraftSpecs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	keySet := make(map[string]struct{}, len(payload.Aircraft)*2)
+	addIndex := func(k string, spec *AircraftSpec) {
+		if k == "" {
+			return
+		}
+		if _, exists := s.aircraftByKey[k]; !exists {
+			s.aircraftByKey[k] = spec
+			keySet[k] = struct{}{}
+		}
+	}
+
+	list := make([]*AircraftSpec, 0, len(payload.Aircraft))
+	for mapKey, item := range payload.Aircraft {
+		spec := item
+		spec.ModelKey = cleanText(spec.ModelKey)
+		if spec.ModelKey == "" {
+			spec.ModelKey = cleanText(mapKey)
+		}
+		spec.RawID = cleanText(spec.RawID)
+		spec.NameEn = cleanText(spec.NameEn)
+		spec.NameZh = cleanText(spec.NameZh)
+		spec.Category = strings.ToLower(cleanText(spec.Category))
+		spec.Role = strings.ToLower(cleanText(spec.Role))
+		spec.Country = strings.ToLower(cleanText(spec.Country))
+		list = append(list, &spec)
+
+		// Index exact lowercase keys first, then normalized, then country-stripped
+		rawCandidates := []string{mapKey, spec.ModelKey, spec.RawID}
+		rawCandidates = append(rawCandidates, spec.Aliases...)
+		for _, c := range rawCandidates {
+			low := strings.ToLower(cleanText(c))
+			if low != "" {
+				addIndex(low, &spec)
+			}
+		}
+		for _, c := range rawCandidates {
+			nk := NormalizeKey(c)
+			if nk != "" {
+				addIndex(nk, &spec)
+				stripped := stripCountryPrefix(nk)
+				if stripped != nk {
+					addIndex(stripped, &spec)
+				}
+			}
+		}
+	}
+
+	keys := make([]string, 0, len(keySet))
+	for k := range keySet {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].ModelKey < list[j].ModelKey
+	})
+	s.aircraftList = list
+	s.aircraftKeys = keys
+	s.stats.AircraftSpecs = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(payload.Aircraft),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}
+
+func (s *Store) loadMissilesIndex() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "missiles_index.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.MissilesIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Missiles []MissileMeta `json:"missiles"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.MissilesIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	list := make([]MissileMeta, 0, len(payload.Missiles))
+	for _, m := range payload.Missiles {
+		m.MissileID = strings.ToLower(cleanText(m.MissileID))
+		m.NameEn = cleanText(m.NameEn)
+		m.NameZh = cleanText(m.NameZh)
+		m.GuidanceType = strings.ToUpper(cleanText(m.GuidanceType))
+		m.EnvelopeFile = cleanText(m.EnvelopeFile)
+		if m.MissileID == "" {
+			continue
+		}
+		s.missilesByID[m.MissileID] = m
+		list = append(list, m)
+	}
+	s.missilesList = list
+	s.stats.MissilesIndex = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(list),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}
+
+func (s *Store) loadAircraftMissilesMap() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "aircraft_missiles_map.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.AircraftMissiles = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Aircraft map[string]AircraftMissileEntry `json:"aircraft"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.AircraftMissiles = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	keySet := make(map[string]struct{}, len(payload.Aircraft)*2)
+	addIndex := func(k string, entry *AircraftMissileEntry) {
+		if k == "" {
+			return
+		}
+		if _, exists := s.acMissilesByKey[k]; !exists {
+			s.acMissilesByKey[k] = entry
+			keySet[k] = struct{}{}
+		}
+	}
+
+	for mapKey, item := range payload.Aircraft {
+		entry := item
+		entry.ModelKey = cleanText(entry.ModelKey)
+		entry.RawID = cleanText(entry.RawID)
+		entry.NameEn = cleanText(entry.NameEn)
+		entry.NameZh = cleanText(entry.NameZh)
+		for i := range entry.Missiles {
+			entry.Missiles[i].ID = strings.ToLower(cleanText(entry.Missiles[i].ID))
+			entry.Missiles[i].NameEn = cleanText(entry.Missiles[i].NameEn)
+			entry.Missiles[i].NameZh = cleanText(entry.Missiles[i].NameZh)
+			entry.Missiles[i].GuidanceType = strings.ToUpper(cleanText(entry.Missiles[i].GuidanceType))
+		}
+
+		rawCandidates := []string{mapKey, entry.ModelKey, entry.RawID}
+		rawCandidates = append(rawCandidates, entry.Aliases...)
+		for _, c := range rawCandidates {
+			low := strings.ToLower(cleanText(c))
+			if low != "" {
+				addIndex(low, &entry)
+			}
+		}
+		for _, c := range rawCandidates {
+			nk := NormalizeKey(c)
+			if nk != "" {
+				addIndex(nk, &entry)
+				stripped := stripCountryPrefix(nk)
+				if stripped != nk {
+					addIndex(stripped, &entry)
+				}
+			}
+		}
+	}
+
+	keys := make([]string, 0, len(keySet))
+	for k := range keySet {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	s.acMissileKeys = keys
+	s.stats.AircraftMissiles = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(payload.Aircraft),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}
+
+func (s *Store) loadTerrainIndex() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "terrain", "terrain_index.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.TerrainIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Maps []TerrainMapEntry `json:"maps"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.TerrainIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	maps := make([]TerrainMapEntry, 0, len(payload.Maps))
+	for _, m := range payload.Maps {
+		m.LevelID = strings.ToLower(cleanText(m.LevelID))
+		m.NameZh = cleanText(m.NameZh)
+		m.NameEn = cleanText(m.NameEn)
+		m.File = cleanText(m.File)
+		if m.LevelID == "" {
+			continue
+		}
+		s.terrainByID[m.LevelID] = m
+		maps = append(maps, m)
+	}
+	s.terrainMaps = maps
+	s.stats.TerrainIndex = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(maps),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}
+
+func (s *Store) loadBombsPhysics() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "bombs_physics.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.BombsPhysics = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Bombs map[string]BombSpec `json:"bombs"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.BombsPhysics = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	list := make([]BombSpec, 0, len(payload.Bombs))
+	for mapKey, b := range payload.Bombs {
+		bid := strings.ToLower(cleanText(b.BombID))
+		if bid == "" {
+			bid = strings.ToLower(cleanText(mapKey))
+		}
+		if bid == "" {
+			continue
+		}
+		b.BombID = bid
+		b.NameEn = cleanText(b.NameEn)
+		b.NameZh = cleanText(b.NameZh)
+		b.Category = strings.ToLower(cleanText(b.Category))
+		if b.Category == "" {
+			b.Category = "conventional"
+		}
+		b.BulletType = strings.ToLower(cleanText(b.BulletType))
+		b.IconType = strings.ToLower(cleanText(b.IconType))
+		s.bombsByID[bid] = b
+		list = append(list, b)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return list[i].BombID < list[j].BombID
+	})
+	s.bombsList = list
+	s.stats.BombsPhysics = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(list),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}
+
+func (s *Store) loadAircraftBombsMap() {
+	t0 := time.Now()
+	p := filepath.Join(s.dataDir, "aircraft_bombs_map.json")
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		s.stats.AircraftBombs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+	var payload struct {
+		Aircraft map[string]AircraftBombEntry `json:"aircraft"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		s.stats.AircraftBombs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
+		return
+	}
+
+	keySet := make(map[string]struct{}, len(payload.Aircraft)*2)
+	addIndex := func(k string, entry *AircraftBombEntry) {
+		if k == "" {
+			return
+		}
+		if _, exists := s.acBombsByKey[k]; !exists {
+			s.acBombsByKey[k] = entry
+			keySet[k] = struct{}{}
+		}
+	}
+
+	for mapKey, item := range payload.Aircraft {
+		entry := item
+		entry.ModelKey = cleanText(entry.ModelKey)
+		entry.RawID = cleanText(entry.RawID)
+		entry.NameEn = cleanText(entry.NameEn)
+		entry.NameZh = cleanText(entry.NameZh)
+		for i := range entry.Bombs {
+			entry.Bombs[i].ID = strings.ToLower(cleanText(entry.Bombs[i].ID))
+			entry.Bombs[i].NameEn = cleanText(entry.Bombs[i].NameEn)
+			entry.Bombs[i].NameZh = cleanText(entry.Bombs[i].NameZh)
+			entry.Bombs[i].Category = strings.ToLower(cleanText(entry.Bombs[i].Category))
+		}
+
+		rawCandidates := []string{mapKey, entry.ModelKey, entry.RawID}
+		rawCandidates = append(rawCandidates, entry.Aliases...)
+		for _, c := range rawCandidates {
+			low := strings.ToLower(cleanText(c))
+			if low != "" {
+				addIndex(low, &entry)
+			}
+		}
+		for _, c := range rawCandidates {
+			nk := NormalizeKey(c)
+			if nk != "" {
+				addIndex(nk, &entry)
+				stripped := stripCountryPrefix(nk)
+				if stripped != nk {
+					addIndex(stripped, &entry)
+				}
+			}
+		}
+	}
+
+	keys := make([]string, 0, len(keySet))
+	for k := range keySet {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	s.acBombKeys = keys
+	s.stats.AircraftBombs = ModuleLoadStat{
+		Loaded: true,
+		Count:  len(payload.Aircraft),
+		LoadMs: time.Since(t0).Milliseconds(),
+	}
+}

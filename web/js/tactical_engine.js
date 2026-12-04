@@ -2826,13 +2826,54 @@
 
     const atkLenDesiredM = clamp(gSpan * mapSizeM * 0.52, 800, 1200);
     const atkLenNorm = clamp(atkLenDesiredM * metersToNorm, 0.025, 0.42);
-    const turnRadiusMinM = 600;
+
+    // Adaptive pull-out turn radius from aircraft_specs.json + live speed
+    const spec = options && options.aircraftSpec ? options.aircraftSpec : null;
+    const tel = options && options.telemetry ? options.telemetry : null;
+    const isHeli = (options && options.subMode) === "heli" || (spec && spec.category === "helicopter");
+    let liveSpdKmh = 0;
+    if (tel) {
+      if (typeof tel.tas_kmh === "number" && tel.tas_kmh > 40) liveSpdKmh = tel.tas_kmh;
+      else if (typeof tel.ias_kmh === "number" && tel.ias_kmh > 40) liveSpdKmh = tel.ias_kmh;
+      else if (typeof tel.speed_kmh === "number" && tel.speed_kmh > 40) liveSpdKmh = tel.speed_kmh;
+    }
+
+    let adaptiveRadiusM = 0;
+    let adaptiveRadiusSource = "fallback";
+    if (isHeli) {
+      const spdMps = liveSpdKmh > 30 ? liveSpdKmh / 3.6 : 65;
+      const rDyn = (spdMps * spdMps) / (9.81 * 1.15);
+      adaptiveRadiusM = clamp(rDyn, 220, 650);
+      if (liveSpdKmh > 30) adaptiveRadiusSource = "spec_dynamic";
+    } else if (spec || liveSpdKmh > 80) {
+      const spdMps = liveSpdKmh > 80 ? liveSpdKmh / 3.6 : 165;
+      const pullG = clamp(Number(spec && spec.ref_pullout_g) || 3.2, 1.8, 6.0);
+      const latG = Math.sqrt(Math.max(0.5, pullG * pullG - 1.0));
+      const rDyn = (spdMps * spdMps) / (9.81 * latG);
+      const refTurn = Number(spec && spec.ref_turn_radius_m) || 0;
+      const blended = refTurn > 50 ? 0.35 * refTurn + 0.65 * rDyn : rDyn;
+      adaptiveRadiusM = clamp(blended, 380, 1800);
+      adaptiveRadiusSource = "spec_dynamic";
+    }
+
+    const turnRadiusMinM = isHeli ? 220 : 380;
     const turnRadiusMinNorm = turnRadiusMinM * metersToNorm;
-    const turnRadiusDesiredM = clamp(gSpan * mapSizeM * 0.38, 700, 900);
-    const turnRadiusDesiredNorm = Math.max(
-      turnRadiusDesiredM * metersToNorm,
-      isWideScale ? gSpan * 0.24 : 0
+    const fallbackDesiredM = clamp(gSpan * mapSizeM * 0.38, 700, 900);
+    const turnRadiusDesiredM = adaptiveRadiusM > 0 ? adaptiveRadiusM : fallbackDesiredM;
+    const maxMapRadiusNorm = isWideScale ? 0.24 : 0.32;
+    const turnRadiusDesiredNorm = Math.min(
+      maxMapRadiusNorm,
+      Math.max(
+        turnRadiusDesiredM * metersToNorm,
+        adaptiveRadiusM > 0 ? 0 : (isWideScale ? gSpan * 0.24 : 0)
+      )
     );
+
+    const bombing = options && options.bombingGuidance ? options.bombingGuidance : null;
+    const bombDropM =
+      bombing && bombing.valid && typeof bombing.drop_range_m === "number" && bombing.drop_range_m > 0
+        ? bombing.drop_range_m
+        : 0;
 
     const rayBoxMaxT = (px, py, ux, uy, minB, maxB) => {
       let maxT = Infinity;
@@ -3094,6 +3135,53 @@
         distToTarget * 2.0 -
         Math.abs(tiltDeg) * 0.005;
 
+      // Compute dynamic physics release point along attack run / ingress polyline
+      let releasePoint = null;
+      if (bombDropM > 0) {
+        const dropNorm = bombDropM * metersToNorm;
+        const projT =
+          (target.x - attackRunStart[0]) * uAtkX + (target.y - attackRunStart[1]) * uAtkY;
+        const tgtOnLine = [
+          attackRunStart[0] + uAtkX * projT,
+          attackRunStart[1] + uAtkY * projT,
+        ];
+        let rx = tgtOnLine[0] - uAtkX * dropNorm;
+        let ry = tgtOnLine[1] - uAtkY * dropNorm;
+
+        // If drop range extends upstream past attackRunStart, walk back along ingressPoints
+        const remPastStart = dropNorm - projT;
+        if (remPastStart > 0 && ingressPoints.length >= 2) {
+          let rem = remPastStart;
+          rx = ingressPoints[ingressPoints.length - 1][0];
+          ry = ingressPoints[ingressPoints.length - 1][1];
+          for (let k = ingressPoints.length - 1; k >= 1; k--) {
+            const pA = ingressPoints[k];
+            const pB = ingressPoints[k - 1];
+            const segLen = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
+            if (segLen <= 1e-6) continue;
+            if (rem <= segLen) {
+              const f = rem / segLen;
+              rx = pA[0] + (pB[0] - pA[0]) * f;
+              ry = pA[1] + (pB[1] - pA[1]) * f;
+              rem = 0;
+              break;
+            }
+            rem -= segLen;
+            rx = pB[0];
+            ry = pB[1];
+          }
+        }
+        releasePoint = {
+          x: clamp(rx, SAFE_MIN, SAFE_MAX),
+          y: clamp(ry, SAFE_MIN, SAFE_MAX),
+          dropRangeM: Math.round(bombDropM),
+          tofSec: bombing.time_of_flight_sec || 0,
+          bombName: bombing.bomb_name || "",
+          isRetarded: Boolean(bombing.is_retarded),
+          source: "physics",
+        };
+      }
+
       return {
         side,
         ingress: ingressPoints[0],
@@ -3105,6 +3193,8 @@
         egressPoints,
         attackRunMeters: Math.round(actualAtkLen * mapSizeM),
         turnRadiusMeters: Math.round(radiusOut * mapSizeM),
+        adaptiveRadiusSource,
+        releasePoint,
         turnAngleDeg: Math.round((sweepOut * 180) / Math.PI),
         entryExitAngleDeg: Math.round(180 - (sweepOut * 180) / Math.PI),
         score,

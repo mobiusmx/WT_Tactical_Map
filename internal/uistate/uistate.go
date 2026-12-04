@@ -2,6 +2,7 @@ package uistate
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,10 +51,22 @@ type UIState struct {
 	ShowAirEnvelopes       bool              `json:"show_air_envelopes"`
 	ShowNotchGuides        bool              `json:"show_notch_guides"`
 	AirSelectedPresets     map[string]string `json:"air_selected_presets"`
+	AirEnvelopeMode        string            `json:"air_envelope_mode"`
+	AirThreatMissileID     string            `json:"air_threat_missile_id"`
 	ShowAirThreatBand      bool              `json:"show_air_threat_band"`
 	AirThreatBandWidthPct  int               `json:"air_threat_band_width_pct"`
 	AirThreatBandOffsetPct int               `json:"air_threat_band_offset_pct"`
 	ShowCasCorridors       bool              `json:"show_cas_corridors"`
+	BombingGuideEnabled        bool              `json:"bombing_guide_enabled"`
+	BombingSelectedBombID      string            `json:"bombing_selected_bomb_id"`
+	BombingManualTargetX       *float64          `json:"bombing_manual_target_x"`
+	BombingManualTargetY       *float64          `json:"bombing_manual_target_y"`
+	BombingAudioEnabled        bool              `json:"bombing_audio_enabled"`
+	BombingReleaseDelaySec     float64           `json:"bombing_release_delay_sec"`
+	BombingFollowInGameMarker  bool              `json:"bombing_follow_ingame_marker"`
+	PullupAlertMode            string            `json:"pullup_alert_mode"`
+	PullupMarginSec            float64           `json:"pullup_margin_sec"`
+	GroundCompassMode          string            `json:"ground_compass_mode"`
 }
 
 func DefaultUIState() UIState {
@@ -94,10 +107,22 @@ func DefaultUIState() UIState {
 		ShowAirEnvelopes:       true,
 		ShowNotchGuides:        true,
 		AirSelectedPresets:     make(map[string]string),
+		AirEnvelopeMode:        "own",
+		AirThreatMissileID:     "",
 		ShowAirThreatBand:      true,
 		AirThreatBandWidthPct:  12,
 		AirThreatBandOffsetPct: 0,
 		ShowCasCorridors:       true,
+		BombingGuideEnabled:       false,
+		BombingSelectedBombID:     "",
+		BombingManualTargetX:      nil,
+		BombingManualTargetY:      nil,
+		BombingAudioEnabled:       true,
+		BombingReleaseDelaySec:    0.25,
+		BombingFollowInGameMarker: true,
+		PullupAlertMode:           "combat",
+		PullupMarginSec:           1.1,
+		GroundCompassMode:         "tape",
 	}
 }
 
@@ -126,6 +151,14 @@ func cloneUIState(st UIState) UIState {
 		st.AirSelectedPresets = cp
 	} else {
 		st.AirSelectedPresets = make(map[string]string)
+	}
+	if st.BombingManualTargetX != nil {
+		v := *st.BombingManualTargetX
+		st.BombingManualTargetX = &v
+	}
+	if st.BombingManualTargetY != nil {
+		v := *st.BombingManualTargetY
+		st.BombingManualTargetY = &v
 	}
 	return st
 }
@@ -196,6 +229,16 @@ func normalizeUIState(st *UIState) {
 	if st.AirSelectedPresets == nil {
 		st.AirSelectedPresets = make(map[string]string)
 	}
+	switch strings.TrimSpace(strings.ToLower(st.AirEnvelopeMode)) {
+	case "threat":
+		st.AirEnvelopeMode = "threat"
+	default:
+		st.AirEnvelopeMode = "own"
+	}
+	st.AirThreatMissileID = strings.TrimSpace(strings.ToLower(st.AirThreatMissileID))
+	if st.AirThreatMissileID == "" {
+		st.AirThreatMissileID = ""
+	}
 	if st.AirThreatBandWidthPct == 0 {
 		st.AirThreatBandWidthPct = 12
 	} else if st.AirThreatBandWidthPct < 4 {
@@ -207,6 +250,62 @@ func normalizeUIState(st *UIState) {
 		st.AirThreatBandOffsetPct = -30
 	} else if st.AirThreatBandOffsetPct > 30 {
 		st.AirThreatBandOffsetPct = 30
+	}
+	st.BombingSelectedBombID = strings.TrimSpace(strings.ToLower(st.BombingSelectedBombID))
+	if st.BombingManualTargetX == nil || st.BombingManualTargetY == nil ||
+		math.IsNaN(*st.BombingManualTargetX) || math.IsInf(*st.BombingManualTargetX, 0) ||
+		math.IsNaN(*st.BombingManualTargetY) || math.IsInf(*st.BombingManualTargetY, 0) {
+		st.BombingManualTargetX = nil
+		st.BombingManualTargetY = nil
+	} else {
+		cx := *st.BombingManualTargetX
+		cy := *st.BombingManualTargetY
+		if cx < 0 {
+			cx = 0
+		} else if cx > 1 {
+			cx = 1
+		}
+		if cy < 0 {
+			cy = 0
+		} else if cy > 1 {
+			cy = 1
+		}
+		st.BombingManualTargetX = &cx
+		st.BombingManualTargetY = &cy
+	}
+	if math.IsNaN(st.BombingReleaseDelaySec) || math.IsInf(st.BombingReleaseDelaySec, 0) {
+		st.BombingReleaseDelaySec = 0.25
+	} else if st.BombingReleaseDelaySec < 0 {
+		st.BombingReleaseDelaySec = 0
+	} else if st.BombingReleaseDelaySec > 1.0 {
+		st.BombingReleaseDelaySec = 1.0
+	}
+	st.BombingReleaseDelaySec = math.Round(st.BombingReleaseDelaySec*100) / 100
+
+	switch strings.TrimSpace(strings.ToLower(st.PullupAlertMode)) {
+	case "cruise", "visual_only":
+		st.PullupAlertMode = strings.TrimSpace(strings.ToLower(st.PullupAlertMode))
+	default:
+		st.PullupAlertMode = "combat"
+	}
+	if math.IsNaN(st.PullupMarginSec) || math.IsInf(st.PullupMarginSec, 0) || st.PullupMarginSec <= 0 {
+		if st.PullupAlertMode == "cruise" {
+			st.PullupMarginSec = 2.7
+		} else {
+			st.PullupMarginSec = 1.1
+		}
+	} else if st.PullupMarginSec < 0.5 {
+		st.PullupMarginSec = 0.5
+	} else if st.PullupMarginSec > 3.0 {
+		st.PullupMarginSec = 3.0
+	}
+	st.PullupMarginSec = math.Round(st.PullupMarginSec*10) / 10
+
+	switch strings.TrimSpace(strings.ToLower(st.GroundCompassMode)) {
+	case "compact_abs":
+		st.GroundCompassMode = "compact_abs"
+	default:
+		st.GroundCompassMode = "tape"
 	}
 }
 
@@ -345,6 +444,22 @@ func asString(v any) (string, bool) {
 	return str, ok
 }
 
+func asFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, !math.IsNaN(n) && !math.IsInf(n, 0)
+	case float32:
+		f := float64(n)
+		return f, !math.IsNaN(f) && !math.IsInf(f, 0)
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	default:
+		return 0, false
+	}
+}
+
 // Patch applies whitelisted partial updates to the shared UIState.
 // Device-local or unknown keys are silently ignored.
 func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, error) {
@@ -466,6 +581,107 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 	applyBool("show_notch_guides", &next.ShowNotchGuides)
 	applyBool("show_air_threat_band", &next.ShowAirThreatBand)
 	applyBool("show_cas_corridors", &next.ShowCasCorridors)
+	applyBool("bombing_guide_enabled", &next.BombingGuideEnabled)
+	applyBool("bombing_audio_enabled", &next.BombingAudioEnabled)
+	applyBool("bombing_follow_ingame_marker", &next.BombingFollowInGameMarker)
+
+	if v, ok := patch["bombing_release_delay_sec"]; ok {
+		if f, ok := asFloat(v); ok {
+			if f < 0 {
+				f = 0
+			} else if f > 1.0 {
+				f = 1.0
+			}
+			f = math.Round(f*100) / 100
+			if math.Abs(next.BombingReleaseDelaySec-f) > 1e-6 {
+				next.BombingReleaseDelaySec = f
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["pullup_alert_mode"]; ok {
+		if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(strings.ToLower(str))
+			switch cand {
+			case "combat", "cruise", "visual_only":
+				if next.PullupAlertMode != cand {
+					next.PullupAlertMode = cand
+					changed = true
+				}
+			}
+		}
+	}
+
+	if v, ok := patch["pullup_margin_sec"]; ok {
+		if f, ok := asFloat(v); ok {
+			if f < 0.5 {
+				f = 0.5
+			} else if f > 3.0 {
+				f = 3.0
+			}
+			f = math.Round(f*10) / 10
+			if math.Abs(next.PullupMarginSec-f) > 1e-6 {
+				next.PullupMarginSec = f
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["ground_compass_mode"]; ok {
+		if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(strings.ToLower(str))
+			if cand == "tape" || cand == "compact_abs" {
+				if next.GroundCompassMode != cand {
+					next.GroundCompassMode = cand
+					changed = true
+				}
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_selected_bomb_id"]; ok {
+		if v == nil {
+			if next.BombingSelectedBombID != "" {
+				next.BombingSelectedBombID = ""
+				changed = true
+			}
+		} else if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(strings.ToLower(str))
+			if next.BombingSelectedBombID != cand {
+				next.BombingSelectedBombID = cand
+				changed = true
+			}
+		}
+	}
+
+	applyOptCoord := func(key string, dst **float64) {
+		v, exists := patch[key]
+		if !exists {
+			return
+		}
+		if v == nil {
+			if *dst != nil {
+				*dst = nil
+				changed = true
+			}
+			return
+		}
+		if f, ok := v.(float64); ok && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			if f < 0 {
+				f = 0
+			} else if f > 1 {
+				f = 1
+			}
+			if *dst == nil || math.Abs(**dst-f) > 1e-6 {
+				cp := f
+				*dst = &cp
+				changed = true
+			}
+		}
+	}
+	applyOptCoord("bombing_manual_target_x", &next.BombingManualTargetX)
+	applyOptCoord("bombing_manual_target_y", &next.BombingManualTargetY)
 
 	if v, ok := patch["air_threat_band_width_pct"]; ok {
 		if n, ok := asInt(v); ok {
@@ -516,6 +732,29 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 					next.AirSelectedPresets[mk] = pid
 					changed = true
 				}
+			}
+		}
+	}
+
+	if v, ok := patch["air_envelope_mode"]; ok {
+		if str, ok := asString(v); ok {
+			cand := "own"
+			if strings.TrimSpace(strings.ToLower(str)) == "threat" {
+				cand = "threat"
+			}
+			if next.AirEnvelopeMode != cand {
+				next.AirEnvelopeMode = cand
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["air_threat_missile_id"]; ok {
+		if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(strings.ToLower(str))
+			if next.AirThreatMissileID != cand {
+				next.AirThreatMissileID = cand
+				changed = true
 			}
 		}
 	}

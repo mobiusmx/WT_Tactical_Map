@@ -71,6 +71,7 @@
       this.enabled = true;
       this.visible = false;
       this.interactivePreview = false;
+      this.groundCompassMode = "tape"; // "tape" | "compact_abs"
       this.fovDeg = 120;
       this.smoothHeadingDeg = 0;
       this.hasHeading = false;
@@ -90,7 +91,20 @@
       if (typeof opts.fovDeg === "number" && Number.isFinite(opts.fovDeg)) {
         this.fovDeg = Math.max(80, Math.min(160, opts.fovDeg));
       }
+      if (opts.groundCompassMode === "compact_abs" || opts.groundCompassMode === "tape") {
+        this.groundCompassMode = opts.groundCompassMode;
+      }
       this._syncLoop();
+    }
+
+    setGroundCompassMode(mode) {
+      this.groundCompassMode = mode === "compact_abs" ? "compact_abs" : "tape";
+    }
+
+    _bearingToCardinal(deg) {
+      const d = wrapDeg360(deg);
+      const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+      return dirs[Math.round(d / 45) % 8];
     }
 
     start() {
@@ -195,6 +209,122 @@
       return { bearingDeg, distM };
     }
 
+    _resolveEnemyAirfields(snap, playerPos, mapSize) {
+      const tel = snap.telemetry || {};
+      let enemyFixed = null;
+      let enemyHeli = null;
+
+      if (tel.enemy_airfield_fixed && typeof tel.enemy_airfield_fixed.x === "number" && typeof tel.enemy_airfield_fixed.y === "number") {
+        enemyFixed = {
+          x: tel.enemy_airfield_fixed.x,
+          y: tel.enemy_airfield_fixed.y,
+          distM:
+            typeof tel.enemy_airfield_fixed.dist_m === "number"
+              ? tel.enemy_airfield_fixed.dist_m
+              : Math.hypot((tel.enemy_airfield_fixed.x - playerPos.x) * mapSize.w, (tel.enemy_airfield_fixed.y - playerPos.y) * mapSize.h),
+        };
+      }
+      if (tel.enemy_airfield_heli && typeof tel.enemy_airfield_heli.x === "number" && typeof tel.enemy_airfield_heli.y === "number") {
+        enemyHeli = {
+          x: tel.enemy_airfield_heli.x,
+          y: tel.enemy_airfield_heli.y,
+          distM:
+            typeof tel.enemy_airfield_heli.dist_m === "number"
+              ? tel.enemy_airfield_heli.dist_m
+              : Math.hypot((tel.enemy_airfield_heli.x - playerPos.x) * mapSize.w, (tel.enemy_airfield_heli.y - playerPos.y) * mapSize.h),
+        };
+      }
+
+      // Fallback scan from objects only if backend telemetry didn't carry either field
+      if (!enemyFixed && !enemyHeli && !("enemy_airfield_fixed" in tel)) {
+        const objs = Array.isArray(snap.objects) ? snap.objects : [];
+        let bestFixedDist = Infinity;
+        let bestHeliDist = Infinity;
+        let bestSpawnFixedDist = Infinity;
+        let bestSpawnFixed = null;
+        let bestSpawnHeliDist = Infinity;
+        let bestSpawnHeli = null;
+
+        for (const o of objs) {
+          if (!o || !isHostileColor(o.color)) continue;
+          const tLow = String(o.type || "").toLowerCase().trim();
+          const iLow = String(o.icon || "").toLowerCase().trim();
+          if (o.role === "airfield" || tLow === "airfield") {
+            const hasSeg =
+              typeof o.sx === "number" && typeof o.sy === "number" && typeof o.ex === "number" && typeof o.ey === "number";
+            let ax = o.x;
+            let ay = o.y;
+            if (typeof ax !== "number" || typeof ay !== "number") {
+              if (hasSeg) {
+                ax = (o.sx + o.ex) / 2;
+                ay = (o.sy + o.ey) / 2;
+              } else {
+                continue;
+              }
+            }
+            const dM = Math.hypot((ax - playerPos.x) * mapSize.w, (ay - playerPos.y) * mapSize.h);
+            if (hasSeg) {
+              const lenM = Math.hypot((o.ex - o.sx) * mapSize.w, (o.ey - o.sy) * mapSize.h);
+              if (lenM >= 400 && dM < bestFixedDist) {
+                bestFixedDist = dM;
+                enemyFixed = { x: ax, y: ay, distM: dM };
+              } else if (lenM < 350 && dM < bestHeliDist) {
+                bestHeliDist = dM;
+                enemyHeli = { x: ax, y: ay, distM: dM };
+              }
+            } else if (iLow.includes("heli") || tLow.includes("heli")) {
+              if (dM < bestHeliDist) {
+                bestHeliDist = dM;
+                enemyHeli = { x: ax, y: ay, distM: dM };
+              }
+            } else if (dM < bestFixedDist) {
+              bestFixedDist = dM;
+              enemyFixed = { x: ax, y: ay, distM: dM };
+            }
+          } else if (o.role === "spawn_enemy" || tLow.startsWith("respawn_base")) {
+            if (typeof o.x !== "number" || typeof o.y !== "number") continue;
+            const dM = Math.hypot((o.x - playerPos.x) * mapSize.w, (o.y - playerPos.y) * mapSize.h);
+            if (tLow.includes("heli") || iLow.includes("heli")) {
+              if (dM < bestSpawnHeliDist) {
+                bestSpawnHeliDist = dM;
+                bestSpawnHeli = { x: o.x, y: o.y, distM: dM };
+              }
+            } else if (/(fighter|bomber|assault|attacker)/.test(`${tLow} ${iLow}`)) {
+              if (dM < bestSpawnFixedDist) {
+                bestSpawnFixedDist = dM;
+                bestSpawnFixed = { x: o.x, y: o.y, distM: dM };
+              }
+            }
+          }
+        }
+        if (!enemyFixed) enemyFixed = bestSpawnFixed;
+        if (!enemyHeli) enemyHeli = bestSpawnHeli;
+      }
+
+      const out = [];
+      if (enemyFixed) {
+        out.push({
+          kind: "red-enemy-fixed",
+          bearingDeg: radToCompassDeg(Math.atan2(enemyFixed.y - playerPos.y, enemyFixed.x - playerPos.x)),
+          distM: enemyFixed.distM,
+          tag: "敌固",
+          blink: false,
+          isAirfield: true,
+        });
+      }
+      if (enemyHeli) {
+        out.push({
+          kind: "red-enemy-heli",
+          bearingDeg: radToCompassDeg(Math.atan2(enemyHeli.y - playerPos.y, enemyHeli.x - playerPos.x)),
+          distM: enemyHeli.distM,
+          tag: "敌直",
+          blink: false,
+          isAirfield: true,
+        });
+      }
+      return out;
+    }
+
     _computeAirBeacons(snap, playerPos, mapSize, dt) {
       const beacons = [];
       const routes = Array.isArray(snap.dynamicRoutes) ? snap.dynamicRoutes : [];
@@ -289,8 +419,12 @@
           distM: bestAf.distM,
           tag: warnTag,
           blink: fuelLow || overheat || pullup,
+          isAirfield: true,
         });
       }
+
+      // Nearest hostile fixed-wing & heli airfields (red)
+      beacons.push(...this._resolveEnemyAirfields(snap, playerPos, mapSize));
 
       // CAS hotspot beacon when ground danger zones exist
       if (snap.isCASMode && Array.isArray(snap.dangerZones) && snap.dangerZones.length > 0) {
@@ -364,7 +498,64 @@
           });
         }
       }
+      beacons.push(...this._resolveEnemyAirfields(snap, pos, mapSize));
       return beacons;
+    }
+
+    _drawMiniFixedWingIcon(ctx, x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = "#ef4444";
+      ctx.strokeStyle = "#fecaca";
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.lineTo(1.6, -1.8);
+      ctx.lineTo(6.2, 1.2);
+      ctx.lineTo(6.2, 2.7);
+      ctx.lineTo(1.5, 1.3);
+      ctx.lineTo(1.3, 4.3);
+      ctx.lineTo(3.2, 5.5);
+      ctx.lineTo(3.2, 6.4);
+      ctx.lineTo(0, 5.4);
+      ctx.lineTo(-3.2, 6.4);
+      ctx.lineTo(-3.2, 5.5);
+      ctx.lineTo(-1.3, 4.3);
+      ctx.lineTo(-1.5, 1.3);
+      ctx.lineTo(-6.2, 2.7);
+      ctx.lineTo(-6.2, 1.2);
+      ctx.lineTo(-1.6, -1.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    _drawMiniHeliIcon(ctx, x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = "#fecaca";
+      ctx.fillStyle = "#ef4444";
+      ctx.lineWidth = 1.25;
+      // Main rotor blades
+      ctx.beginPath();
+      ctx.moveTo(-6.2, -3.5);
+      ctx.lineTo(6.2, -3.5);
+      ctx.moveTo(0, -3.5);
+      ctx.lineTo(0, -1.5);
+      ctx.stroke();
+      // Fuselage pod + tail boom
+      ctx.beginPath();
+      ctx.ellipse(0, 1.2, 3.2, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, 3.8);
+      ctx.lineTo(0, 6.2);
+      ctx.moveTo(-2.0, 5.8);
+      ctx.lineTo(2.0, 5.8);
+      ctx.stroke();
+      ctx.restore();
     }
 
     _drawFrame(now) {
@@ -425,6 +616,79 @@
       ctx.lineWidth = 1;
       ctx.stroke();
 
+      const isGroundActive = Boolean(
+        snap &&
+          snap.status === "active" &&
+          !snap.airModeActive &&
+          snap.subMode !== "air" &&
+          snap.subMode !== "heli"
+      );
+      const beacons = this._collectBeacons(snap, dt);
+
+      if (isGroundActive && this.groundCompassMode === "compact_abs") {
+        const hdgNorm = Math.round(this.smoothHeadingDeg) % 360;
+        const hdgCard = this._bearingToCardinal(hdgNorm);
+        const parts = [
+          {
+            text: `车体 ${hdgCard} ${String(hdgNorm).padStart(3, "0")}°`,
+            color: "#fde68a",
+          },
+        ];
+        for (const b of beacons) {
+          if (!b) continue;
+          const bDeg = Math.round(wrapDeg360(b.bearingDeg)) % 360;
+          const bCard = this._bearingToCardinal(bDeg);
+          const distStr = formatDistMeters(b.distM);
+          const col =
+            b.kind === "red-enemy-fixed" || b.kind === "red-enemy-heli"
+              ? "#fca5a5"
+              : b.kind === "green-airfield"
+                ? "#86efac"
+                : b.kind === "blue-hollow"
+                  ? "#bae6fd"
+                  : "#7dd3fc";
+          parts.push({
+            text: `${b.tag || "目标"} ${bCard} ${String(bDeg).padStart(3, "0")}°${distStr ? " " + distStr : ""}`,
+            color: col,
+          });
+        }
+
+        ctx.font = "700 11.5px 'JetBrains Mono', 'Microsoft YaHei UI', monospace";
+        ctx.textBaseline = "middle";
+        const sep = "  |  ";
+        const fullText = parts.map((p) => p.text).join(sep);
+        const totalW = ctx.measureText(fullText).width;
+        let curX = Math.max(16, (cssW - totalW) / 2);
+        const midY = cssH / 2;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(10, 4, cssW - 20, cssH - 8);
+        ctx.clip();
+        ctx.textAlign = "left";
+        for (let i = 0; i < parts.length; i++) {
+          if (i > 0) {
+            ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+            ctx.fillText(sep, curX, midY);
+            curX += ctx.measureText(sep).width;
+          }
+          ctx.fillStyle = parts[i].color;
+          ctx.fillText(parts[i].text, curX, midY);
+          curX += ctx.measureText(parts[i].text).width;
+        }
+        ctx.restore();
+        ctx.restore();
+        return;
+      }
+
+      if (isGroundActive) {
+        ctx.font = "700 9.5px 'Microsoft YaHei UI', sans-serif";
+        ctx.fillStyle = "rgba(250, 204, 21, 0.85)";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText("车体", 12, 12);
+      }
+
       // Clip ticks inside track
       ctx.save();
       ctx.beginPath();
@@ -484,22 +748,41 @@
       ctx.closePath();
       ctx.fill();
 
-      const hdgText = `${String(Math.round(this.smoothHeadingDeg) % 360).padStart(3, "0")}°`;
+      const hdgNumStr = `${String(Math.round(this.smoothHeadingDeg) % 360).padStart(3, "0")}°`;
+      const hdgText = isGroundActive ? `车体 ${hdgNumStr}` : hdgNumStr;
       ctx.font = "700 11px 'JetBrains Mono', Consolas, monospace";
       ctx.fillStyle = "#fde68a";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(hdgText, centerX, baselineY + 16);
 
-      // Navigation Beacons
-      const beacons = this._collectBeacons(snap, dt);
+      // Navigation Beacons (stagger vertically when airfield markers are within <6 deg)
+      const afMeta = beacons
+        .filter((b) => b && b.isAirfield)
+        .map((b) => {
+          const diff = signedAngleDiffDeg(b.bearingDeg, this.smoothHeadingDeg);
+          return { b, diff, clamped: diff < -halfFov ? -1 : diff > halfFov ? 1 : 0, lane: 0 };
+        })
+        .sort((a, c) => a.diff - c.diff);
+      for (let i = 1; i < afMeta.length; i++) {
+        const prev = afMeta[i - 1];
+        const cur = afMeta[i];
+        const nearAngle = Math.abs(cur.diff - prev.diff) < 6.0;
+        const sameEdge = cur.clamped !== 0 && cur.clamped === prev.clamped;
+        if (nearAngle || sameEdge) {
+          cur.lane = prev.lane === 0 ? 1 : 0;
+        }
+      }
+      const laneByBeacon = new Map(afMeta.map((m) => [m.b, m.lane]));
+
       for (const b of beacons) {
         const diff = signedAngleDiffDeg(b.bearingDeg, this.smoothHeadingDeg);
         const clampedLeft = diff < -halfFov;
         const clampedRight = diff > halfFov;
         const rawX = centerX + diff * pxPerDeg;
         const bx = clampedLeft ? padX + 4 : clampedRight ? cssW - padX - 4 : rawX;
-        const by = baselineY + 11;
+        const lane = laneByBeacon.get(b) || 0;
+        const by = baselineY + (lane === 1 ? 19 : 9);
 
         let alpha = 1.0;
         if (b.blink) {
@@ -510,58 +793,76 @@
         ctx.globalAlpha = alpha;
 
         const isGreen = b.kind === "green-airfield";
+        const isRedFixed = b.kind === "red-enemy-fixed";
+        const isRedHeli = b.kind === "red-enemy-heli";
+        const isRed = isRedFixed || isRedHeli;
         const isHollow = b.kind === "blue-hollow";
-        const strokeColor = isGreen ? "#22c55e" : isHollow ? "#7dd3fc" : "#38bdf8";
-        const fillColor = isGreen ? "#22c55e" : "#38bdf8";
+        const strokeColor = isGreen ? "#22c55e" : isRed ? "#ef4444" : isHollow ? "#7dd3fc" : "#38bdf8";
+        const fillColor = isGreen ? "#22c55e" : isRed ? "#ef4444" : "#38bdf8";
 
         if (b.blink && isGreen) {
           ctx.shadowColor = "rgba(239, 68, 68, 0.9)";
           ctx.shadowBlur = 10;
         } else {
-          ctx.shadowColor = isGreen ? "rgba(34, 197, 94, 0.55)" : "rgba(56, 189, 248, 0.55)";
+          ctx.shadowColor = isGreen
+            ? "rgba(34, 197, 94, 0.55)"
+            : isRed
+              ? "rgba(239, 68, 68, 0.60)"
+              : "rgba(56, 189, 248, 0.55)";
           ctx.shadowBlur = 6;
         }
 
-        // Diamond marker
-        const r = 5.5;
-        ctx.beginPath();
-        ctx.moveTo(bx, by - r);
-        ctx.lineTo(bx + r, by);
-        ctx.lineTo(bx, by + r);
-        ctx.lineTo(bx - r, by);
-        ctx.closePath();
-
-        if (isHollow) {
-          ctx.fillStyle = "rgba(12, 16, 22, 0.85)";
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle = strokeColor;
-          ctx.stroke();
+        if (isRedFixed) {
+          this._drawMiniFixedWingIcon(ctx, bx, by);
+        } else if (isRedHeli) {
+          this._drawMiniHeliIcon(ctx, bx, by);
         } else {
-          ctx.fillStyle = fillColor;
-          ctx.fill();
-          ctx.lineWidth = 1.2;
-          ctx.strokeStyle = "#f8fafc";
-          ctx.stroke();
+          // Diamond marker
+          const r = 5.5;
+          ctx.beginPath();
+          ctx.moveTo(bx, by - r);
+          ctx.lineTo(bx + r, by);
+          ctx.lineTo(bx, by + r);
+          ctx.lineTo(bx - r, by);
+          ctx.closePath();
+
+          if (isHollow) {
+            ctx.fillStyle = "rgba(12, 16, 22, 0.85)";
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = strokeColor;
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = fillColor;
+            ctx.fill();
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = "#f8fafc";
+            ctx.stroke();
+          }
         }
 
         // Edge clamp arrows + distance readout
         const distLabel = formatDistMeters(b.distM);
-        const label = clampedLeft
-          ? `◀ ${distLabel}`
-          : clampedRight
-            ? `${distLabel} ▶`
-            : b.blink
-              ? `${b.tag} ${distLabel}`
-              : distLabel;
+        let label = distLabel;
+        if (isRed) {
+          label = clampedLeft ? `◀ ${b.tag} ${distLabel}` : clampedRight ? `${b.tag} ${distLabel} ▶` : `${b.tag} ${distLabel}`;
+        } else {
+          label = clampedLeft
+            ? `◀ ${distLabel}`
+            : clampedRight
+              ? `${distLabel} ▶`
+              : b.blink
+                ? `${b.tag} ${distLabel}`
+                : distLabel;
+        }
 
         ctx.shadowBlur = 0;
         ctx.font = "700 10px 'JetBrains Mono', Consolas, monospace";
-        ctx.fillStyle = b.blink ? "#fca5a5" : isGreen ? "#86efac" : isHollow ? "#bae6fd" : "#e0f2fe";
+        ctx.fillStyle = b.blink || isRed ? "#fca5a5" : isGreen ? "#86efac" : isHollow ? "#bae6fd" : "#e0f2fe";
         ctx.textAlign = clampedLeft ? "left" : clampedRight ? "right" : "center";
         ctx.textBaseline = "middle";
         const textX = clampedLeft ? bx + 9 : clampedRight ? bx - 9 : bx;
-        const textY = clampedLeft || clampedRight ? by : by + 13;
+        const textY = clampedLeft || clampedRight || lane === 1 ? by + (lane === 1 && !clampedLeft && !clampedRight ? 11 : 0) : by + 13;
         ctx.fillText(label, textX, textY);
 
         ctx.restore();

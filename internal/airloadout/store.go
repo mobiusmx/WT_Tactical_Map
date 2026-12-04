@@ -221,10 +221,27 @@ func (s *Store) UpsertUserPreset(in UpsertPresetInput) (AircraftEntry, error) {
 	if presetName == "" {
 		presetName = "自定义挂载"
 	}
-	innerM := clampRadius(in.InnerRadiusM, 100, 150000)
-	outerM := clampRadius(in.OuterRadiusM, 100, 150000)
+	innerM := in.InnerRadiusM
+	outerM := in.OuterRadiusM
+	if len(in.MissileIDs) > 0 && innerM <= 0 && outerM <= 0 {
+		innerM = 3500
+		outerM = 22000
+	}
+	innerM = clampRadius(innerM, 100, 150000)
+	outerM = clampRadius(outerM, 100, 150000)
 	if outerM < innerM {
 		outerM = innerM
+	}
+	var cleanMissileIDs []string
+	if len(in.MissileIDs) > 0 {
+		seen := make(map[string]bool, len(in.MissileIDs))
+		for _, mid := range in.MissileIDs {
+			m := strings.ToLower(strings.TrimSpace(mid))
+			if m != "" && !seen[m] {
+				seen[m] = true
+				cleanMissileIDs = append(cleanMissileIDs, m)
+			}
+		}
 	}
 	pid := strings.TrimSpace(in.PresetID)
 	if pid == "" {
@@ -247,6 +264,7 @@ func (s *Store) UpsertUserPreset(in UpsertPresetInput) (AircraftEntry, error) {
 		InnerLabel:   innerLbl,
 		OuterLabel:   outerLbl,
 		Note:         strings.TrimSpace(in.Note),
+		MissileIDs:   cleanMissileIDs,
 	}
 
 	s.mu.Lock()

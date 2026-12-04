@@ -37,7 +37,7 @@ func newTestServerCtx(t *testing.T) *serverCtx {
 	hub := aihub.NewHub(rs.RoutesDir)
 	airLoadouts := airloadout.NewStore(tmpDir)
 	uiSt := uistate.NewStore(rs.RoutesDir, uistate.DefaultUIState())
-	attachAirEnvelopeResolver(client, airLoadouts, uiSt)
+	attachAirEnvelopeResolver(client, airLoadouts, nil, uiSt)
 	hist := history.NewStore(rs.RoutesDir)
 	hist.SetAIHub(hub)
 	return &serverCtx{
