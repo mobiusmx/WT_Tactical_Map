@@ -71,6 +71,7 @@
   function isPlaceholderVehicle(rawType) {
     const low = stripVehiclePath(rawType).toLowerCase();
     if (!low) return true;
+    if (/^[a-z0-9]$/.test(low)) return true;
     return /^(?:tankmodel[s]?|dummy_plane|unknown|none|null|未知载具|载具|陆战载具)$/.test(low) || low.startsWith("tankmodel");
   }
 
@@ -119,17 +120,24 @@
       groundClass = groundClass || "medium_tank";
     }
 
-    // Build clean short display name (e.g. us_m41a1_walker -> M41A1, ussr_t_34_85 -> T-34-85)
+    // Build clean short display name (e.g. us_m41a1_walker -> M41A1, a_10a_early -> A-10A, f_16c -> F-16C)
     const stripped = low.replace(/^(us|ussr|germ|uk|jp|cn|it|fr|sw|il)_/, "");
     const parts = stripped.split("_").filter(Boolean);
     let shortName = "";
-    if (parts.length >= 2 && /^(t|is|kv|su|isu|asu|bt|pt|zsu|bmp|bmd|m|pzkpfw|sdkfz|strv|ikv|cv|ztz|ptz|pgz|type|amx|arl|b1|centauro)$/.test(parts[0])) {
-      shortName = (parts[0] + (parts[1].length <= 4 ? "-" + parts[1] : "")).toUpperCase();
+    if (
+      parts.length >= 2 &&
+      (/^(t|is|kv|su|isu|asu|bt|pt|zsu|bmp|bmd|m|pzkpfw|sdkfz|strv|ikv|cv|ztz|ptz|pgz|type|amx|arl|b1|centauro|a|f|b|p|mig|mi|ah|uh|ch|oh|mh|ka|z|wz|j|q|jh|bf|fw|me|ju|he|do|ta|ki|g|la|yak|il|tu|pe|sb|sa|ec|bo|av|fa|ea|ad|am|au|ja|aj|ajs|sk|hk)$/.test(parts[0]) ||
+        (parts[0].length <= 2 && /^[a-z0-9]+$/i.test(parts[1])))
+    ) {
+      shortName = (parts[0] + (parts[1].length <= 5 ? "-" + parts[1] : "")).toUpperCase();
     } else if (parts.length >= 1) {
       shortName = parts[0].toUpperCase();
     }
-    if (shortName.length > 9) {
-      shortName = shortName.slice(0, 9);
+    if (shortName.length > 10) {
+      shortName = shortName.slice(0, 10);
+    }
+    if (/^[a-z0-9]$/i.test(shortName)) {
+      shortName = "";
     }
 
     return {

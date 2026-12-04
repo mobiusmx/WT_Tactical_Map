@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#1e2229">
-  <meta name="description" content="战雷战术面板 v2.0 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
-  <title>战雷战术面板 v2.0</title>
-  <link rel="stylesheet" href="css/style.css?v=20261129">
+  <meta name="description" content="战雷战术面板 v2.1 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
+  <title>战雷战术面板 v2.1</title>
+  <link rel="stylesheet" href="css/style.css?v=20261203p7">
 </head>
 <body>
   <div id="appRoot" class="app-shell">
@@ -14,13 +14,89 @@
     <main id="viewportArea" class="viewport-area">
       <div id="customBackdrop" class="custom-backdrop hidden" aria-hidden="true"></div>
       <div id="kimiBackdrop" class="kimi-backdrop" aria-hidden="true"></div>
-      <canvas id="mapCanvas" aria-label="战争雷霆实时战术地图画布"></canvas>
+      <div id="mapCanvasStage" class="map-canvas-stage" draggable="false">
+        <canvas id="mapCanvas" draggable="false" aria-label="战争雷霆实时战术地图画布"></canvas>
+        <div id="overlayMapDragHandle" class="ov-map-drag-handle" draggable="false" title="拖拽移动战术小地图位置">⋮⋮ 拖动战术小地图</div>
+        <div class="ov-map-resize-handle ov-map-resize-nw" data-map-resize="nw" draggable="false" title="拖拽缩放尺寸"></div>
+        <div class="ov-map-resize-handle ov-map-resize-ne" data-map-resize="ne" draggable="false" title="拖拽缩放尺寸"></div>
+        <div class="ov-map-resize-handle ov-map-resize-sw" data-map-resize="sw" draggable="false" title="拖拽缩放尺寸"></div>
+        <div class="ov-map-resize-handle ov-map-resize-se" data-map-resize="se" draggable="false" title="拖拽缩放尺寸"></div>
+        <div id="overlayMapInlineBar" class="ov-map-inline-bar">
+          <span id="lblOverlayMapSizeInline" class="ov-map-size-tag">320px</span>
+          <label class="ov-map-opacity-label">
+            <span>透明</span>
+            <input id="rangeOverlayMapOpacityInline" type="range" min="25" max="100" step="1" value="88" class="range-input ov-inline-range">
+            <span id="lblOverlayMapOpacityInline" class="ov-inline-val">88%</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 顶部水平罗盘条（Overlay Mode 专用） -->
+      <div id="compassBarWrap" class="compass-bar-wrap hidden" aria-hidden="true">
+        <canvas id="compassBarCanvas" width="560" height="56"></canvas>
+      </div>
+
+      <!-- 紧凑飞行 HUD 仪表条（Air / Heli CAS 模式自动切换，支持桌面悬浮窗穿透与待机隐藏） -->
+      <div id="flightHudBar" class="flight-hud-bar hidden" aria-live="polite"></div>
+
+      <!-- 空战快捷挂载切换条（仅 PC / 手机固定翼空战模式显示） -->
+      <div id="airPresetQuickBar" class="air-preset-quickbar hidden" aria-label="空战导弹包线快捷切换"></div>
+
+      <!-- 全局实时成就亮牌队列（始终保持鼠标穿透） -->
+      <div id="achievementToastLayer" class="achievement-toast-layer pos-top-center" aria-live="polite"></div>
+
+      <!-- 交互调整态专属边框、拖拽条与调校工具栏 -->
+      <div id="overlayAdjustChrome" class="overlay-adjust-chrome hidden" aria-label="悬浮窗交互调整框">
+        <div id="overlayDragBar" class="ov-drag-bar">
+          <span class="ov-drag-title">外框解锁态 · 拖动小地图移动位置、拖四角调大小，完成后点击「锁定外框」或按热键/点浮钮</span>
+          <div class="ov-inline-controls">
+            <label class="ov-inline-label">罗盘Y
+              <button id="btnOverlayCompassUp" class="btn-mini" type="button" title="上移 1px">-1px</button>
+              <span id="lblOverlayCompassYInline" class="ov-inline-val">44px</span>
+              <button id="btnOverlayCompassDown" class="btn-mini" type="button" title="下移 1px">+1px</button>
+            </label>
+            <label class="ov-inline-label">透明
+              <input id="rangeOverlayInlineOpacity" type="range" min="25" max="100" step="1" value="92" class="range-input ov-inline-range">
+              <span id="lblOverlayInlineOpacity" class="ov-inline-val">92%</span>
+            </label>
+            <button id="btnOverlayFitMonitor" class="btn-mini" type="button">铺满主屏</button>
+            <button id="btnOverlayOpenSettings" class="btn-mini" type="button">完整设置</button>
+            <button id="btnOverlayLockNow" class="btn-mini btn-accent" type="button">锁定外框（内图可拖）</button>
+          </div>
+        </div>
+        <div class="ov-resize-handle ov-resize-n" data-resize="n"></div>
+        <div class="ov-resize-handle ov-resize-s" data-resize="s"></div>
+        <div class="ov-resize-handle ov-resize-e" data-resize="e"></div>
+        <div class="ov-resize-handle ov-resize-w" data-resize="w"></div>
+        <div class="ov-resize-handle ov-resize-nw" data-resize="nw"></div>
+        <div class="ov-resize-handle ov-resize-ne" data-resize="ne"></div>
+        <div class="ov-resize-handle ov-resize-sw" data-resize="sw"></div>
+        <div class="ov-resize-handle ov-resize-se" data-resize="se"></div>
+      </div>
+
+      <!-- 浏览器直接打开 ?mode=overlay 时的轻量恢复控制 -->
+      <div id="overlayStandaloneControls" class="overlay-standalone-controls hidden">
+        <button id="btnStandaloneAdjust" class="btn-mini" type="button">调整布局</button>
+        <button id="btnStandaloneExit" class="btn-mini" type="button">返回完整面板</button>
+      </div>
+
+      <!-- 顶部非侵入式 8111 代理拦截自检提示条 -->
+      <div id="proxyWarnBanner" class="proxy-warn-banner hidden" role="status">
+        <span id="proxyWarnText" class="proxy-warn-text">检测到 127.0.0.1:8111 疑似被代理接管，请将 127.0.0.1 加入 Steam++ / Clash 等工具的绕过白名单。</span>
+        <div class="proxy-warn-actions">
+          <button id="btnProxyRecheck" class="btn-mini btn-warn" type="button">重新检测</button>
+          <button id="btnDismissProxyWarn" class="btn-mini" type="button" title="暂时关闭">×</button>
+        </div>
+      </div>
 
       <!-- 左上角地图与临时路标紧凑信息条 -->
       <div id="mapInfoPill" class="hud-pill top-left">
         <span id="hudStatusDot" class="status-dot standby"></span>
         <span id="hudMapName" class="hud-map-name">等待对局…</span>
         <span id="hudMatchBadge" class="badge badge-muted">待机</span>
+        <span id="hudSubModeBadge" class="badge badge-muted hidden">陆战</span>
+        <span id="hudLayoutBadge" class="badge badge-muted hidden">支配</span>
+        <span id="sourceAlertBadge" class="badge badge-delay hidden" title="8111 端口无数据或被拦截">8111 异常</span>
         <span id="hudZoomLabel" class="hud-zoom">100%</span>
         <span id="hudWaypointWrap" class="hud-waypoint hidden">
           <span class="sep">|</span>
@@ -34,27 +110,24 @@
         [H] 显示面板
       </button>
 
-      <!-- 运行时网卡探测：手机真正可用的访问地址（可复制 / 二维码） -->
-      <div id="netInfoBar" class="netinfo-bar hidden">
-        <span class="netinfo-label">手机访问</span>
-        <button id="netPrimaryUrl" class="netinfo-url" type="button" title="点击复制">--</button>
-        <button id="btnNetCopy" class="btn-mini" type="button">复制</button>
-        <button id="btnNetOthers" class="btn-mini hidden" type="button">其他地址</button>
-        <button id="btnNetQr" class="btn-mini hidden" type="button">二维码</button>
-        <button id="btnNetRefresh" class="btn-mini" type="button" title="重新探测网卡">刷新</button>
-        <div id="netOthersList" class="netinfo-list hidden"></div>
-        <div id="netQrPanel" class="netinfo-qr hidden">
-          <div id="netQrTarget" class="netinfo-qr-target"></div>
-          <span class="netinfo-qr-hint">手机扫码打开</span>
-        </div>
-      </div>
-
       <!-- 左下角低调速度遥测 HUD -->
       <div id="telemetryHud" class="telemetry-hud">
-        <span class="telemetry-label">速度</span>
+        <span id="hudSpeedLabel" class="telemetry-label">速度</span>
         <span id="hudSpeedValue" class="telemetry-value">--</span>
         <span class="telemetry-unit">km/h</span>
         <span id="hudGearBadge" class="telemetry-gear hidden">G-</span>
+        <span id="hudAltWrap" class="telemetry-subwrap hidden">
+          <span id="hudAltLabel" class="telemetry-label">ALT</span>
+          <span id="hudAltValue" class="telemetry-subval">--m</span>
+        </span>
+        <span id="hudClimbWrap" class="telemetry-subwrap hidden">
+          <span class="telemetry-label">爬升</span>
+          <span id="hudClimbValue" class="telemetry-subval">--</span>
+        </span>
+        <span id="hudThrottleWrap" class="telemetry-subwrap hidden">
+          <span id="hudThrottleLabel" class="telemetry-label">油门</span>
+          <span id="hudThrottleValue" class="telemetry-subval">--%</span>
+        </span>
       </div>
 
       <!-- 右下角目标定位与方位 HUD（锁定敌军/标记/路标时显示） -->
@@ -101,6 +174,7 @@
           </div>
           <h2>等待进入对局</h2>
           <p id="standbySubtitle">正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。</p>
+          <p id="standbyAlert" class="standby-alert hidden"></p>
           <div class="standby-actions">
             <button id="btnPreviewMaps" class="btn btn-secondary">离线预览 / 编辑预设走线</button>
           </div>
@@ -113,6 +187,12 @@
             <span class="standby-lan-label">手机/平板同局域网访问：</span>
             <button id="btnCopyLanUrl" class="standby-lan-link" type="button" title="点击复制局域网访问链接"></button>
             <button id="btnSwitchLanUrl" class="btn-mini hidden" type="button" title="切换其他局域网地址">切换</button>
+            <button id="btnStandbyLanQr" class="btn-mini" type="button" title="显示手机扫码二维码">二维码</button>
+            <button id="btnStandbyLanRefresh" class="btn-mini" type="button" title="重新探测网卡">刷新</button>
+            <div id="standbyLanQrPanel" class="standby-lan-qr hidden">
+              <div id="standbyLanQrTarget" class="netinfo-qr-target"></div>
+              <span class="netinfo-qr-hint">手机扫码打开</span>
+            </div>
           </div>
           <div class="standby-tips tips-touch">
             <span><b>单指拖拽</b> 平移 · <b>双指捏合</b> 缩放</span>
@@ -153,7 +233,7 @@
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand-title" id="sidebarBrandTitle">
-          <span class="brand-accent" id="brandAccentText">战雷</span> 战术面板 <span class="brand-ver">v2.0</span>
+          <span class="brand-accent" id="brandAccentText">战雷</span> 战术面板 <span class="brand-ver">v2.1</span>
         </div>
         <div class="header-actions">
           <span id="pollRateBadge" class="badge badge-cyan">8 Hz</span>
@@ -234,16 +314,45 @@
             <button id="btnOpenHistory" class="btn btn-primary" type="button"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 13h12M4 10V7m4 3V4m4 6V6"/></svg><span>评分与走势</span></button>
             <button id="btnSettleMatch" class="btn btn-secondary" type="button" title="手动结算当前对局并生成打分">结算本局</button>
           </div>
+          <button id="btnOpenAiHubSidebar" class="btn btn-secondary full-width spaced-top ai-hub-entry-btn" type="button" title="配置文本复盘与多模态识图 OpenAI 兼容模型中心">
+            <span id="aiHubStatusDot" class="ai-hub-dot off"></span>
+            <span>AI 模型中心（文本 / 识图 API Hub）</span>
+          </button>
           <div id="sidebarLanBox" class="sidebar-lan-box hidden">
             <div class="sidebar-lan-head">
               <span class="sidebar-lan-title">手机 / 热点访问地址</span>
               <div class="sidebar-lan-ops">
                 <button id="btnSidebarSwitchLan" class="btn-mini hidden" type="button" title="切换其他网卡地址">切换</button>
+                <button id="btnSidebarLanQr" class="btn-mini" type="button" title="显示手机扫码二维码">二维码</button>
+                <button id="btnSidebarLanOthers" class="btn-mini hidden" type="button" title="查看其他检测到的网卡地址">其他</button>
                 <button id="btnSidebarRefreshLan" class="btn-mini" type="button" title="刷新热点/USB共享地址">刷新</button>
               </div>
             </div>
             <button id="btnSidebarCopyLan" class="standby-lan-link sidebar-lan-copy" type="button" title="点击复制手机访问地址"></button>
+            <div id="sidebarLanQrPanel" class="sidebar-lan-qr hidden">
+              <div id="sidebarLanQrTarget" class="netinfo-qr-target"></div>
+              <span class="netinfo-qr-hint">手机扫码打开</span>
+            </div>
+            <div id="sidebarLanOthersList" class="sidebar-lan-others hidden"></div>
           </div>
+        </section>
+
+        <!-- 1b. V3.0 桌面透明穿透悬浮窗控制 -->
+        <section id="overlayControlCard" class="panel-card">
+          <div class="panel-title">
+            <span>桌面透明悬浮窗 (V3.0)</span>
+            <span id="overlayStatusBadge" class="badge badge-muted">未启动</span>
+          </div>
+          <div id="sidebarOverlayFullscreenHint" class="overlay-warn-mini hidden">
+            检测到游戏为独占全屏，建议切为「无边框窗口模式」以免遮挡悬浮窗。
+          </div>
+          <div class="btn-grid-2">
+            <button id="btnToggleDesktopOverlay" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
+            <button id="btnOpenOverlaySettings" class="btn btn-secondary" type="button">热键与 HUD 设置</button>
+          </div>
+          <button id="btnOpenWebOverlay" class="btn btn-secondary full-width spaced-top" type="button" title="在独立浏览器标签页打开纯净叠加视图 (?mode=overlay)">
+            打开网页纯净叠加视图
+          </button>
         </section>
 
         <!-- 2. 地图识别与绑定 -->
@@ -303,6 +412,42 @@
               <button type="button" class="strategy-btn" data-air-mode="on">强制开启</button>
               <button type="button" class="strategy-btn" data-air-mode="off">关闭</button>
             </div>
+            <div class="checkbox-grid spatial-checks spaced-top">
+              <label class="switch-label compact" for="chkShowAirEnvelopes">
+                <input type="checkbox" id="chkShowAirEnvelopes" checked>
+                <span>导弹包线环</span>
+              </label>
+              <label class="switch-label compact" for="chkShowNotchGuides">
+                <input type="checkbox" id="chkShowNotchGuides" checked>
+                <span>3-9点切向线</span>
+              </label>
+              <label class="switch-label compact" for="chkShowAirThreatBand">
+                <input type="checkbox" id="chkShowAirThreatBand" checked>
+                <span>双黄线威胁带</span>
+              </label>
+              <label class="switch-label compact" for="chkShowCasCorridors">
+                <input type="checkbox" id="chkShowCasCorridors" checked>
+                <span>CAS 进入通道</span>
+              </label>
+            </div>
+            <div class="air-band-controls">
+              <div class="alert-range-row">
+                <span class="alert-range-label">带宽度</span>
+                <input type="range" id="rangeAirBandWidth" min="4" max="30" step="1" value="12" class="range-input">
+                <span id="lblAirBandWidth" class="alert-range-val">12%</span>
+              </div>
+              <div class="alert-range-row">
+                <span class="alert-range-label">带偏移</span>
+                <input type="range" id="rangeAirBandOffset" min="-30" max="30" step="1" value="0" class="range-input">
+                <span id="lblAirBandOffset" class="alert-range-val">0%</span>
+                <button id="btnResetAirBand" class="btn-mini" type="button" title="重置双黄线宽度与偏移 (Shift+\)">归中</button>
+              </div>
+              <div class="meta-line air-band-hotkey-hint">快捷键：Shift+[ / ] 偏移 · Shift+- / = 宽度 · Shift+\ 归中</div>
+            </div>
+            <div class="air-loadout-entry-row">
+              <button id="btnOpenAirLoadoutModal" class="btn-mini btn-accent" type="button">空战机型与导弹数据管理</button>
+              <span id="airLoadoutCurrentBadge" class="badge badge-muted">未在固定翼空战</span>
+            </div>
           </div>
           <div class="alert-config-block">
             <div class="toggle-row">
@@ -313,9 +458,9 @@
               <div class="alert-sound-controls">
                 <label class="switch-label compact" for="chkAllyLossSound">
                   <input type="checkbox" id="chkAllyLossSound" checked>
-                  <span>声音</span>
+                  <span>阵亡音</span>
                 </label>
-                <button id="btnTestAlertSound" class="btn-mini" type="button" title="试听警示音并激活浏览器音频">试听</button>
+                <button id="btnAudioMuteAll" class="btn-mini" type="button" title="一键静音所有空间方位音频">静音</button>
               </div>
             </div>
             <div class="alert-range-row">
@@ -333,6 +478,50 @@
               <div class="danger-mode-seg" id="dangerZoneModeSeg">
                 <button type="button" class="strategy-btn active" data-danger-mode="intersect" title="以残骸点画圆，提取重叠交集并将相邻交集聚簇合并（随时间渐隐）">交集合并</button>
                 <button type="button" class="strategy-btn" data-danger-mode="circle" title="原版大圆高危区画法（随时间渐隐）">原版大圆</button>
+              </div>
+            </div>
+
+            <div class="spatial-audio-box">
+              <div class="alert-range-row">
+                <span class="alert-range-label">总音量</span>
+                <input type="range" id="rangeAudioVolume" min="0" max="100" step="5" value="75" class="range-input">
+                <span id="lblAudioVolume" class="alert-range-val">75%</span>
+              </div>
+              <div class="checkbox-grid spatial-checks">
+                <label class="switch-label compact" for="chkDangerZoneSound">
+                  <input type="checkbox" id="chkDangerZoneSound" checked>
+                  <span>高危区警戒音</span>
+                </label>
+                <label class="switch-label compact" for="chkFlightAlertSound">
+                  <input type="checkbox" id="chkFlightAlertSound" checked>
+                  <span>飞行安全告警</span>
+                </label>
+                <label class="switch-label compact" for="chkVoiceAlert">
+                  <input type="checkbox" id="chkVoiceAlert">
+                  <span>轻量语音播报</span>
+                </label>
+              </div>
+              <div class="spatial-mode-row">
+                <select id="selAudioOutputMode" class="select-input select-compact" title="全局多端防重出声策略">
+                  <option value="auto_single">智能单端出声（推荐）</option>
+                  <option value="all">多端同时出声</option>
+                </select>
+                <select id="selAudioLocalOverride" class="select-input select-compact" title="仅控制当前设备/标签页的出声策略">
+                  <option value="auto">本端：跟随智能</option>
+                  <option value="force_on">本端：强制出声</option>
+                  <option value="force_mute">本端：单独静音</option>
+                </select>
+              </div>
+              <div id="lblAudioOutputStatus" class="meta-line spatial-status-line">当前状态：本标签页单端出声</div>
+              <div class="spatial-test-row">
+                <span class="alert-range-label">方位试听</span>
+                <div class="spatial-test-btns">
+                  <button id="btnTestAudioLeft" class="btn-mini" type="button" title="左声道 -90° 试听">◀ 左</button>
+                  <button id="btnTestAudioCenter" class="btn-mini" type="button" title="正前 0° 试听">● 中</button>
+                  <button id="btnTestAudioRight" class="btn-mini" type="button" title="右声道 +90° 试听">右 ▶</button>
+                  <button id="btnTestAudioBack" class="btn-mini" type="button" title="后方 180° 试听">后 ▼</button>
+                  <button id="btnTestAudioFlight" class="btn-mini" type="button" title="试听飞行告警音（拉起，拉起，拉起）">飞行</button>
+                </div>
               </div>
             </div>
           </div>
@@ -429,22 +618,14 @@
         <!-- 6. 快捷操作指南 -->
         <section class="panel-card shortcuts-card">
           <div class="panel-title">操作提示</div>
-          <ul class="shortcut-list tips-pc">
-            <li><b>滚轮</b>：光标为中心缩放</li>
-            <li><b>左键拖拽</b>：平移地图（双击复位）</li>
-            <li><b>点击敌军/标记</b>：锁定目标方位（点空白取消）</li>
-            <li><b>Tab / Shift+Tab</b>：循环切换目标方位</li>
-            <li><b>小键盘 + - /（或 4 1 0）</b>：切换/取消目标锁定</li>
-            <li><b>Ctrl+左键 / 中键</b>：放置临时战术路标</li>
-            <li><b>H</b>：隐藏/显示右侧控制栏　<b>N</b>：车头朝上</li>
-            <li><b>F</b>：全屏　<b>R</b>：复位　<b>C</b>：清除路标</li>
-          </ul>
-          <ul class="shortcut-list tips-touch">
-            <li><b>单指拖拽</b>：平移地图</li>
-            <li><b>双指捏合</b>：缩放地图</li>
-            <li><b>轻点敌军/标记</b>：锁定目标与相对方位</li>
-            <li><b>长按地图 0.5 秒</b>：设置 / 清除临时路标</li>
-            <li><b>右上角按钮</b>：收起或展开控制面板</li>
+          <ul class="shortcut-list compact">
+            <li><b>平移</b> 拖拽 · <b>缩放</b> 滚轮 / 双指 · <b>双击</b> 复位</li>
+            <li><b>锁定</b> 点敌军或标记（点空白取消）</li>
+            <li><b>标点</b> 长按 0.5 秒，或 Ctrl+左键 / 中键；<b>C</b> 清除</li>
+            <li><b>切换目标</b> Tab · 小键盘 <b>+ - /</b>（或 <b>4 1 0</b>）</li>
+            <li><b>面板</b> <b>H</b> 收起/展开（手机右上角）· <b>F</b> 全屏 · <b>R</b> 复位</li>
+            <li><b>绘制</b> 「进入绘制」/「标绘」，空格拖动，<b>Esc</b> 退出</li>
+            <li><b>热键</b> 小键盘全局生效，可 <b>--no-hotkeys</b> 关闭</li>
           </ul>
         </section>
 
@@ -452,13 +633,13 @@
         <footer class="sidebar-footer-card">
           <div class="footer-actions-row">
             <button id="btnOneClickWin" class="btn-mini btn-win-egg" type="button" title="获取永久 100% 胜率终极方案"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2h6v4a3 3 0 0 1-6 0V2ZM3 3h2v2.5A2 2 0 0 1 3 3Zm10 0h-2v2.5A2 2 0 0 0 13 3ZM8 9v3m-2.5 2h5"/></svg><span>一键获胜</span></button>
-            <button id="btnAboutModal" class="btn-mini" type="button">关于 v2.0</button>
+            <button id="btnAboutModal" class="btn-mini" type="button">关于 v2.1</button>
           </div>
           <div class="footer-attribution">
             走线攻略原作者 <b>@木炉</b> · 上游数据 <b>Treasure</b>
           </div>
           <div class="footer-disclaimer">
-            v2.0 Go 单文件版 · 纯个人折腾分享，不承诺长期维护
+            v2.1 Go 单文件版 · 纯个人折腾分享，不承诺长期维护
           </div>
         </footer>
       </div>
@@ -517,11 +698,11 @@
     </div>
   </div>
 
-  <!-- 关于 v2.0 声明弹窗 -->
+  <!-- 关于 v2.1 声明弹窗 -->
   <div id="aboutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <span id="aboutModalTitle" class="modal-title">关于 战雷战术面板 v2.0 (Go 单文件版)</span>
+        <span id="aboutModalTitle" class="modal-title">关于 战雷战术面板 v2.1 (Go 单文件版)</span>
         <button id="btnCloseAboutModal" class="icon-btn" title="关闭">×</button>
       </div>
       <p class="modal-desc">本版本纯粹是个人想做、顺便消耗模型额度折腾的自用/分享小版本，基于官方只读 <code>8111</code> 接口运行，不读内存、不注入。</p>
@@ -622,24 +803,372 @@
         </div>
       </details>
 
-      <details class="ai-config-details">
-        <summary>外部大模型接口配置（可选，仅本工具主动请求，不对外提供服务）</summary>
-        <div class="ai-config-body">
-          <label class="switch-label">
-            <input type="checkbox" id="chkAiEnabled">
-            <span>启用自定义 AI 综合历史走势打分与评语</span>
-          </label>
-          <div class="ai-field-grid">
-            <input type="text" id="inputAiBaseUrl" class="text-input" placeholder="Base URL（如 https://api.openai.com/v1）">
-            <input type="password" id="inputAiApiKey" class="text-input" placeholder="API Key（留空则保留已存密钥）">
-            <input type="text" id="inputAiModel" class="text-input" placeholder="Model（如 gpt-4o-mini / deepseek-chat）">
+      <div class="ai-hub-summary-bar">
+        <div class="ai-hub-summary-info">
+          <span class="ai-hub-summary-title">统一多模型 API Hub</span>
+          <span id="historyAiHubStatus" class="meta-line">文本未启用（使用规则打分） · 识图未启用</span>
+        </div>
+        <button id="btnOpenAiHubFromHistory" class="btn btn-secondary" type="button">打开 API Hub 配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- V3.0 统一多模型 API Hub 弹窗（OpenAI 兼容接口中心） -->
+  <div id="aiHubModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiHubModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <span id="aiHubModalTitle" class="modal-title">统一多模型 API Hub（OpenAI 兼容接口中心）</span>
+        <button id="btnCloseAiHubModal" class="icon-btn" title="关闭">×</button>
+      </div>
+      <p class="modal-desc">支持 DeepSeek、Gemini OpenAI 兼容层、OpenRouter 及本地 Ollama；API Key 仅在本地加密持久化存储（DPAPI / AES-GCM），不会回传明文或写入导出日志。</p>
+
+      <div class="ai-hub-grid">
+        <!-- 槽位 1：文本模型 -->
+        <div class="ai-slot-card">
+          <div class="ai-slot-header">
+            <span class="ai-slot-title">1. 文本模型槽位（局后 AI 锐评与战报复盘）</span>
+            <label class="switch-label compact" for="chkHubTextEnabled">
+              <input type="checkbox" id="chkHubTextEnabled">
+              <span>启用</span>
+            </label>
           </div>
-          <div class="ai-save-row">
-            <span id="aiKeyStatusText" class="meta-line">当前未配置 API Key（使用内置确定性规则打分）</span>
-            <button id="btnSaveAiConfig" class="btn btn-secondary" type="button">保存 AI 配置</button>
+          <div class="ai-slot-fields">
+            <label class="ai-field-label">服务预设
+              <select id="selHubTextPreset" class="select-input">
+                <option value="deepseek">DeepSeek</option>
+                <option value="gemini">Gemini (OpenAI 兼容)</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="openai">OpenAI / 中转</option>
+                <option value="ollama">本地 Ollama</option>
+                <option value="custom">自定义兼容</option>
+              </select>
+            </label>
+            <label class="ai-field-label">Base URL
+              <input type="text" id="inputHubTextBaseUrl" class="text-input" placeholder="https://api.openai.com/v1">
+            </label>
+            <label class="ai-field-label">API Key
+              <input type="password" id="inputHubTextApiKey" class="text-input" placeholder="留空则保留已存密钥">
+            </label>
+            <label class="ai-field-label">模型名 (Model)
+              <input type="text" id="inputHubTextModel" class="text-input" placeholder="gpt-4o-mini / deepseek-chat">
+            </label>
+          </div>
+          <div class="ai-slot-footer">
+            <span id="lblHubTextStatus" class="meta-line">未保存密钥</span>
+            <button id="btnTestHubText" class="btn-mini btn-accent" type="button">连通性测试</button>
+          </div>
+          <div id="lblHubTextTestResult" class="ai-test-result"></div>
+        </div>
+
+        <!-- 槽位 2：多模态识图模型 -->
+        <div class="ai-slot-card">
+          <div class="ai-slot-header">
+            <span class="ai-slot-title">2. 多模态识图槽位（BYOK · 预留小地图识图）</span>
+            <label class="switch-label compact" for="chkHubVisionEnabled">
+              <input type="checkbox" id="chkHubVisionEnabled">
+              <span>启用</span>
+            </label>
+          </div>
+          <label class="switch-label spaced-bottom" for="chkHubVisionReuse">
+            <input type="checkbox" id="chkHubVisionReuse">
+            <span>一键复用文本模型 Base URL 与 API Key</span>
+          </label>
+          <div class="ai-slot-fields">
+            <label class="ai-field-label">服务预设
+              <select id="selHubVisionPreset" class="select-input">
+                <option value="gemini">Gemini (OpenAI 兼容)</option>
+                <option value="openrouter">OpenRouter</option>
+                <option value="openai">OpenAI / 中转</option>
+                <option value="ollama">本地 Ollama (VL)</option>
+                <option value="deepseek">DeepSeek</option>
+                <option value="custom">自定义兼容</option>
+              </select>
+            </label>
+            <label class="ai-field-label">Base URL
+              <input type="text" id="inputHubVisionBaseUrl" class="text-input" placeholder="https://generativelanguage.googleapis.com/v1beta/openai">
+            </label>
+            <label class="ai-field-label">API Key
+              <input type="password" id="inputHubVisionApiKey" class="text-input" placeholder="留空则保留已存密钥">
+            </label>
+            <label class="ai-field-label">视觉模型名 (Model)
+              <input type="text" id="inputHubVisionModel" class="text-input" placeholder="gemini-2.5-flash / gpt-4o-mini">
+            </label>
+          </div>
+          <div class="ai-slot-footer">
+            <span id="lblHubVisionStatus" class="meta-line">未保存密钥</span>
+            <button id="btnTestHubVision" class="btn-mini btn-accent" type="button">识图连通性测试</button>
+          </div>
+          <div id="lblHubVisionTestResult" class="ai-test-result"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnCloseAiHubFooter" class="btn btn-secondary" type="button">关闭</button>
+        <button id="btnSaveAiHub" class="btn btn-primary" type="button">加密保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- V3.0 空战机型与导弹包线数据管理弹窗 -->
+  <div id="airLoadoutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="airLoadoutModalTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <span id="airLoadoutModalTitle" class="modal-title">空战机型与导弹包线数据管理</span>
+        <button id="btnCloseAirLoadoutModal" class="icon-btn" title="关闭">×</button>
+      </div>
+      <p class="modal-desc">优先级：<b>玩家自定义库</b> &gt; <b>内置主流战机预设库</b> &gt; <b>时代/速度兜底</b>；自定义数据持久化至 <code>user_extensions/air_loadouts.json</code>。</p>
+
+      <div class="ai-hub-grid">
+        <!-- 方式一：极简手动表单 -->
+        <div class="ai-slot-card">
+          <div class="ai-slot-header">
+            <span class="ai-slot-title">方式一：手动配置导弹包线</span>
+            <button id="btnAirUseCurrentModel" class="btn-mini" type="button" title="带入当前 8111 识别到的飞机代号">带入当前机型</button>
+          </div>
+          <input type="hidden" id="inputAirPresetId">
+          <div class="ai-slot-fields">
+            <label class="ai-field-label">飞机代号（如 f_16c / su_27sm）
+              <input type="text" id="inputAirModelKey" class="text-input" placeholder="如 f_16c">
+            </label>
+            <label class="ai-field-label">显示名称（可选）
+              <input type="text" id="inputAirDisplayName" class="text-input" placeholder="如 F-16C Block 50">
+            </label>
+            <label class="ai-field-label">挂载预设名称
+              <input type="text" id="inputAirPresetName" class="text-input" placeholder="如 AIM-120 + AIM-9M">
+            </label>
+            <div class="btn-grid-2">
+              <label class="ai-field-label">内圈 NEZ/格斗半径（米）
+                <input type="number" id="inputAirInnerRadius" class="text-input" min="100" max="150000" step="100" value="3800">
+              </label>
+              <label class="ai-field-label">外圈中距弹射程（米）
+                <input type="number" id="inputAirOuterRadius" class="text-input" min="100" max="150000" step="500" value="30000">
+              </label>
+            </div>
+          </div>
+          <div class="ai-slot-footer">
+            <span class="meta-line">单位：米（1 km = 1000 m）</span>
+            <button id="btnSaveAirPreset" class="btn btn-primary" type="button">保存入库</button>
           </div>
         </div>
-      </details>
+
+        <!-- 方式二：截图 AI 自动识别 -->
+        <div class="ai-slot-card">
+          <div class="ai-slot-header">
+            <span class="ai-slot-title">方式二：面板截图 AI 自动识别（BYOK）</span>
+            <button id="btnAirJumpToAiHub" class="btn-mini btn-warn hidden" type="button">去配置识图模型</button>
+          </div>
+          <div id="airVisionDropZone" class="air-vision-dropzone">
+            <div class="air-vision-drop-text">拖拽游戏内「飞机属性卡 / 导弹挂载卡」截图到此处，或弹窗打开时直接 <b>Ctrl+V</b> 粘贴截图</div>
+            <button id="btnPickAirVisionFile" class="btn btn-secondary" type="button">选择截图文件</button>
+            <input id="inputAirVisionFile" type="file" accept="image/*" class="hidden">
+          </div>
+          <div id="lblAirVisionStatus" class="ai-test-result">复用 API Hub「多模态识图槽位」自动提取型号与射程并回填左侧表单</div>
+        </div>
+      </div>
+
+      <!-- 玩家自定义库与内置预设库 -->
+      <div class="air-libs-grid">
+        <div class="air-lib-panel">
+          <div class="air-lib-head">
+            <span>玩家自定义库（<code>user_extensions/air_loadouts.json</code>）</span>
+            <div class="air-lib-actions">
+              <button id="btnExportAirLoadouts" class="btn-mini" type="button">导出备份</button>
+              <button id="btnImportAirLoadouts" class="btn-mini" type="button">导入恢复</button>
+              <input id="inputAirImportFile" type="file" accept="application/json,.json" class="hidden">
+            </div>
+          </div>
+          <div id="airUserLibraryList" class="air-lib-list"></div>
+        </div>
+        <div class="air-lib-panel">
+          <div class="air-lib-head">
+            <span>内置主流战机预设库（10国顶喷/次顶喷）</span>
+            <input type="text" id="inputAirBuiltinSearch" class="text-input air-builtin-search" placeholder="筛选机型/国家…">
+          </div>
+          <div id="airBuiltinLibraryList" class="air-lib-list"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnCloseAirLoadoutFooter" class="btn btn-secondary" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- V3.0 桌面悬浮窗、热键、罗盘与成就亮牌设置弹窗 -->
+  <div id="overlaySettingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="overlaySettingsTitle">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <span id="overlaySettingsTitle" class="modal-title">桌面透明悬浮窗 · 热键、罗盘与成就亮牌设置</span>
+        <button id="btnCloseOverlayModal" class="icon-btn" title="关闭">×</button>
+      </div>
+
+      <div id="overlayFullscreenWarn" class="overlay-fullscreen-warn hidden" role="status">
+        <div id="overlayFullscreenWarnText" class="overlay-fullscreen-warn-text">
+          检测到《战争雷霆》正处于独占全屏模式，系统置顶悬浮窗可能被遮挡；建议在游戏图像设置中切换为「无边框窗口模式（Fullscreen Window）」。
+        </div>
+        <div class="overlay-fullscreen-warn-actions">
+          <button id="btnRecheckFullscreen" class="btn-mini btn-warn" type="button">重新检测</button>
+          <button id="btnDismissFullscreenWarn" class="btn-mini" type="button">已知晓</button>
+        </div>
+      </div>
+
+      <div class="overlay-settings-grid">
+        <div class="overlay-settings-box">
+          <div class="overlay-settings-subtitle">悬浮窗宿主与状态控制</div>
+          <div class="btn-grid-2">
+            <button id="btnModalOverlayStartStop" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
+            <button id="btnModalOverlayFitMonitor" class="btn btn-secondary" type="button">铺满主显示器</button>
+          </div>
+          <div class="btn-grid-2 spaced-top">
+            <button id="btnModalOverlayToggleVisible" class="btn btn-secondary" type="button" disabled>隐藏悬浮窗</button>
+            <button id="btnModalOverlayToggleInteractive" class="btn btn-secondary" type="button" disabled>解锁外框（调位置大小）</button>
+          </div>
+          <div class="alert-range-row spaced-top">
+            <span class="alert-range-label">整体透明度</span>
+            <input id="rangeOverlayOpacity" type="range" min="25" max="100" step="1" value="92" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputOverlayOpacity" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="92" aria-label="整体透明度">
+              <span class="ov-num-unit">%</span>
+            </span>
+          </div>
+          <div class="toggle-row spaced-top">
+            <label class="switch-label" for="chkFloatButtonEnabled">
+              <input type="checkbox" id="chkFloatButtonEnabled" checked>
+              <span>显示独立桌面外框锁定浮钮（左键锁/解锁外框 · 拖动移位 · 右键显隐）</span>
+            </label>
+            <button id="btnResetFloatButtonPos" class="btn-mini" type="button">复位位置</button>
+          </div>
+        </div>
+
+        <div class="overlay-settings-box">
+          <div class="overlay-settings-subtitle">系统级全局热键（支持 64 键紧凑键盘与鼠标侧键）</div>
+          <div class="hotkey-row">
+            <div class="hotkey-meta">
+              <span class="hotkey-name">热键 1 · 显示/隐藏悬浮窗</span>
+              <span id="lblHotkey1" class="badge badge-cyan">Alt+O</span>
+            </div>
+            <button id="btnRecordHotkey1" class="btn-mini" type="button">重新录制热键</button>
+          </div>
+          <div class="hotkey-chips">
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="visible" data-alt="1" data-key="KeyO">Alt+O</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="visible" data-alt="1" data-key="Backquote">Alt+`</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="visible" data-key="Mouse4">侧键4</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="visible" data-key="Mouse5">侧键5</button>
+          </div>
+
+          <div class="hotkey-row spaced-top">
+            <div class="hotkey-meta">
+              <span class="hotkey-name">热键 2 · 锁定外框（内图可拖）/ 解锁外框（调位置大小）</span>
+              <span id="lblHotkey2" class="badge badge-cyan">Alt+L</span>
+            </div>
+            <button id="btnRecordHotkey2" class="btn-mini" type="button">重新录制热键</button>
+          </div>
+          <div class="hotkey-chips">
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="interactive" data-alt="1" data-key="KeyL">Alt+L</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="interactive" data-alt="1" data-key="BracketLeft">Alt+[</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="interactive" data-alt="1" data-key="Mouse4">Alt+侧键4</button>
+            <button class="btn-mini hotkey-preset-chip" type="button" data-target="interactive" data-key="Mouse5">侧键5</button>
+          </div>
+        </div>
+
+        <div class="overlay-settings-box">
+          <div class="overlay-settings-subtitle">顶部罗盘航标与小地图布局</div>
+          <label class="switch-label" for="chkOverlayMinimapEnabled">
+            <input type="checkbox" id="chkOverlayMinimapEnabled" checked>
+            <span>启用桌面透明战术小地图悬浮窗</span>
+          </label>
+          <label class="switch-label" for="chkOverlayMinimapHideStandby">
+            <input type="checkbox" id="chkOverlayMinimapHideStandby">
+            <span>待机未进图时自动隐藏小地图</span>
+          </label>
+          <label class="switch-label" for="chkOverlayCompassEnabled">
+            <input type="checkbox" id="chkOverlayCompassEnabled" checked>
+            <span>启用屏幕顶部罗盘条（陆战前瞻 / 空战爬升与机场返航）</span>
+          </label>
+          <label class="switch-label" for="chkOverlayCompassHideStandby">
+            <input type="checkbox" id="chkOverlayCompassHideStandby">
+            <span>待机未进图时自动隐藏顶部罗盘</span>
+          </label>
+          <div class="alert-range-row">
+            <span class="alert-range-label">罗盘视野</span>
+            <input id="rangeCompassFov" type="range" min="80" max="160" step="5" value="120" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputCompassFov" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="120" aria-label="罗盘视野">
+              <span class="ov-num-unit">°</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">垂直偏移</span>
+            <button id="btnCompassNudgeUp" class="btn-mini" type="button">-1px</button>
+            <input id="rangeCompassOffsetY" type="range" min="-40" max="300" step="1" value="44" class="range-input">
+            <button id="btnCompassNudgeDown" class="btn-mini" type="button">+1px</button>
+            <span class="ov-num-field">
+              <input id="inputCompassOffsetY" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="44" aria-label="垂直偏移">
+              <span class="ov-num-unit">px</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">小地图尺寸</span>
+            <input id="rangeMinimapSize" type="range" min="160" max="720" step="8" value="320" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputMinimapSize" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="320" aria-label="小地图尺寸">
+              <span class="ov-num-unit">px</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">右边距 X</span>
+            <input id="rangeMinimapX" type="range" min="-200" max="2400" step="1" value="18" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputMinimapX" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="18" aria-label="右边距 X">
+              <span class="ov-num-unit">px</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">底边距 Y</span>
+            <input id="rangeMinimapY" type="range" min="-200" max="1600" step="1" value="18" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputMinimapY" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="18" aria-label="底边距 Y">
+              <span class="ov-num-unit">px</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">底图透明</span>
+            <input id="rangeMinimapOpacity" type="range" min="25" max="100" step="1" value="88" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputMinimapOpacity" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="88" aria-label="底图透明">
+              <span class="ov-num-unit">%</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="overlay-settings-box">
+          <div class="overlay-settings-subtitle">实时成就穿透亮牌组件</div>
+          <div class="toggle-row">
+            <label class="switch-label" for="chkAchievementEnabled">
+              <input type="checkbox" id="chkAchievementEnabled" checked>
+              <span>启用全局成就穿透亮牌（主地图隐藏时仍可独立弹出）</span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <label class="switch-label" for="chkAchievementSound">
+              <input type="checkbox" id="chkAchievementSound" checked>
+              <span>开启轻微金属提示音</span>
+            </label>
+            <select id="selAchievementPosition" class="select-input select-compact">
+              <option value="top-center">罗盘正下方安全区</option>
+              <option value="top-right">屏幕右上角安全区</option>
+            </select>
+          </div>
+          <div class="btn-grid-2 spaced-top">
+            <button id="btnPreviewAchNormal" class="btn btn-secondary" type="button">测试亮牌预览 (Normal)</button>
+            <button id="btnPreviewAchLegendary" class="btn btn-primary" type="button">测试亮牌预览 (Legendary)</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnCloseOverlayModalFooter" class="btn btn-secondary" type="button">关闭</button>
+      </div>
     </div>
   </div>
 
@@ -649,6 +1178,14 @@
   <script src="/js/map_canvas.js"></script>
   <script src="/js/route_editor.js"></script>
   <script src="/js/share_code.js"></script>
+  <script src="/js/compass_bar.js"></script>
+  <script src="/js/flight_hud.js"></script>
+  <script src="/js/spatial_audio.js"></script>
+  <script src="/js/ai_hub.js"></script>
+  <script src="/js/air_loadout.js"></script>
+  <script src="/js/achievement_toast.js"></script>
+  <script src="/js/ui_state_sync.js"></script>
+  <script src="/js/overlay_controller.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

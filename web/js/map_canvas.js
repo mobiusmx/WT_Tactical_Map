@@ -72,6 +72,7 @@
 
       this.mapImg = null;
       this.mapImgLoaded = false;
+      this.mapImgCrop = [0, 0, 1, 1];
       this._mapImgLoading = false;
       this._mapImgReqId = 0;
       this._mapImgError = false;
@@ -79,6 +80,16 @@
       this._imgCache = new Map();
       this._autoFitPending = true;
       this._lastCombatFit = null;
+      this._overlayManualPan = false;
+      this._overlayManualZoom = false;
+      this._overlayMinimapHoverActive = false;
+      this._overlayDragging = false;
+      this._overlayDragLastX = 0;
+      this._overlayDragLastY = 0;
+      this._overlayDragMoved = 0;
+      this._overlayDragStartedAt = 0;
+      this._overlayDragButton = -1;
+      this._overlayLastRClickAt = 0;
       this.pngCache = new Map();
 
       this.vectorLayers = [];
@@ -104,6 +115,7 @@
       this._allyAlerts = [];
       this._allyAlertSeq = 0;
       this._pendingAllyLosses = [];
+      this._activeDangerZoneKeys = new Set();
       this._groundRoutesSuppressed = false;
       this._momentumState = null;
       this._lastCollectiveRevokeAt = 0;
@@ -116,17 +128,37 @@
       this.strategyTier = "off"; // "off" | "conservative" | "balanced" | "aggressive"
       this.airFilterMode = "auto"; // "auto" | "on" | "off"
       this.airModeActive = false;
+      this.subMode = "ground"; // "ground" | "heli" | "air"
+      this.showAirEnvelopes = true;
+      this.showNotchGuides = true;
+      this.showAirThreatBand = true;
+      this.airThreatBandWidthPct = 12;
+      this.airThreatBandOffsetPct = 0;
+      this.showCasCorridors = true;
+      this._airEnvelope = null;
+      this._airThreatBand = null;
+      this._casCorridors = null;
+      this._playerLifeState = "waiting_spawn";
+      this._validFalseSince = 0;
+      this._lastSelfDeathAt = 0;
+      this._consumedDeathKeys = new Set();
+      this._activeMatchId = "";
       this._lockedBattleMode = null; // null | "ground" | "air"
       this._excludePlayerFromFrontline = false;
       this.theme = "default"; // "default" | "kimi"
       this._customBgActive = false;
       this._customBgOpacity = 0.32;
+      this.overlayMode = false;
+      this.overlayMapOpacity = 0.88;
       this._lastAirBadgeKey = "";
       this._lastState = null;
       this._allyWrecks = [];
       this._selfWrecks = [];
       this._selfWreckSeq = 0;
       this._dangerZones = [];
+      this._dangerVersion = -1;
+      this._dangerCacheKey = "";
+      this._notifiedWreckKeys = new Set();
       this._frontlinePoints = null;
       this._recommendedIds = new Set();
       this._dynamicRoutes = [];
@@ -148,7 +180,6 @@
       this._fastFlightFrames = 0;
       this._classIconImgs = new Map();
       this._tintedIconCache = new Map();
-      this._preloadClassIcons();
 
       this.playerTrail = []; // Array of segments: Array<Array<[x, y]>>
       this.trailMaxLen = 45;
@@ -156,8 +187,6 @@
       this.lastPlayerPos = null;
       this._playerWasAbsent = false;
       this._lastVehicleKey = null;
-      this._activeSpawn = null;
-      this._dynamicRoutes = [];
 
       this._isPanning = false;
       this._panStartX = 0;
@@ -186,8 +215,14 @@
       this._spacePressed = false;
       this._isEditorDragging = false;
 
-      // Render-time smoothed player position: 8 Hz samples eased at display refresh rate.
+      // Render-time smoothed entity positions & headings (timestamp-based Lerp at display refresh rate).
       this._renderPlayer = null;
+      this._renderPlayerHeading = null;
+      this._playerInterp = null;
+      this._unitRenderStates = new Map();
+      this._unitStateSeq = 0;
+      this._lastLivePerfTs = 0;
+      this._interpDurationMs = 95;
 
       this._width = 800;
       this._height = 600;
@@ -198,10 +233,14 @@
       this._lastTacticalRecomputeAt = 0;
       this._lastLiveFingerprint = "";
       this._curveCache = new WeakMap();
+      this._baseCacheCanvas = null;
+      this._baseCacheKey = "";
+      this._dangerCacheCanvas = null;
       this._lastRecMeta = { tacticalState: "", policy: "", suppressed: false };
       this._dpr = this._getEffectiveDpr();
       this._rafId = null;
 
+      this._preloadClassIcons();
       this._bindEvents();
       this.resize();
       this._startLoop();
@@ -209,7 +248,7 @@
 
     _getEffectiveDpr() {
       const raw = window.devicePixelRatio || 1;
-      return this._mobilePerfMode ? Math.min(raw, 1.5) : raw;
+      return this._mobilePerfMode ? Math.min(raw, 1.5) : Math.min(raw, 2);
     }
 
     isMobilePerfMode() {
@@ -241,6 +280,17 @@
 
       this.canvas.addEventListener("wheel", (e) => {
         e.preventDefault();
+        if (this.overlayMode) {
+          if (!this._isOverlayMapInteractive()) return;
+          e.stopPropagation();
+          const rect = this.canvas.getBoundingClientRect();
+          const sx = e.clientX - rect.left;
+          const sy = e.clientY - rect.top;
+          const ax = rect.width > 0 ? sx / rect.width : 0.5;
+          const ay = rect.height > 0 ? sy / rect.height : 0.5;
+          this.applyOverlayWheelZoom(e.deltaY < 0 ? 120 : -120, ax, ay);
+          return;
+        }
         this._autoFitPending = false;
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
@@ -269,6 +319,25 @@
       }, { passive: false });
 
       this.canvas.addEventListener("mousedown", (e) => {
+        if (this.overlayMode) {
+          if (!this._isOverlayMapInteractive()) return;
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.button === 1) {
+            this.resetOverlayView();
+            return;
+          }
+          if (e.button === 0 || e.button === 2) {
+            this._overlayDragging = true;
+            this._overlayDragButton = e.button;
+            this._overlayDragLastX = e.clientX;
+            this._overlayDragLastY = e.clientY;
+            this._overlayDragMoved = 0;
+            this._overlayDragStartedAt = Date.now();
+            this.canvas.classList.add("ov-map-grabbing");
+          }
+          return;
+        }
         if (Date.now() - this._lastTouchEnd < 700) return; // ignore synthetic mouse after touch
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
@@ -331,6 +400,27 @@
       });
 
       window.addEventListener("mousemove", (e) => {
+        if (this.overlayMode) {
+          if (this._overlayDragging) {
+            if (!this._isOverlayMapInteractive()) {
+              this._endOverlayDrag();
+              return;
+            }
+            const dx = e.clientX - this._overlayDragLastX;
+            const dy = e.clientY - this._overlayDragLastY;
+            this._overlayDragLastX = e.clientX;
+            this._overlayDragLastY = e.clientY;
+            this._overlayDragMoved += Math.hypot(dx, dy);
+            this.applyOverlayPan(dx, dy);
+            return;
+          }
+          if (this._isPanning || this._gestureActive) {
+            this._isPanning = false;
+            this._gestureActive = false;
+            this.canvas.classList.remove("dragging");
+          }
+          return;
+        }
         const rect = this.canvas.getBoundingClientRect();
         const sx = e.clientX - rect.left;
         const sy = e.clientY - rect.top;
@@ -376,6 +466,27 @@
       });
 
       window.addEventListener("mouseup", (e) => {
+        if (this.overlayMode) {
+          if (this._overlayDragging) {
+            const isShortRightClick =
+              this._overlayDragButton === 2 &&
+              this._overlayDragMoved <= 6 &&
+              Date.now() - this._overlayDragStartedAt <= 350;
+            if (isShortRightClick) {
+              const now = Date.now();
+              if (now - this._overlayLastRClickAt <= 380) {
+                this._overlayLastRClickAt = 0;
+                this.resetOverlayView();
+              } else {
+                this._overlayLastRClickAt = now;
+              }
+            } else {
+              this._overlayLastRClickAt = 0;
+            }
+            this._endOverlayDrag();
+          }
+          return;
+        }
         if (this._isEditorDragging) {
           this._isEditorDragging = false;
           const rect = this.canvas.getBoundingClientRect();
@@ -404,6 +515,12 @@
         }
       });
 
+      window.addEventListener("blur", () => {
+        if (this.overlayMode && this._overlayDragging) {
+          this._endOverlayDrag();
+        }
+      });
+
       this.canvas.addEventListener("auxclick", (e) => {
         if (e.button === 1) {
           e.preventDefault();
@@ -411,6 +528,10 @@
       });
 
       this.canvas.addEventListener("contextmenu", (e) => {
+        if (this.overlayMode) {
+          e.preventDefault();
+          return;
+        }
         if (this._touchMode === "longpress" || Date.now() - this._lastTouchEnd < 1200) {
           e.preventDefault(); // suppress Android/iOS long-press menu
           return;
@@ -422,6 +543,14 @@
       });
 
       this.canvas.addEventListener("dblclick", (e) => {
+        if (this.overlayMode) {
+          if (this._isOverlayMapInteractive()) {
+            e.preventDefault();
+            e.stopPropagation();
+            this.resetOverlayView();
+          }
+          return;
+        }
         if (e.ctrlKey) return;
         if (Date.now() - this._lastTouchEnd < 700) return;
         if (this.drawMode === "polyline" || this.drawMode === "curve") {
@@ -555,6 +684,7 @@
     }
 
     _handleTouchStart(e) {
+      if (this.overlayMode) return;
       if (e.cancelable) e.preventDefault();
       this._lastTouchEnd = 0;
       this._gestureActive = true;
@@ -568,6 +698,7 @@
     }
 
     _handleTouchMove(e) {
+      if (this.overlayMode) return;
       if (e.cancelable) e.preventDefault();
       const touches = Array.from(e.touches || []);
       if (this._touchMode === "pinch" && this._pinch && touches.length >= 2) {
@@ -616,6 +747,7 @@
     }
 
     _handleTouchEnd(e) {
+      if (this.overlayMode) return;
       if (e.cancelable) e.preventDefault();
       this._cancelLongPress();
       const remaining = Array.from(e.touches || []);
@@ -655,8 +787,13 @@
       if (!parent) return;
       this._mobilePerfMode = detectMobilePerfMode();
       const rect = parent.getBoundingClientRect();
-      const w = Math.max(100, Math.floor(rect.width));
-      const h = Math.max(100, Math.floor(rect.height));
+      const rawW = parent.clientWidth > 0 ? parent.clientWidth : Math.floor(rect.width);
+      const rawH = parent.clientHeight > 0 ? parent.clientHeight : Math.floor(rect.height);
+      if (rawW <= 0 || rawH <= 0) {
+        return;
+      }
+      const w = Math.max(100, Math.floor(rawW));
+      const h = Math.max(100, Math.floor(rawH));
       const dpr = this._getEffectiveDpr();
       // Mobile URL-bar show/hide fires many resize events; skip no-op reallocations.
       if (
@@ -668,16 +805,35 @@
       ) {
         return;
       }
+      const prevW = this._width || w;
+      const prevH = this._height || h;
       this._width = w;
       this._height = h;
       this._dpr = dpr;
       this.canvas.width = Math.floor(w * dpr);
       this.canvas.height = Math.floor(h * dpr);
       this.markDirty();
+      if (this.overlayMode) {
+        if (this._overlayManualZoom || this._overlayManualPan) {
+          if (prevW > 0 && prevH > 0) {
+            this.panX *= w / prevW;
+            this.panY *= h / prevH;
+            const maxPanX = w * 0.65 * this.zoom;
+            const maxPanY = h * 0.65 * this.zoom;
+            this.panX = Math.max(-maxPanX, Math.min(maxPanX, this.panX));
+            this.panY = Math.max(-maxPanY, Math.min(maxPanY, this.panY));
+          }
+        } else {
+          this.fitCombatZone();
+        }
+        if (typeof this._render === "function") {
+          this._render(performance.now());
+        }
+      }
     }
 
     _getBaseSize() {
-      const pad = 0.94;
+      const pad = this.overlayMode ? 1.0 : 0.94;
       const maxW = this._width * pad;
       const maxH = this._height * pad;
       let aspect = 1.0;
@@ -698,7 +854,7 @@
       const drawW = baseW * this.zoom;
       const drawH = baseH * this.zoom;
 
-      if (this.followPlayer) {
+      if (this.followPlayer && !this._overlayManualPan) {
         const player = this._renderPlayer || this.objects.find((o) => o.role === "player");
         if (player && typeof player.x === "number" && typeof player.y === "number") {
           this.panX = (0.5 - player.x) * drawW;
@@ -706,8 +862,18 @@
         }
       }
 
-      const x = this._width / 2 - drawW / 2 + this.panX;
-      const y = this._height / 2 - drawH / 2 + this.panY;
+      let panX = this.panX;
+      let panY = this.panY;
+      if (this.overlayMode) {
+        // Clamp pan so zoomed combat zone fills all 4 edges without blank gaps
+        const maxPanX = Math.max(0, (drawW - this._width) / 2);
+        const maxPanY = Math.max(0, (drawH - this._height) / 2);
+        panX = clamp(panX, -maxPanX, maxPanX);
+        panY = clamp(panY, -maxPanY, maxPanY);
+      }
+
+      const x = this._width / 2 - drawW / 2 + panX;
+      const y = this._height / 2 - drawH / 2 + panY;
       return { x, y, w: drawW, h: drawH };
     }
 
@@ -767,11 +933,17 @@
     }
 
     armAutoFit() {
+      if (this.overlayMode && (this._overlayManualZoom || this._overlayManualPan)) {
+        return;
+      }
       this._autoFitPending = true;
       this.fitCombatZone();
     }
 
     _computeCombatZoneView() {
+      if (this.overlayMode && this.airModeActive) {
+        return null;
+      }
       const anchors = [];
       let hasBattleAnchors = false;
 
@@ -894,8 +1066,108 @@
       this.panX = 0;
       this.panY = 0;
       this._lastCombatFit = null;
+      this._overlayManualPan = false;
+      this._overlayManualZoom = false;
+      this._overlayMinimapHoverActive = false;
+      this._overlayDragging = false;
+      this._overlayDragLastX = 0;
+      this._overlayDragLastY = 0;
+      this._overlayDragMoved = 0;
+      this._overlayDragStartedAt = 0;
+      this._overlayDragButton = -1;
+      this._overlayLastRClickAt = 0;
       this.markDirty();
       this.callbacks.onZoomChange?.(100);
+    }
+
+    applyOverlayWheelZoom(delta, anchorNormX, anchorNormY) {
+      if (!this.overlayMode || !delta) return;
+      const steps = clamp(delta / 120, -3, 3);
+      const factor = Math.pow(1.16, steps);
+      const nextZoom = clamp(this.zoom * factor, 1.0, this.maxZoom);
+      if (Math.abs(nextZoom - this.zoom) < 1e-4) {
+        return;
+      }
+
+      if (this.followPlayer && !this._overlayManualPan) {
+        this._getMapRect();
+      }
+      const ax = clamp(Number.isFinite(anchorNormX) ? anchorNormX : 0.5, 0, 1);
+      const ay = clamp(Number.isFinite(anchorNormY) ? anchorNormY : 0.5, 0, 1);
+      const sx = ax * (this._width || 1);
+      const sy = ay * (this._height || 1);
+
+      const norm = this.screenToMap(sx, sy);
+      const anchor = this._unrotateScreen(sx, sy);
+      const { baseW, baseH } = this._getBaseSize();
+      const nextDrawW = baseW * nextZoom;
+      const nextDrawH = baseH * nextZoom;
+
+      this._autoFitPending = false;
+      this._overlayManualZoom = true;
+      this.zoom = nextZoom;
+
+      if (!this.followPlayer || this._overlayManualPan) {
+        const maxPanX = Math.max(0, (nextDrawW - this._width) / 2);
+        const maxPanY = Math.max(0, (nextDrawH - this._height) / 2);
+        const rawPanX = anchor.x - norm.x * nextDrawW - this._width / 2 + nextDrawW / 2;
+        const rawPanY = anchor.y - norm.y * nextDrawH - this._height / 2 + nextDrawH / 2;
+        this.panX = clamp(rawPanX, -maxPanX, maxPanX);
+        this.panY = clamp(rawPanY, -maxPanY, maxPanY);
+      }
+
+      this.markDirty();
+      this.callbacks.onZoomChange?.(Math.round(this.zoom * 100));
+    }
+
+    applyOverlayPan(dx, dy) {
+      if (!this.overlayMode) return;
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      if (this.followPlayer && !this._overlayManualPan) {
+        this._getMapRect();
+      }
+      this._autoFitPending = false;
+      this._overlayManualPan = true;
+
+      const { baseW, baseH } = this._getBaseSize();
+      const drawW = baseW * this.zoom;
+      const drawH = baseH * this.zoom;
+      const maxPanX = Math.max(0, (drawW - this._width) / 2);
+      const maxPanY = Math.max(0, (drawH - this._height) / 2);
+      const step = this._rotateDelta(dx, dy);
+
+      this.panX = clamp(this.panX + step.x, -maxPanX, maxPanX);
+      this.panY = clamp(this.panY + step.y, -maxPanY, maxPanY);
+      this.markDirty();
+    }
+
+    resetOverlayView() {
+      if (!this.overlayMode) return;
+      this._overlayManualPan = false;
+      this._overlayManualZoom = false;
+      this._autoFitPending = false;
+      this.fitCombatZone();
+      this.markDirty();
+    }
+
+    _isOverlayMapInteractive() {
+      if (!this.overlayMode) return false;
+      return !document.documentElement.classList.contains("overlay-interactive");
+    }
+
+    _endOverlayDrag() {
+      this._overlayDragging = false;
+      this._overlayDragButton = -1;
+      this.canvas.classList.remove("ov-map-grabbing");
+    }
+
+    setOverlayMinimapHoverActive(active) {
+      const next = Boolean(active);
+      if (this._overlayMinimapHoverActive === next) return;
+      this._overlayMinimapHoverActive = next;
+      if (!next && this._overlayDragging) {
+        this._endOverlayDrag();
+      }
     }
 
     setDrawMode(mode) {
@@ -927,7 +1199,7 @@
     }
 
     _headingUpTarget() {
-      if (!this.headingUp) return 0;
+      if (this.overlayMode || !this.headingUp) return 0;
       return normalizeAngle(-Math.PI / 2 - this.lastPlayerHeading);
     }
 
@@ -951,30 +1223,122 @@
     }
 
     /**
-     * Ease the drawn player position toward the latest 8 Hz sample so follow-camera,
-     * arrow and heading-up rotation move continuously at 60/120 Hz instead of
-     * stepping every 125 ms. Large jumps (respawn) snap instantly.
+     * Timestamp-based linear interpolation (Lerp) for player and ally/enemy vehicles.
+     * Smoothly bridges 10-20 Hz telemetry updates at 60/120 Hz without rubber-banding on respawns.
      */
-    _updateRenderPlayer(dt) {
-      const player = this.objects.find((o) => o.role === "player");
-      if (!player || typeof player.x !== "number" || typeof player.y !== "number") {
+    _updateEntityInterpolation(nowMs) {
+      const tNow = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : 0;
+      const pi = this._playerInterp;
+      if (pi) {
+        const dur = Math.max(16, pi.dur || 95);
+        const u = clamp((tNow - pi.startTs) / dur, 0, 1);
+        const curX = pi.startX + (pi.targetX - pi.startX) * u;
+        const curY = pi.startY + (pi.targetY - pi.startY) * u;
+        const curH = normalizeAngle(pi.startH + normalizeAngle(pi.targetH - pi.startH) * u);
+        this._renderPlayer = { x: curX, y: curY };
+        this._renderPlayerHeading = curH;
+      } else {
         this._renderPlayer = null;
-        return;
+        this._renderPlayerHeading = null;
       }
-      const rp = this._renderPlayer;
-      if (!rp || Math.hypot(player.x - rp.x, player.y - rp.y) > TRAIL_JUMP_THRESHOLD) {
-        this._renderPlayer = { x: player.x, y: player.y };
-        return;
+
+      if (this._unitRenderStates && this._unitRenderStates.size > 0) {
+        for (const st of this._unitRenderStates.values()) {
+          const dur = Math.max(16, st.dur || 95);
+          const u = clamp((tNow - st.startTs) / dur, 0, 1);
+          st.curX = st.startX + (st.targetX - st.startX) * u;
+          st.curY = st.startY + (st.targetY - st.startY) * u;
+          if (st.hasHeading) {
+            st.curH = normalizeAngle(st.startH + normalizeAngle(st.targetH - st.startH) * u);
+          }
+        }
       }
-      const dist = Math.hypot(player.x - rp.x, player.y - rp.y);
-      if (this._mobilePerfMode && dist < 0.00035) {
-        rp.x = player.x;
-        rp.y = player.y;
-        return;
+    }
+
+    _syncUnitInterpolationTargets(objects, sampleNow, durMs) {
+      if (!this._unitRenderStates) {
+        this._unitRenderStates = new Map();
       }
-      const alpha = 1 - Math.exp(-dt * 14);
-      rp.x += (player.x - rp.x) * alpha;
-      rp.y += (player.y - rp.y) * alpha;
+      const prevMap = this._unitRenderStates;
+      const nextMap = new Map();
+      const buckets = new Map();
+
+      for (const [k, st] of prevMap.entries()) {
+        if (!buckets.has(st.group)) buckets.set(st.group, []);
+        buckets.get(st.group).push({ key: k, st, used: false });
+      }
+
+      const maxMatchDist = 0.06;
+      for (const obj of objects) {
+        if (!obj || (obj.role !== "ally" && obj.role !== "enemy")) continue;
+        if (typeof obj.x !== "number" || typeof obj.y !== "number") continue;
+        const group = `${obj.role}|${String(obj.type || "").toLowerCase()}|${String(obj.icon || "").toLowerCase()}`;
+        const hasHeading =
+          typeof obj.dx === "number" &&
+          typeof obj.dy === "number" &&
+          (Math.abs(obj.dx) > 1e-4 || Math.abs(obj.dy) > 1e-4);
+        const targetH = hasHeading ? Math.atan2(obj.dy, obj.dx) : -Math.PI / 2;
+
+        let matched = null;
+        const list = buckets.get(group);
+        if (list) {
+          let bestDist = maxMatchDist;
+          for (const cand of list) {
+            if (cand.used) continue;
+            const d = Math.hypot(obj.x - cand.st.targetX, obj.y - cand.st.targetY);
+            if (d < bestDist) {
+              bestDist = d;
+              matched = cand;
+            }
+          }
+        }
+
+        let key;
+        if (matched) {
+          matched.used = true;
+          key = matched.key;
+          const prev = matched.st;
+          const startX = typeof prev.curX === "number" ? prev.curX : prev.targetX;
+          const startY = typeof prev.curY === "number" ? prev.curY : prev.targetY;
+          const startH = prev.hasHeading ? (typeof prev.curH === "number" ? prev.curH : prev.targetH) : targetH;
+          nextMap.set(key, {
+            group,
+            startX,
+            startY,
+            targetX: obj.x,
+            targetY: obj.y,
+            curX: startX,
+            curY: startY,
+            hasHeading,
+            startH,
+            targetH,
+            curH: startH,
+            startTs: sampleNow,
+            dur: durMs,
+          });
+        } else {
+          this._unitStateSeq += 1;
+          key = `u_${this._unitStateSeq}`;
+          nextMap.set(key, {
+            group,
+            startX: obj.x,
+            startY: obj.y,
+            targetX: obj.x,
+            targetY: obj.y,
+            curX: obj.x,
+            curY: obj.y,
+            hasHeading,
+            startH: targetH,
+            targetH,
+            curH: targetH,
+            startTs: sampleNow,
+            dur: 0,
+          });
+        }
+        obj._interpKey = key;
+      }
+
+      this._unitRenderStates = nextMap;
     }
 
     _trimPlayerTrail() {
@@ -1001,6 +1365,9 @@
       this.playerTrail = [];
       this.lastPlayerPos = null;
       this._renderPlayer = null;
+      this._renderPlayerHeading = null;
+      this._playerInterp = null;
+      if (this._unitRenderStates) this._unitRenderStates.clear();
       this._playerWasAbsent = false;
       this._lastVehicleKey = null;
       this._activeSpawn = null;
@@ -1008,6 +1375,16 @@
       this._recentPings = [];
       this._lastLiveFingerprint = "";
       this._lastTacticalRecomputeAt = 0;
+      this._overlayManualPan = false;
+      this._overlayManualZoom = false;
+      this._overlayMinimapHoverActive = false;
+      this._overlayDragging = false;
+      this._overlayDragLastX = 0;
+      this._overlayDragLastY = 0;
+      this._overlayDragMoved = 0;
+      this._overlayDragStartedAt = 0;
+      this._overlayDragButton = -1;
+      this._overlayLastRClickAt = 0;
       this.resetAllyTracking();
       this.armAutoFit();
       this.markDirty();
@@ -1034,12 +1411,22 @@
       this._groundRoutesSuppressed = false;
       this._momentumState = null;
       this._lastCollectiveRevokeAt = 0;
-      this._momentumState = null;
-      this._lastCollectiveRevokeAt = 0;
       this._allyWrecks = [];
       this._selfWrecks = [];
       this._selfWreckSeq = 0;
       this._dangerZones = [];
+      this._dangerVersion = -1;
+      this._dangerCacheKey = "";
+      if (this._notifiedWreckKeys) {
+        this._notifiedWreckKeys.clear();
+      } else {
+        this._notifiedWreckKeys = new Set();
+      }
+      if (this._activeDangerZoneKeys) {
+        this._activeDangerZoneKeys.clear();
+      } else {
+        this._activeDangerZoneKeys = new Set();
+      }
       this._frontlinePoints = null;
       this._wasPlayerAlive = false;
       this._playerAbsentFrames = 0;
@@ -1055,6 +1442,13 @@
       this._lastPlayerSample = null;
       this._fastFlightFrames = 0;
       this._lockedBattleMode = null;
+      this.subMode = "ground";
+      this._airEnvelope = null;
+      this._playerLifeState = "waiting_spawn";
+      this._validFalseSince = 0;
+      this._lastSelfDeathAt = 0;
+      this._consumedDeathKeys = new Set();
+      this._activeMatchId = "";
       this._excludePlayerFromFrontline = false;
       this._lastAirBadgeKey = "";
       this._allyTrackResetAt = Date.now();
@@ -1071,6 +1465,68 @@
       this.markDirty();
     }
 
+    setShowAirEnvelopes(enabled) {
+      this.showAirEnvelopes = !!enabled;
+      this.markDirty();
+    }
+
+    setShowNotchGuides(enabled) {
+      this.showNotchGuides = !!enabled;
+      this.markDirty();
+    }
+
+    _recomputeAirFrontlineAndThreatBand(nowMs) {
+      if (!this.airModeActive || !global.WTTacticalEngine) {
+        this._airThreatBand = null;
+        return;
+      }
+      const hud = this._lastState && this._lastState.hud_events;
+      const hudCombatActive = Boolean(
+        hud && ((Number(hud.hud_kills) || 0) > 0 || (Array.isArray(hud.recent_ally_deaths) && hud.recent_ally_deaths.length > 0))
+      );
+      this._airThreatBand = global.WTTacticalEngine.computeAirThreatBand(this.objects, this._airThreatBand, {
+        widthPct: this.airThreatBandWidthPct,
+        offsetPct: this.airThreatBandOffsetPct,
+        nowMs: Number.isFinite(nowMs) ? nowMs : Date.now(),
+        hudCombatActive,
+      });
+      this._frontlinePoints =
+        this._airThreatBand && Array.isArray(this._airThreatBand.frontlinePoints)
+          ? this._airThreatBand.frontlinePoints
+          : null;
+    }
+
+    setShowAirThreatBand(enabled) {
+      this.showAirThreatBand = !!enabled;
+      if (this.showAirThreatBand && this.airModeActive) {
+        this._recomputeAirFrontlineAndThreatBand(Date.now());
+      }
+      this.markDirty();
+    }
+
+    setAirThreatBandWidth(pct) {
+      const next = clamp(Math.round(Number(pct) || 12), 4, 30);
+      this.airThreatBandWidthPct = next;
+      if (this.airModeActive) {
+        this._recomputeAirFrontlineAndThreatBand(Date.now());
+      }
+      this.markDirty();
+    }
+
+    setAirThreatBandOffset(pct) {
+      const next = clamp(Math.round(Number(pct) || 0), -30, 30);
+      this.airThreatBandOffsetPct = next;
+      if (this.airModeActive) {
+        this._recomputeAirFrontlineAndThreatBand(Date.now());
+      }
+      this.markDirty();
+    }
+
+    setShowCasCorridors(enabled) {
+      this.showCasCorridors = !!enabled;
+      this.markDirty();
+    }
+
     setTheme(theme) {
       this.theme = theme === "kimi" ? "kimi" : "default";
       this.markDirty();
@@ -1082,10 +1538,52 @@
       this.markDirty();
     }
 
+    setOverlayMode(enabled, mapOpacity) {
+      const next = Boolean(enabled);
+      const enteringOverlay = next && !this.overlayMode;
+      this.overlayMode = next;
+      if (typeof mapOpacity === "number" && Number.isFinite(mapOpacity)) {
+        this.overlayMapOpacity = clamp(mapOpacity, 0.25, 1.0);
+      }
+      if (this.overlayMode) {
+        this._isPanning = false;
+        this._gestureActive = false;
+        this.canvas.classList.remove("dragging");
+        if (enteringOverlay) {
+          this._mapRotation = 0;
+          this.resize();
+          this.armAutoFit();
+        }
+      }
+      this.markDirty();
+    }
+
+    getNavigationSnapshot() {
+      const st = this._lastState || {};
+      return {
+        status: st.status || "standby",
+        playerPos: this.lastPlayerPos ? { ...this.lastPlayerPos } : null,
+        renderPlayer: this._renderPlayer ? { ...this._renderPlayer } : null,
+        headingRad: this.lastPlayerHeading,
+        headingDeg: st.telemetry ? st.telemetry.heading_deg : null,
+        airModeActive: Boolean(this.airModeActive),
+        subMode: this.subMode || "ground",
+        isCASMode: Boolean(!this.airModeActive && (this.subMode === "air" || this.subMode === "heli")),
+        dangerZones: Array.isArray(this._dangerZones) ? this._dangerZones : [],
+        strategyTier: this.strategyTier,
+        dynamicRoutes: Array.isArray(this._dynamicRoutes) ? this._dynamicRoutes : [],
+        manualWaypoint: this.manualWaypoint ? { ...this.manualWaypoint } : null,
+        objects: Array.isArray(this.objects) ? this.objects : [],
+        mapInfo: this.mapInfo || null,
+        telemetry: st.telemetry || null,
+      };
+    }
+
     setWreckDangerRadius(meters) {
       const val = Number(meters);
       if (!Number.isNaN(val)) {
         this.wreckDangerRadiusM = clamp(Math.round(val), 40, 200);
+        this._dangerCacheKey = "";
         this._recomputeDangerZones();
         this.markDirty();
       }
@@ -1093,6 +1591,7 @@
 
     setDangerZoneMode(mode) {
       this.dangerZoneMode = mode === "circle" ? "circle" : "intersect";
+      this._dangerCacheKey = "";
       if (!this.airModeActive) {
         this._recomputeDangerZones();
         this._recomputeRecommendations();
@@ -1157,13 +1656,18 @@
         this._recomputeDangerZones();
       }
       if (global.WTTacticalEngine && this._lastState) {
-        this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
-          this.objects,
-          this._frontlinePoints,
-          0.24,
-          this._dangerZones,
-          { airMode: this.airModeActive, excludePlayer: this._excludePlayerFromFrontline }
-        );
+        if (this.airModeActive) {
+          this._recomputeAirFrontlineAndThreatBand(Date.now());
+        } else {
+          this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
+            this.objects,
+            this._frontlinePoints,
+            0.24,
+            this._dangerZones,
+            { airMode: false, excludePlayer: this._excludePlayerFromFrontline }
+          );
+          this._airThreatBand = null;
+        }
       }
       this._recomputeRecommendations();
       this.markDirty();
@@ -1171,34 +1675,71 @@
 
     resetBattleModeLock() {
       this._lockedBattleMode = null;
+      this.subMode = "ground";
+      this._airEnvelope = null;
       this._lastAirBadgeKey = "";
       const nextActive = this.airFilterMode === "on";
       this.airModeActive = nextActive;
       this.markDirty();
-      this.callbacks.onAirModeChange?.(nextActive, this.airFilterMode, null);
+      this.callbacks.onAirModeChange?.(nextActive, this.airFilterMode, null, this.subMode);
     }
 
     _syncAirMode(state) {
+      const lc = state && state.lifecycle ? state.lifecycle : null;
       if (state && state.in_match === false) {
         this._lockedBattleMode = null;
-      } else if (this._lockedBattleMode === null && global.WTTacticalEngine && state) {
-        const initial = global.WTTacticalEngine.classifyInitialSpawnMode(state);
-        if (initial === "ground" || initial === "air") {
-          this._lockedBattleMode = initial;
+        this.subMode = "ground";
+      } else {
+        if (lc && lc.sub_mode) {
+          this.subMode = lc.sub_mode;
+        }
+        if (this._lockedBattleMode === null && global.WTTacticalEngine && state) {
+          const initial = global.WTTacticalEngine.classifyInitialSpawnMode(state);
+          if (initial === "ground" || initial === "air") {
+            this._lockedBattleMode = initial;
+          }
         }
       }
-      const autoAirActive = this._lockedBattleMode === "air";
+      const autoAirActive = this._lockedBattleMode === "air" && this.subMode === "air";
       const nextActive =
         this.airFilterMode === "on" ? true : this.airFilterMode === "off" ? false : autoAirActive;
       this.airModeActive = nextActive;
-      const badgeKey = `${this.airFilterMode}:${nextActive ? 1 : 0}:${this._lockedBattleMode || "pending"}`;
+      const badgeKey = `${this.airFilterMode}:${nextActive ? 1 : 0}:${this._lockedBattleMode || "pending"}:${this.subMode}`;
       if (badgeKey !== this._lastAirBadgeKey) {
         this._lastAirBadgeKey = badgeKey;
-        this.callbacks.onAirModeChange?.(nextActive, this.airFilterMode, this._lockedBattleMode);
+        this.callbacks.onAirModeChange?.(nextActive, this.airFilterMode, this._lockedBattleMode, this.subMode);
       }
     }
 
+    _isPureAirMap() {
+      if (this.airModeActive) return true;
+      const objs = Array.isArray(this.objects) ? this.objects : [];
+      const hasGroundCap = objs.some((o) => o && o.role === "capture_zone");
+      const hasGroundSpawn = objs.some(
+        (o) =>
+          o &&
+          (o.role === "spawn_ally" || o.role === "spawn_enemy") &&
+          !/(fighter|bomber|assault|heli|airfield)/i.test(`${o.icon || ""} ${o.type || ""}`)
+      );
+      return !hasGroundCap && !hasGroundSpawn && (this.subMode === "air" || this._lockedBattleMode === "air");
+    }
+
     _recomputeRecommendations() {
+      if (this._isPureAirMap()) {
+        this._recommendedIds = new Set();
+        this._dynamicRoutes = [];
+        const meta = { tacticalState: "pure_air_hidden", policy: "", suppressed: true };
+        if (
+          this._lastRecTip !== "" ||
+          meta.tacticalState !== this._lastRecMeta.tacticalState ||
+          meta.suppressed !== this._lastRecMeta.suppressed
+        ) {
+          this._lastRecTip = "";
+          this._lastRecMeta = meta;
+          this.callbacks.onRecommendationChange?.("", this.strategyTier, meta);
+        }
+        return;
+      }
       if (this._groundRoutesSuppressed) {
         this._recommendedIds = new Set();
         this._dynamicRoutes = [];
@@ -1329,6 +1870,66 @@
       img.src = url;
     }
 
+    setMapImageCrop(crop) {
+      let next = [0, 0, 1, 1];
+      if (Array.isArray(crop) && crop.length === 4) {
+        const vals = crop.map(Number);
+        if (
+          vals.every((v) => Number.isFinite(v)) &&
+          vals[0] >= 0 &&
+          vals[1] >= 0 &&
+          vals[2] <= 1 &&
+          vals[3] <= 1 &&
+          vals[2] - vals[0] >= 0.01 &&
+          vals[3] - vals[1] >= 0.01
+        ) {
+          next = vals;
+        }
+      }
+      const prev = this.mapImgCrop || [0, 0, 1, 1];
+      if (
+        Math.abs(prev[0] - next[0]) > 1e-4 ||
+        Math.abs(prev[1] - next[1]) > 1e-4 ||
+        Math.abs(prev[2] - next[2]) > 1e-4 ||
+        Math.abs(prev[3] - next[3]) > 1e-4
+      ) {
+        this.mapImgCrop = next;
+        this.markDirty();
+      }
+    }
+
+    resetViewportCaches() {
+      this.playerTrail = [];
+      this.lastPlayerPos = null;
+      this._renderPlayer = null;
+      this._renderPlayerHeading = null;
+      this._playerInterp = null;
+      if (this._unitRenderStates) this._unitRenderStates.clear();
+      this._lastPlayerSample = null;
+      this._playerWasAbsent = false;
+      this._frontlinePoints = null;
+      this._airThreatBand = null;
+      this._casCorridors = null;
+      this._dynamicRoutes = [];
+      this._trackedAllies = [];
+      this._pendingAllyLosses = [];
+      this._recentPings = [];
+      this._lastLiveFingerprint = "";
+      this._lastTacticalRecomputeAt = 0;
+      this._overlayManualPan = false;
+      this._overlayManualZoom = false;
+      this._overlayMinimapHoverActive = false;
+      this._overlayDragging = false;
+      this._overlayDragLastX = 0;
+      this._overlayDragLastY = 0;
+      this._overlayDragMoved = 0;
+      this._overlayDragStartedAt = 0;
+      this._overlayDragButton = -1;
+      this._overlayLastRClickAt = 0;
+      this.armAutoFit();
+      this.markDirty();
+    }
+
     clearMapImage() {
       this._lockedBattleMode = null;
       this._lastAirBadgeKey = "";
@@ -1337,6 +1938,7 @@
       this._mapImgTimeout = null;
       this.mapImg = null;
       this.mapImgLoaded = false;
+      this.mapImgCrop = [0, 0, 1, 1];
       this._mapImgLoading = false;
       this._mapImgError = false;
       this.markDirty();
@@ -1438,6 +2040,13 @@
             obj.y >= -0.25 &&
             obj.y <= 1.25
           ) {
+            if (
+              this.airModeActive &&
+              global.WTTacticalEngine &&
+              (!global.WTTacticalEngine.isAirUnit(obj) || global.WTTacticalEngine.isBomberUnit(obj))
+            ) {
+              return;
+            }
             list.push({
               id: `enemy:${idx}`,
               kind: "enemy",
@@ -1740,6 +2349,7 @@
       this.markDirty();
 
       const prevSuppressed = this._groundRoutesSuppressed;
+      const prevSubMode = this.subMode;
       const prevInMatch = this._lastState ? this._lastState.in_match !== false : false;
       this._lastState = state;
       if (state && state.in_match === false) {
@@ -1749,13 +2359,47 @@
         this._droneFlightActive = false;
         this._lastPlayerSample = null;
         this._lockedBattleMode = null;
+        this._overlayManualPan = false;
+        this._overlayManualZoom = false;
+        this._frontlinePoints = null;
+        this._airThreatBand = null;
+        this._casCorridors = null;
+        this._dynamicRoutes = [];
+        this._dangerZones = [];
+        this._selfWrecks = [];
+        this._baseCacheCanvas = null;
+        this._baseCacheKey = "";
+        this._dangerCacheCanvas = null;
+        this._dangerCacheKey = "";
+        this._renderPlayer = null;
+        this._renderPlayerHeading = null;
+        this._playerInterp = null;
+        if (this._unitRenderStates) this._unitRenderStates.clear();
       }
       this.mapInfo = state.map_info || null;
       this.objects = Array.isArray(state.objects) ? state.objects : [];
+      const sampleNow =
+        typeof performance !== "undefined" && typeof performance.now === "function"
+          ? performance.now()
+          : Date.now();
+      if (this._lastLivePerfTs > 0) {
+        const gap = sampleNow - this._lastLivePerfTs;
+        if (gap >= 25 && gap <= 250) {
+          this._interpDurationMs = clamp(gap * 1.15, 80, 120);
+        }
+      }
+      this._lastLivePerfTs = sampleNow;
+      this._syncUnitInterpolationTargets(this.objects, sampleNow, this._interpDurationMs);
+      this._airEnvelope = state && state.in_match !== false && state.air_envelope ? state.air_envelope : null;
       this._syncAirMode(state);
       this._syncMapPings(this.objects);
 
-      if (this._autoFitPending && this.objects.some((o) => o && (o.role === "spawn_ally" || o.role === "spawn_enemy" || o.role === "capture_zone"))) {
+      const overlayManualLock = this.overlayMode && (this._overlayManualPan || this._overlayManualZoom);
+      if (
+        !overlayManualLock &&
+        this._autoFitPending &&
+        this.objects.some((o) => o && (o.role === "spawn_ally" || o.role === "spawn_enemy" || o.role === "capture_zone"))
+      ) {
         this.fitCombatZone();
         this._autoFitPending = false;
       }
@@ -1835,124 +2479,142 @@
             (this._wasGroundPlayer && (speedKmh >= 85 || impliedSpeedMps >= 22)))
       );
 
-      if (playerAliveNow) {
-        if (isDroneNow) {
-          this._droneFlightActive = true;
-          if (!this._droneControlActive) {
-            this._droneControlActive = true;
-            this.callbacks.onDroneControlChange?.(true, tel.vehicle_type || "");
-          }
-          this._droneGraceUntil = nowWall + 3500;
-          this._wasPlayerAlive = true;
-          this._playerAbsentFrames = 0;
-        } else {
-          // Scout UAVs cannot be recovered; sortie ends either by camera switch back to tank
-          // (coordinate snaps back to parked ground anchor) or UAV being shot down in air.
-          const distFromLastM = this._lastPlayerSample
-            ? this._computeDistanceMeters(
-                this._lastPlayerSample.x,
-                this._lastPlayerSample.y,
-                player.x,
-                player.y
-              )
-            : null;
-          const snappedBack = !this._wasPlayerAlive || (distFromLastM !== null && distFromLastM > 50);
-          if (snappedBack && !this.airModeActive) {
-            const nearAllySpawn = this.objects.some((sp) => {
-              if (!sp || sp.role !== "spawn_ally" || typeof sp.x !== "number" || typeof sp.y !== "number") {
-                return false;
-              }
-              const dSp = this._computeDistanceMeters(sp.x, sp.y, player.x, player.y);
-              return dSp !== null && dSp <= 80;
-            });
-            const nearAnchor =
-              !nearAllySpawn &&
-              this._groundAnchorHistory.some((anc) => {
-                if (nowWall - anc.ts > 60000) return false;
-                const dAnc = this._computeDistanceMeters(anc.x, anc.y, player.x, player.y);
-                return dAnc !== null && dAnc <= 30;
-              });
-            if (nearAnchor) {
-              if (this._droneControlActive || this._droneFlightActive) {
-                this._droneControlActive = false;
-                this._droneFlightActive = false;
-                this._droneGraceUntil = nowWall + 3500;
-                this.callbacks.onDroneControlChange?.(false, "");
-                this.callbacks.onDroneCrashExempt?.();
-              }
-              if (this._selfWrecks.length > 0) {
-                const latestWk = this._selfWrecks[this._selfWrecks.length - 1];
-                const dWk = this._computeDistanceMeters(latestWk.x, latestWk.y, player.x, player.y);
-                if (nowWall - latestWk.ts <= 10000 && dWk !== null && dWk > 65) {
-                  const revoked = this._selfWrecks.pop();
-                  this._selfWreckSeq = Math.max(0, this._selfWreckSeq - 1);
-                  this._recomputeDangerZones();
-                  this._droneGraceUntil = nowWall + 3500;
-                  this.callbacks.onSelfWreckRevoked?.(revoked);
-                }
-              }
-            }
-          }
+      const lc = state && state.lifecycle ? state.lifecycle : null;
+      if (lc && lc.match_id && lc.match_id !== this._activeMatchId) {
+        this._activeMatchId = lc.match_id;
+        this._consumedDeathKeys.clear();
+        this._validFalseSince = 0;
+        this._lastSelfDeathAt = 0;
+      }
 
-          this._droneFlightActive = false;
-          if (this._droneControlActive) {
-            this._droneControlActive = false;
-            this._droneGraceUntil = nowWall + 2500;
-            this.callbacks.onDroneControlChange?.(false, "");
+      if (lc && typeof lc.player_life_state === "string") {
+        // Pipeline A (authoritative backend 4-state self-death FSM + 10s dedup)
+        this._playerLifeState = lc.player_life_state;
+        this._wasPlayerAlive =
+          lc.player_life_state === "alive" || lc.player_life_state === "pending_dead";
+        const deathEvents = Array.isArray(lc.death_events) ? lc.death_events : [];
+        for (const ev of deathEvents) {
+          if (!ev) continue;
+          const dKey = `${lc.match_id || "m"}:${ev.seq}`;
+          if (this._consumedDeathKeys.has(dKey)) continue;
+          this._consumedDeathKeys.add(dKey);
+          let wk = null;
+          if (
+            !ev.off_map &&
+            typeof ev.x === "number" &&
+            typeof ev.y === "number" &&
+            ev.x >= 0 &&
+            ev.x <= 1 &&
+            ev.y >= 0 &&
+            ev.y <= 1
+          ) {
+            this._selfWreckSeq += 1;
+            wk = {
+              seq: this._selfWreckSeq,
+              x: ev.x,
+              y: ev.y,
+              model: ev.model || this._lastAliveModel || this._playerMeta.shortName || "载具",
+              ts: nowWall,
+              isSelf: true,
+              source: ev.source || "lifecycle",
+            };
+            this._selfWrecks.push(wk);
+            this._recomputeDangerZones();
+          }
+          this.callbacks.onSelfWreck?.(wk);
+        }
+        if (playerAliveNow && !isDroneNow) {
+          this._lastAlivePlayerPos = { x: player.x, y: player.y };
+          if (this._playerMeta.shortName) {
+            this._lastAliveModel = this._playerMeta.shortName;
           }
           if (!telArmyAir && !playerIsAir && impliedSpeedMps < 26) {
             this._wasGroundPlayer = true;
             this._lastGroundPlayerPos = { x: player.x, y: player.y };
             this._groundAnchor = { x: player.x, y: player.y, ts: nowWall };
-            const lastAnc = this._groundAnchorHistory[this._groundAnchorHistory.length - 1];
-            if (!lastAnc || nowWall - lastAnc.ts >= 900) {
-              this._groundAnchorHistory.push({ x: player.x, y: player.y, ts: nowWall });
-              if (this._groundAnchorHistory.length > 120) {
-                this._groundAnchorHistory.shift();
+          }
+          this._lastPlayerSample = { x: player.x, y: player.y, ts: nowWall };
+        } else if (lc.player_life_state === "waiting_spawn" || lc.player_life_state === "dead") {
+          this._lastPlayerSample = null;
+        }
+      } else {
+        // Fallback state-driven Pipeline A (for offline/unit tests without backend lifecycle)
+        const telValid = tel.valid === true || (tel.valid !== false && playerOnMap);
+        if (this._playerLifeState === "waiting_spawn") {
+          this._validFalseSince = 0;
+          if (telValid && !isDroneNow) {
+            this._playerLifeState = "alive";
+            this._wasPlayerAlive = true;
+            if (playerOnMap) {
+              this._lastAlivePlayerPos = { x: player.x, y: player.y };
+              this._lastPlayerSample = { x: player.x, y: player.y, ts: nowWall };
+            }
+            if (this._playerMeta.shortName) {
+              this._lastAliveModel = this._playerMeta.shortName;
+            }
+          } else {
+            this._lastPlayerSample = null;
+          }
+        } else {
+          if (telValid) {
+            this._validFalseSince = 0;
+            if (!isDroneNow && playerOnMap) {
+              this._lastAlivePlayerPos = { x: player.x, y: player.y };
+              this._lastPlayerSample = { x: player.x, y: player.y, ts: nowWall };
+              if (this._playerMeta.shortName) {
+                this._lastAliveModel = this._playerMeta.shortName;
               }
             }
-          }
-          this._wasPlayerAlive = true;
-          this._playerAbsentFrames = 0;
-          this._lastAlivePlayerPos = { x: player.x, y: player.y };
-          if (this._playerMeta.shortName) {
-            this._lastAliveModel = this._playerMeta.shortName;
+          } else if (!this._droneControlActive && !this._droneFlightActive && nowWall >= this._droneGraceUntil && !isDroneNow) {
+            if (!this._validFalseSince) {
+              this._validFalseSince = nowWall;
+            } else if (nowWall - this._validFalseSince >= 2000) {
+              if (!this._lastSelfDeathAt || nowWall - this._lastSelfDeathAt > 10000) {
+                this._lastSelfDeathAt = nowWall;
+                let wk = null;
+                if (this._lastAlivePlayerPos) {
+                  this._selfWreckSeq += 1;
+                  wk = {
+                    seq: this._selfWreckSeq,
+                    x: this._lastAlivePlayerPos.x,
+                    y: this._lastAlivePlayerPos.y,
+                    model: this._lastAliveModel || this._playerMeta.shortName || "载具",
+                    ts: nowWall,
+                    isSelf: true,
+                  };
+                  this._selfWrecks.push(wk);
+                  this._recomputeDangerZones();
+                }
+                this.callbacks.onSelfWreck?.(wk);
+              }
+              this._playerLifeState = "waiting_spawn";
+              this._wasPlayerAlive = false;
+              this._lastAlivePlayerPos = null;
+              this._lastPlayerSample = null;
+              this._validFalseSince = 0;
+            }
           }
         }
-        this._lastPlayerSample = { x: player.x, y: player.y, ts: nowWall };
-      } else if (this._wasPlayerAlive && (!state || state.in_match !== false)) {
-        this._playerAbsentFrames += 1;
-        if (tel.valid === false || this._playerAbsentFrames >= 2) {
-          const droneExempt =
-            this._droneControlActive ||
-            this._droneFlightActive ||
-            nowWall < this._droneGraceUntil ||
-            isDroneNow;
-          if (droneExempt) {
-            this._droneGraceUntil = nowWall + 3500;
-            this._droneFlightActive = false;
-            this.callbacks.onDroneCrashExempt?.();
-          } else if (this._lastAlivePlayerPos) {
-            this._selfWreckSeq += 1;
-            this._selfWrecks.push({
-              seq: this._selfWreckSeq,
-              x: this._lastAlivePlayerPos.x,
-              y: this._lastAlivePlayerPos.y,
-              model: this._lastAliveModel || this._playerMeta.shortName || "载具",
-              ts: nowWall,
-              isSelf: true,
-            });
-            this._recomputeDangerZones();
-            this.callbacks.onSelfWreck?.(this._selfWrecks[this._selfWrecks.length - 1]);
-          }
-          this._wasPlayerAlive = false;
-          this._playerAbsentFrames = 0;
+      }
+
+      if (isDroneNow) {
+        this._droneFlightActive = true;
+        if (!this._droneControlActive) {
+          this._droneControlActive = true;
+          this.callbacks.onDroneControlChange?.(true, tel.vehicle_type || "");
         }
+        this._droneGraceUntil = nowWall + 3500;
+      } else if (this._droneControlActive || this._droneFlightActive) {
+        this._droneFlightActive = false;
+        this._droneControlActive = false;
+        this._droneGraceUntil = nowWall + 2500;
+        this.callbacks.onDroneControlChange?.(false, "");
       }
 
       this._groundRoutesSuppressed = Boolean(
         !this.airModeActive &&
-          (this._droneControlActive ||
+          (this.subMode !== "ground" ||
+            this._droneControlActive ||
             this._droneFlightActive ||
             isDroneNow ||
             telArmyAir ||
@@ -1964,6 +2626,8 @@
       if (!player || typeof player.x !== "number" || typeof player.y !== "number") {
         this._playerWasAbsent = true;
         this._renderPlayer = null;
+        this._renderPlayerHeading = null;
+        this._playerInterp = null;
         if (this.waypoint) {
           this._notifyWaypointDistance();
         }
@@ -2008,8 +2672,34 @@
         this.playerTrail.push([[player.x, player.y]]);
         // Snap render-time interpolation immediately on respawn/teleport/vehicle switch
         this._renderPlayer = { x: player.x, y: player.y };
-      } else if (distFromLastTrail > 0.004) {
-        currentSeg.push([player.x, player.y]);
+        this._renderPlayerHeading = this.lastPlayerHeading;
+        this._playerInterp = {
+          startX: player.x,
+          startY: player.y,
+          targetX: player.x,
+          targetY: player.y,
+          startH: this.lastPlayerHeading,
+          targetH: this.lastPlayerHeading,
+          startTs: sampleNow,
+          dur: 0,
+        };
+      } else {
+        const curX = this._renderPlayer ? this._renderPlayer.x : player.x;
+        const curY = this._renderPlayer ? this._renderPlayer.y : player.y;
+        const curH = this._renderPlayerHeading !== null ? this._renderPlayerHeading : this.lastPlayerHeading;
+        this._playerInterp = {
+          startX: curX,
+          startY: curY,
+          targetX: player.x,
+          targetY: player.y,
+          startH: curH,
+          targetH: this.lastPlayerHeading,
+          startTs: sampleNow,
+          dur: this._interpDurationMs,
+        };
+        if (distFromLastTrail > 0.004) {
+          currentSeg.push([player.x, player.y]);
+        }
       }
 
       if (!this._droneControlActive && (needNewSegment || !this._activeSpawn)) {
@@ -2033,33 +2723,55 @@
       this.lastPlayerPos = { x: player.x, y: player.y };
       const inMatchChanged = (state && state.in_match !== false) !== prevInMatch;
       const suppressedChanged = this._groundRoutesSuppressed !== prevSuppressed;
+      const td = state && state.tactical_danger ? state.tactical_danger : null;
+      if (td && typeof td === "object") {
+        this._syncBackendDangerState(td, player, nowWall, state);
+      } else if (state && state.lifecycle && Array.isArray(state.lifecycle.death_events)) {
+        this._syncBackendDangerState({ self_wrecks: [] }, player, nowWall, state);
+      }
+
+      const subModeChanged = this.subMode !== prevSubMode;
       const needImmediateTactical =
-        !this._mobilePerfMode ||
         needNewSegment ||
         inMatchChanged ||
         suppressedChanged ||
+        subModeChanged ||
         !this._frontlinePoints ||
         (this.strategyTier !== "off" && !this._groundRoutesSuppressed && this._dynamicRoutes.length === 0) ||
-        nowWall - this._lastTacticalRecomputeAt >= 500;
+        nowWall - this._lastTacticalRecomputeAt >= 400;
 
       if (needImmediateTactical) {
         this._lastTacticalRecomputeAt = nowWall;
         if (this.airModeActive) {
           this._dangerZones = [];
-        } else {
+        } else if (!td) {
           const groundPlayerRef =
             this._droneControlActive && this._lastGroundPlayerPos ? this._lastGroundPlayerPos : player;
           this._trackAllyDisappearances(this.objects, groundPlayerRef);
           this._recomputeDangerZones();
         }
         if (global.WTTacticalEngine) {
-          this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
-            this.objects,
-            this._frontlinePoints,
-            0.24,
-            this._dangerZones,
-            { airMode: this.airModeActive, excludePlayer: this._excludePlayerFromFrontline }
-          );
+          if (this.airModeActive) {
+            this._recomputeAirFrontlineAndThreatBand(nowWall);
+            this._casCorridors = null;
+          } else {
+            this._frontlinePoints = global.WTTacticalEngine.computeFrontline(
+              this.objects,
+              this._frontlinePoints,
+              0.24,
+              this._dangerZones,
+              { airMode: false, excludePlayer: this._excludePlayerFromFrontline }
+            );
+            this._airThreatBand = null;
+            if (this.subMode === "air" || this.subMode === "heli") {
+              this._casCorridors = global.WTTacticalEngine.computeCasCorridors(this.objects, this._dangerZones, player, {
+                isGroundScale: Boolean(this._lastState && this._lastState.is_ground_scale),
+                mapInfo: this.mapInfo,
+              });
+            } else {
+              this._casCorridors = null;
+            }
+          }
         }
         this._recomputeRecommendations();
       }
@@ -2067,16 +2779,176 @@
       if (this.waypoint) {
         this._notifyWaypointDistance();
       }
+      this._checkDangerZoneProximity(player, nowWall);
       this._reconcileLockedTarget();
+    }
+
+    _checkDangerZoneProximity(player, nowWall) {
+      if (
+        !this.allyAlertEnabled ||
+        this.airModeActive ||
+        this.subMode !== "ground" ||
+        !player ||
+        typeof player.x !== "number" ||
+        typeof player.y !== "number"
+      ) {
+        this._activeDangerZoneKeys?.clear();
+        return;
+      }
+      if (!Array.isArray(this._dangerZones) || this._dangerZones.length === 0) {
+        this._activeDangerZoneKeys?.clear();
+        return;
+      }
+
+      const nextActive = new Set();
+      let triggered = null;
+
+      for (const dz of this._dangerZones) {
+        if (!dz || typeof dz.x !== "number" || typeof dz.y !== "number") continue;
+        if (typeof dz.alpha === "number" && dz.alpha <= 0.15) continue;
+        const rNorm = typeof dz.radiusNorm === "number" && dz.radiusNorm > 0 ? dz.radiusNorm : 0.04;
+        const distNorm = Math.hypot(dz.x - player.x, dz.y - player.y);
+        const key = `${Math.round(dz.x * 50)}_${Math.round(dz.y * 50)}`;
+        const inside = distNorm <= rNorm * 1.25;
+        const wasInside = this._activeDangerZoneKeys?.has(key);
+
+        if (inside || (wasInside && distNorm <= rNorm * 1.55)) {
+          nextActive.add(key);
+          if (!wasInside && !triggered) {
+            const bearing = this._computeRelativeBearing(player.x, player.y, dz.x, dz.y);
+            const distM = this._computeDistanceMeters(player.x, player.y, dz.x, dz.y);
+            triggered = {
+              zoneKey: key,
+              distM: distM !== null ? distM : 0,
+              count: dz.count || 2,
+              relDeg: bearing ? bearing.deg : 0,
+              sector: bearing ? bearing.sector : "前方",
+              clock: bearing ? bearing.clock : 12,
+              bearingText: bearing ? `${bearing.sector} ${bearing.clock}点` : "",
+              ts: nowWall,
+            };
+          }
+        }
+      }
+
+      this._activeDangerZoneKeys = nextActive;
+      if (triggered) {
+        this.callbacks.onDangerZoneAlert?.(triggered);
+      }
+    }
+
+    _syncBackendDangerState(td, player, nowWall, liveState) {
+      this._allyWrecks = Array.isArray(td.ally_wrecks) ? td.ally_wrecks : [];
+      const mergedSelf = [];
+      const seenSeqs = new Set();
+      const addSelf = (item) => {
+        if (!item || item.off_map || typeof item.x !== "number" || typeof item.y !== "number") return;
+        if (item.x < 0 || item.x > 1 || item.y < 0 || item.y > 1) return;
+        const seq = typeof item.seq === "number" && item.seq > 0 ? item.seq : mergedSelf.length + 1;
+        if (seenSeqs.has(seq)) return;
+        seenSeqs.add(seq);
+        const tsMs =
+          typeof item.ts === "number"
+            ? item.ts
+            : typeof item.timestamp === "number"
+              ? Math.round(item.timestamp * 1000)
+              : nowWall;
+        mergedSelf.push({
+          x: item.x,
+          y: item.y,
+          ts: tsMs,
+          isSelf: true,
+          model: item.model || "",
+          seq,
+        });
+      };
+      if (Array.isArray(td.self_wrecks)) {
+        for (const w of td.self_wrecks) addSelf(w);
+      }
+      const lcDeaths = liveState?.lifecycle?.death_events;
+      if (Array.isArray(lcDeaths)) {
+        for (const ev of lcDeaths) addSelf(ev);
+      }
+      mergedSelf.sort((a, b) => a.seq - b.seq);
+      this._selfWrecks = mergedSelf;
+      if (typeof td.version === "number" && td.version !== this._dangerVersion) {
+        this._dangerVersion = td.version;
+        this._dangerCacheKey = "";
+      }
+      if (this.airModeActive) {
+        this._dangerZones = [];
+      } else if (
+        typeof td.radius_m === "number" &&
+        this.wreckDangerRadiusM === td.radius_m
+      ) {
+        this._dangerZones =
+          this.dangerZoneMode === "circle"
+            ? Array.isArray(td.danger_zones_circle)
+              ? td.danger_zones_circle
+              : []
+            : Array.isArray(td.danger_zones)
+              ? td.danger_zones
+              : [];
+      } else {
+        this._recomputeDangerZones();
+      }
+
+      if (!this.allyAlertEnabled || !player || typeof player.x !== "number" || typeof player.y !== "number") {
+        return;
+      }
+      const triggered = [];
+      for (const wk of this._allyWrecks) {
+        if (!wk || typeof wk.x !== "number" || typeof wk.y !== "number") continue;
+        const key = `${Math.round(wk.x * 1000)}_${Math.round(wk.y * 1000)}_${wk.ts || 0}`;
+        if (this._notifiedWreckKeys.has(key)) continue;
+        this._notifiedWreckKeys.add(key);
+        if (wk.confidence && wk.confidence !== "high") continue;
+        const distM = this._computeDistanceMeters(player.x, player.y, wk.x, wk.y);
+        if (distM === null || distM > this.allyAlertRadiusM) continue;
+        const bearing = this._computeRelativeBearing(player.x, player.y, wk.x, wk.y);
+        const bearingText = bearing ? `${bearing.sector} ${bearing.clock}点` : "";
+        const alertObj = {
+          id: `ally_loss:${++this._allyAlertSeq}`,
+          x: wk.x,
+          y: wk.y,
+          distM,
+          relDeg: bearing ? bearing.deg : 0,
+          sector: bearing ? bearing.sector : "前方",
+          clock: bearing ? bearing.clock : 12,
+          bearingText,
+          count: 1,
+          confidence: wk.confidence || "high",
+          createdAt: nowWall,
+          expiresAt: nowWall + 6500,
+        };
+        this._allyAlerts.push(alertObj);
+        triggered.push(alertObj);
+      }
+      if (triggered.length > 0) {
+        let nearest = triggered[0];
+        for (const item of triggered) {
+          if (item.distM < nearest.distM) nearest = item;
+        }
+        this.callbacks.onNearbyAllyLost?.({
+          alerts: triggered,
+          nearest,
+          count: triggered.length,
+        });
+      }
     }
 
     _trackAllyDisappearances(objects, player) {
       const now = Date.now();
+      const engine = global.WTTacticalEngine;
       const groundAllies = [];
       for (const obj of objects) {
         if (!obj || obj.role !== "ally") continue;
         if (typeof obj.x !== "number" || typeof obj.y !== "number") continue;
         if (obj.x < -0.1 || obj.x > 1.1 || obj.y < -0.1 || obj.y > 1.1) continue;
+        if (obj.is_uav || (engine && engine.isDroneVehicle && engine.isDroneVehicle("", obj))) continue;
+        if (player && typeof player.x === "number" && typeof player.y === "number" && Math.hypot(obj.x - player.x, obj.y - player.y) < 1e-4) {
+          continue;
+        }
         const typeLow = String(obj.type || "").toLowerCase();
         const iconStr = String(obj.icon || "");
         if (typeLow === "aircraft" || /fighter|bomber|assault|heli/i.test(iconStr)) {
@@ -2229,7 +3101,6 @@
         }
       }
 
-      const engine = global.WTTacticalEngine;
       if (!engine || !engine.resolveAllyLossQueue || this._pendingAllyLosses.length === 0) {
         return;
       }
@@ -2238,7 +3109,16 @@
         const m = this._computeDistanceMeters(ax, ay, bx, by);
         return m === null ? Math.hypot(bx - ax, by - ay) * 2048 : m;
       };
-      const res = engine.resolveAllyLossQueue(this._pendingAllyLosses, this._trackedAllies, now, { distM });
+      const hudAllyDeaths = this._lastState?.hud_events?.recent_ally_deaths || [];
+      const lcState = this._lastState?.lifecycle?.state || "";
+      const res = engine.resolveAllyLossQueue(this._pendingAllyLosses, this._trackedAllies, now, {
+        distM,
+        confirmMs: 1500,
+        hudAllyDeaths,
+        hudCrossWindowMs: 2500,
+        fallbackConfirmMs: 3500,
+        matchEnding: lcState === "grace_period" || lcState === "settling",
+      });
       this._pendingAllyLosses = res.pending;
       this._allyLossStats = this._allyLossStats || { confirmed: 0, flash: 0, adjacent: 0, collective: 0 };
       this._allyLossStats.confirmed += res.confirmed.length;
@@ -2259,12 +3139,14 @@
           y: tr.y,
           ts: now,
           isSelf: false,
+          confidence: tr.confidence || "low",
         });
         if (this._allyWrecks.length > 64) {
           this._allyWrecks.shift();
         }
 
         if (!this.allyAlertEnabled) continue;
+        if (!player || typeof player.x !== "number" || typeof player.y !== "number") continue;
 
         const distM = this._computeDistanceMeters(player.x, player.y, tr.x, tr.y);
         if (distM === null || distM > this.allyAlertRadiusM) continue;
@@ -2280,6 +3162,7 @@
           existing.distM = Math.min(existing.distM, distM);
           if (bearingText) existing.bearingText = bearingText;
           existing.expiresAt = now + 6500;
+          existing.confidence = tr.confidence === "high" ? "high" : existing.confidence;
           triggered.push(existing);
         } else {
           const alertObj = {
@@ -2289,6 +3172,7 @@
             distM,
             bearingText,
             count: 1,
+            confidence: tr.confidence || "low",
             createdAt: now,
             expiresAt: now + 6500,
           };
@@ -2297,15 +3181,17 @@
         }
       }
 
-      if (triggered.length > 0) {
-        let nearest = triggered[0];
-        for (const item of triggered) {
+      const highTriggered = triggered.filter((a) => a.confidence === "high");
+      if (highTriggered.length > 0 || (triggered.length > 0 && hudAllyDeaths.length === 0)) {
+        const listForCb = highTriggered.length > 0 ? highTriggered : triggered;
+        let nearest = listForCb[0];
+        for (const item of listForCb) {
           if (item.distM < nearest.distM) nearest = item;
         }
         this.callbacks.onNearbyAllyLost?.({
-          alerts: triggered,
+          alerts: listForCb,
           nearest,
-          count: triggered.length,
+          count: listForCb.length,
         });
       }
     }
@@ -2326,14 +3212,18 @@
       return entry;
     }
 
-    _hasActiveEasing() {
+    _hasActiveEasing(now) {
       if (this.headingUp && Math.abs(normalizeAngle(this._headingUpTarget() - this._mapRotation)) > 0.004) {
         return true;
       }
-      if (this._renderPlayer) {
-        const player = this.objects.find((o) => o.role === "player");
-        if (player && typeof player.x === "number" && typeof player.y === "number") {
-          if (Math.hypot(player.x - this._renderPlayer.x, player.y - this._renderPlayer.y) > 0.0004) {
+      const tNow = typeof now === "number" && Number.isFinite(now) ? now : 0;
+      const pi = this._playerInterp;
+      if (pi && pi.dur > 0 && tNow < pi.startTs + pi.dur + 8) {
+        return true;
+      }
+      if (this._unitRenderStates && this._unitRenderStates.size > 0) {
+        for (const st of this._unitRenderStates.values()) {
+          if (st.dur > 0 && tNow < st.startTs + st.dur + 8) {
             return true;
           }
         }
@@ -2368,38 +3258,20 @@
           return;
         }
 
-        if (!this._mobilePerfMode) {
-          const hasLive =
-            this._dirty ||
-            this.objects.length > 0 ||
-            this._recentPings.length > 0 ||
-            this._allyAlerts.length > 0 ||
-            Boolean(this.waypoint) ||
-            Boolean(this.lockedTarget) ||
-            this._dangerZones.length > 0 ||
-            this._recommendedIds.size > 0 ||
-            this._mapImgLoading ||
-            this._hasActiveEasing();
-          if (!hasLive) return;
-          this._dirty = false;
-          this._lastRenderAt = now;
-          this._render(now);
-          return;
-        }
-
         const elapsed = now - this._lastRenderAt;
         const gesturing = this._gestureActive || this._isPanning || this._isEditorDragging;
-        let shouldRender = false;
-        if (this._dirty) {
-          shouldRender = gesturing ? elapsed >= 14 : elapsed >= 16;
-        } else if (this._hasActiveEasing()) {
-          shouldRender = elapsed >= 36;
-        } else if (
+        const hasAnim =
           this._recentPings.length > 0 ||
           this._allyAlerts.length > 0 ||
-          this.objects.some((o) => o && Number(o.blink) > 0)
-        ) {
-          shouldRender = elapsed >= 160;
+          this._recommendedIds.size > 0 ||
+          this.objects.some((o) => o && Number(o.blink) > 0);
+        let shouldRender = false;
+        if (this._dirty || gesturing) {
+          shouldRender = this._mobilePerfMode ? (gesturing ? elapsed >= 14 : elapsed >= 16) : true;
+        } else if (this._hasActiveEasing(now) || this._mapImgLoading) {
+          shouldRender = this._mobilePerfMode ? elapsed >= 32 : true;
+        } else if (hasAnim) {
+          shouldRender = elapsed >= (this._mobilePerfMode ? 160 : 50);
         } else if (this._dangerZones.length > 0) {
           shouldRender = elapsed >= 1000;
         }
@@ -2413,6 +3285,74 @@
       this._rafId = requestAnimationFrame(frame);
     }
 
+    _getBaseOffscreenCanvas() {
+      if (!this.mapImgLoaded || !this.mapImg) return null;
+      const crop = Array.isArray(this.mapImgCrop) && this.mapImgCrop.length === 4 ? this.mapImgCrop : [0, 0, 1, 1];
+      const iw = this.mapImg.naturalWidth || this.mapImg.width || 0;
+      const ih = this.mapImg.naturalHeight || this.mapImg.height || 0;
+      if (iw <= 0 || ih <= 0) return null;
+
+      const visiblePngs = [];
+      if (!this._mapImgLoading) {
+        for (const layer of this.pngLayers) {
+          if (!layer || !layer.visible || !layer.file) continue;
+          const cached = this._getCachedOverlayImg(layer.file);
+          if (cached.loaded) {
+            visiblePngs.push({ file: layer.file, opacity: clamp(Number(layer.opacity ?? 0.8), 0, 1), img: cached.img });
+          }
+        }
+      }
+      const pngKey = visiblePngs.map((p) => `${p.file}:${p.opacity.toFixed(2)}`).join("|");
+      const cacheKey = `${this.mapImg.src}|${iw}x${ih}|${crop.map((v) => v.toFixed(4)).join(",")}|${this._customBgActive ? this._customBgOpacity.toFixed(2) : "0"}|${pngKey}`;
+
+      if (this._baseCacheCanvas && this._baseCacheKey === cacheKey) {
+        return this._baseCacheCanvas;
+      }
+
+      const maxDim = this._mobilePerfMode ? 1024 : 1536;
+      const scale = Math.min(1, maxDim / Math.max(iw, ih));
+      const cw = Math.max(64, Math.round(iw * scale));
+      const ch = Math.max(64, Math.round(ih * scale));
+      if (!this._baseCacheCanvas) {
+        this._baseCacheCanvas = document.createElement("canvas");
+      }
+      this._baseCacheCanvas.width = cw;
+      this._baseCacheCanvas.height = ch;
+      const bctx = this._baseCacheCanvas.getContext("2d");
+      bctx.clearRect(0, 0, cw, ch);
+
+      bctx.save();
+      if (this._customBgActive) {
+        bctx.globalAlpha = clamp(1 - this._customBgOpacity * 0.42, 0.62, 0.96);
+      }
+      if (crop[0] > 0.001 || crop[1] > 0.001 || crop[2] < 0.999 || crop[3] < 0.999) {
+        bctx.drawImage(
+          this.mapImg,
+          crop[0] * iw,
+          crop[1] * ih,
+          (crop[2] - crop[0]) * iw,
+          (crop[3] - crop[1]) * ih,
+          0,
+          0,
+          cw,
+          ch
+        );
+      } else {
+        bctx.drawImage(this.mapImg, 0, 0, cw, ch);
+      }
+      bctx.restore();
+
+      for (const p of visiblePngs) {
+        bctx.save();
+        bctx.globalAlpha = p.opacity;
+        bctx.drawImage(p.img, 0, 0, cw, ch);
+        bctx.restore();
+      }
+
+      this._baseCacheKey = cacheKey;
+      return this._baseCacheCanvas;
+    }
+
     _render(now) {
       const ctx = this.ctx;
       ctx.save();
@@ -2423,7 +3363,7 @@
         ? Math.min(0.1, Math.max(0.001, (now - this._lastFrameTs) / 1000))
         : 0.016;
       this._lastFrameTs = now;
-      this._updateRenderPlayer(dt);
+      this._updateEntityInterpolation(now);
       this._updateRotation(dt);
       const rect = this._getMapRect();
 
@@ -2436,16 +3376,21 @@
         ctx.translate(-this._width / 2, -this._height / 2);
       }
 
-      // 1. Base map image or offline tactical grid
-      if (this.mapImgLoaded && this.mapImg) {
-        ctx.save();
-        if (this._customBgActive) {
-          ctx.globalAlpha = clamp(1 - this._customBgOpacity * 0.42, 0.62, 0.96);
+      // 1. Base map image + PNG overlays (offscreen cached) or offline tactical grid
+      const baseOffscreen = this._getBaseOffscreenCanvas();
+      if (baseOffscreen) {
+        if (this.overlayMode && this.overlayMapOpacity < 0.99) {
+          ctx.save();
+          ctx.globalAlpha = this.overlayMapOpacity;
+          ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
+          ctx.restore();
+        } else {
+          ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
         }
-        ctx.drawImage(this.mapImg, rect.x, rect.y, rect.w, rect.h);
-        ctx.restore();
-      } else {
+      } else if (!this.overlayMode) {
         this._drawOfflineGrid(ctx, rect);
+      } else {
+        this._drawOverlayStandbyGrid(ctx, rect, now);
       }
 
       // Subtle dark frame border around map
@@ -2459,18 +3404,8 @@
         this._drawPillLabel(ctx, rect.x + rect.w / 2, rect.y + rect.h / 2, "底图加载失败（网络较慢或离线，可重试）", "#ef4444");
       }
 
-      // 2. Transparent PNG route layers (wait until base map finishes loading so routes never float alone)
+      // 2. Tactical overlays (wait until base map finishes loading so routes never float alone)
       if (!this._mapImgLoading) {
-        for (const layer of this.pngLayers) {
-          if (!layer || !layer.visible || !layer.file) continue;
-          const cached = this._getCachedOverlayImg(layer.file);
-          if (cached.loaded) {
-            ctx.save();
-            ctx.globalAlpha = clamp(Number(layer.opacity ?? 0.8), 0, 1);
-            ctx.drawImage(cached.img, rect.x, rect.y, rect.w, rect.h);
-            ctx.restore();
-          }
-        }
 
         // 2b. Yellow overlapping wreck danger zones (ground mode only)
         if (!this.airModeActive && this._dangerZones.length > 0) {
@@ -2478,7 +3413,9 @@
         }
 
         // 3. Vector route layers (dimmed when live dynamic recommendation is active)
+        const pureAir = this._isPureAirMap();
         const dimPresets =
+          !pureAir &&
           this.strategyTier !== "off" &&
           !this._groundRoutesSuppressed &&
           Array.isArray(this._dynamicRoutes) &&
@@ -2505,8 +3442,8 @@
           });
         }
 
-        // 3a. Recommended routes: alternate (amber dashed) then primary (cyan solid) — above presets, below all unit icons/labels (hidden while UAV/CAS/air control)
-        if (this.strategyTier !== "off" && !this._groundRoutesSuppressed && Array.isArray(this._dynamicRoutes)) {
+        // 3a. Recommended routes: alternate (amber dashed) then primary (cyan solid) — above presets, below all unit icons/labels (hidden while UAV/CAS/air control or pure air)
+        if (!pureAir && this.strategyTier !== "off" && !this._groundRoutesSuppressed && Array.isArray(this._dynamicRoutes)) {
           const avoidBoxes = [];
           for (const obj of this.objects) {
             if (!obj || typeof obj.x !== "number" || typeof obj.y !== "number") continue;
@@ -2521,9 +3458,17 @@
         }
       }
 
-      // 3b. Dynamic frontline band
+      // 3b. Dynamic frontline band & Air Double Yellow Threat Bands
       if (this.showFrontline && Array.isArray(this._frontlinePoints) && this._frontlinePoints.length >= 2) {
         this._drawFrontline(ctx, rect, now);
+      }
+      if (this.airModeActive && this.showAirThreatBand && this._airThreatBand && !this._mapImgLoading) {
+        this._drawAirThreatBand(ctx, rect, now);
+      }
+
+      // 3c. CAS Tactical Ground-Zone Overlay (Air/Heli CAS in ground RB)
+      if (!this.airModeActive && (this.subMode === "air" || this.subMode === "heli") && !this._mapImgLoading) {
+        this._drawCasOverlayEnhancements(ctx, rect, now);
       }
 
       // 4. Live drawing draft preview
@@ -2552,11 +3497,17 @@
         }
       }
 
-      // 6. Allies & Spotted Enemies (in air mode, ignore ground/naval units)
+      // 6. Allies & Spotted Enemies (in air mode, ignore ground/naval units and bombers)
       if (this.showAllies) {
         for (const obj of this.objects) {
           if (obj.role === "ally") {
-            if (this.airModeActive && global.WTTacticalEngine && !global.WTTacticalEngine.isAirUnit(obj)) continue;
+            if (
+              this.airModeActive &&
+              global.WTTacticalEngine &&
+              (!global.WTTacticalEngine.isAirUnit(obj) || global.WTTacticalEngine.isBomberUnit(obj))
+            ) {
+              continue;
+            }
             this._drawUnitMarker(ctx, rect, obj, obj.color || "#3b82f6", false, now);
           }
         }
@@ -2565,7 +3516,13 @@
       if (this.showEnemies) {
         for (const obj of this.objects) {
           if (obj.role === "enemy") {
-            if (this.airModeActive && global.WTTacticalEngine && !global.WTTacticalEngine.isAirUnit(obj)) continue;
+            if (
+              this.airModeActive &&
+              global.WTTacticalEngine &&
+              (!global.WTTacticalEngine.isAirUnit(obj) || global.WTTacticalEngine.isBomberUnit(obj))
+            ) {
+              continue;
+            }
             this._drawUnitMarker(ctx, rect, obj, "#ef4444", true, now);
           }
         }
@@ -2586,13 +3543,6 @@
         }
       }
 
-      // 6d. Persistent Own-Vehicle Wrecks (ground mode only)
-      if (!this.airModeActive) {
-        for (const wk of this._selfWrecks) {
-          this._drawSelfWreck(ctx, rect, wk);
-        }
-      }
-
       // 7. Player trail & Player arrow
       if (this.showTrail && this.playerTrail.length > 0) {
         this._drawPlayerTrail(ctx, rect);
@@ -2602,6 +3552,7 @@
       if (player) {
         // Draw at the eased position so the arrow glides with the follow camera.
         const drawn = this._renderPlayer ? { ...player, x: this._renderPlayer.x, y: this._renderPlayer.y } : player;
+        this._drawAirCombatTacticalLayer(ctx, rect, drawn);
         this._drawPlayerMarker(ctx, rect, drawn);
       }
 
@@ -2618,8 +3569,264 @@
         this._drawTargetRangefinder(ctx, rect, this.lockedTarget, drawnPlayer, now);
       }
 
+      // 10. Topmost Layer: Permanent Player Self-Death Wrecks (immune to TTL, danger zones & air mode)
+      for (const wk of this._selfWrecks) {
+        this._drawSelfWreck(ctx, rect, wk, wallNow);
+      }
+
       ctx.restore(); // rotation
       ctx.restore(); // dpr transform
+    }
+
+    _drawCasOverlayEnhancements(ctx, rect) {
+      // 1) Ground combat zone outline when flying on a wide air-scale map
+      const isGroundScale = Boolean(this._lastState && this._lastState.is_ground_scale);
+      if (!isGroundScale) {
+        const groundPts = [];
+        for (const obj of this.objects) {
+          if (!obj || typeof obj.x !== "number" || typeof obj.y !== "number") continue;
+          if (obj.role === "capture_zone") {
+            groundPts.push(obj);
+          } else if (obj.role === "spawn_ally" || obj.role === "spawn_enemy") {
+            const s = `${obj.icon || ""} ${obj.type || ""}`.toLowerCase();
+            if (!/(fighter|bomber|assault|heli|airfield)/.test(s)) {
+              groundPts.push(obj);
+            }
+          }
+        }
+        if (groundPts.length >= 2) {
+          let minX = 1;
+          let maxX = 0;
+          let minY = 1;
+          let maxY = 0;
+          for (const p of groundPts) {
+            if (p.x < minX) minX = p.x;
+            if (p.x > maxX) maxX = p.x;
+            if (p.y < minY) minY = p.y;
+            if (p.y > maxY) maxY = p.y;
+          }
+          const pad = Math.max(0.02, Math.max(maxX - minX, maxY - minY) * 0.14);
+          const tl = this.mapToScreen(clamp(minX - pad, 0, 1), clamp(minY - pad, 0, 1), rect);
+          const br = this.mapToScreen(clamp(maxX + pad, 0, 1), clamp(maxY + pad, 0, 1), rect);
+          const bw = Math.max(18, br.x - tl.x);
+          const bh = Math.max(18, br.y - tl.y);
+          ctx.save();
+          ctx.strokeStyle = "rgba(56, 189, 248, 0.52)";
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeRect(tl.x, tl.y, bw, bh);
+          ctx.setLineDash([]);
+          this._withUpright(ctx, tl.x + 4, tl.y - 8, (c, tx, ty) => {
+            c.font = "700 10px 'Host Grotesk', 'Microsoft YaHei UI', sans-serif";
+            c.fillStyle = "rgba(125, 211, 252, 0.9)";
+            c.textAlign = "left";
+            c.textBaseline = "bottom";
+            c.fillText("地面战区", tx, ty);
+          });
+          ctx.restore();
+        }
+      }
+
+      // 2) Top 2 danger zone hotspot tags for quick CAS target acquisition
+      if (Array.isArray(this._dangerZones) && this._dangerZones.length > 0) {
+        const sorted = [...this._dangerZones]
+          .filter((d) => d && typeof d.x === "number" && typeof d.y === "number" && (d.alpha ?? 1) > 0.15)
+          .sort((a, b) => (b.count || 0) - (a.count || 0))
+          .slice(0, 2);
+        for (const dz of sorted) {
+          const sp = this.mapToScreen(dz.x, dz.y, rect);
+          this._withUpright(ctx, sp.x, sp.y - 10, (c, tx, ty) => {
+            const label = `热点 ×${dz.count || 2}`;
+            c.font = "700 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+            const tw = c.measureText(label).width;
+            c.fillStyle = "rgba(15, 23, 42, 0.84)";
+            c.beginPath();
+            c.roundRect(tx - tw / 2 - 5, ty - 8, tw + 10, 16, 4);
+            c.fill();
+            c.strokeStyle = "rgba(251, 191, 36, 0.78)";
+            c.lineWidth = 1;
+            c.stroke();
+            c.fillStyle = "#fde68a";
+            c.textAlign = "center";
+            c.textBaseline = "middle";
+            c.fillText(label, tx, ty);
+          });
+        }
+      }
+
+      // 3) CAS Extended Ingress / Egress Corridors & Enemy Spawn AA Avoidance
+      if (this.showCasCorridors && this._casCorridors && Array.isArray(this._casCorridors.corridors)) {
+        const aaPts = Array.isArray(this._casCorridors.aaAvoidPoints) ? this._casCorridors.aaAvoidPoints : [];
+        const aaRadiusPx = isGroundScale ? 22 : 14;
+        for (const aa of aaPts) {
+          const sp = this.mapToScreen(aa.x, aa.y, rect);
+          ctx.save();
+          ctx.fillStyle = "rgba(239, 68, 68, 0.09)";
+          ctx.strokeStyle = "rgba(239, 68, 68, 0.55)";
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, aaRadiusPx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        const drawArrowHead = (x1, y1, x2, y2, color, size) => {
+          const ang = Math.atan2(y2 - y1, x2 - x1);
+          ctx.save();
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(x2, y2);
+          ctx.lineTo(x2 - size * Math.cos(ang - 0.45), y2 - size * Math.sin(ang - 0.45));
+          ctx.lineTo(x2 - size * Math.cos(ang + 0.45), y2 - size * Math.sin(ang + 0.45));
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        };
+
+        const toScreenPts = (pts) => {
+          if (!Array.isArray(pts)) return [];
+          const out = [];
+          for (const pt of pts) {
+            if (!Array.isArray(pt) || pt.length < 2) continue;
+            out.push(this.mapToScreen(pt[0], pt[1], rect));
+          }
+          return out;
+        };
+
+        const strokePolyline = (pts) => {
+          if (pts.length < 2) return;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) {
+            ctx.lineTo(pts[i].x, pts[i].y);
+          }
+          ctx.stroke();
+        };
+
+        const drawPolylineEndArrow = (pts, color, size) => {
+          if (pts.length < 2) return;
+          const end = pts[pts.length - 1];
+          for (let i = pts.length - 2; i >= 0; i--) {
+            if (Math.hypot(end.x - pts[i].x, end.y - pts[i].y) >= 2) {
+              drawArrowHead(pts[i].x, pts[i].y, end.x, end.y, color, size);
+              break;
+            }
+          }
+        };
+
+        for (const cor of this._casCorridors.corridors) {
+          if (!cor || !cor.ingress || !cor.turnIn || !cor.egress) continue;
+          const inPts =
+            Array.isArray(cor.ingressPoints) && cor.ingressPoints.length >= 2
+              ? cor.ingressPoints
+              : [cor.ingress, cor.turnIn];
+          const atkPts =
+            Array.isArray(cor.attackRunPoints) && cor.attackRunPoints.length >= 2 ? cor.attackRunPoints : null;
+          const outPts =
+            Array.isArray(cor.egressPoints) && cor.egressPoints.length >= 2
+              ? cor.egressPoints
+              : [cor.turnIn, cor.egress];
+
+          const inScreen = toScreenPts(inPts);
+          const atkScreen = atkPts ? toScreenPts(atkPts) : [];
+          const outScreen = toScreenPts(outPts);
+          const alphaScale = cor.primary ? 1.0 : 0.42;
+
+          ctx.save();
+          ctx.globalAlpha = alphaScale;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+
+          // Ingress leg (smooth curved approach)
+          ctx.strokeStyle = "rgba(34, 211, 238, 0.88)";
+          ctx.lineWidth = cor.primary ? 2.2 : 1.5;
+          ctx.setLineDash([8, 5]);
+          strokePolyline(inScreen);
+          if (!atkScreen.length) {
+            drawPolylineEndArrow(inScreen, "rgba(34, 211, 238, 0.92)", cor.primary ? 8 : 6);
+          }
+
+          // Attack run straight segment
+          if (atkScreen.length >= 2) {
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.96)";
+            ctx.lineWidth = cor.primary ? 2.6 : 1.7;
+            ctx.setLineDash([]);
+            strokePolyline(atkScreen);
+            drawPolylineEndArrow(atkScreen, "rgba(56, 189, 248, 0.98)", cor.primary ? 8 : 6);
+
+            if (cor.primary) {
+              const releasePt = atkScreen[atkScreen.length - 1];
+              ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+              ctx.strokeStyle = "#fbbf24";
+              ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ctx.arc(releasePt.x, releasePt.y, 4, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+
+          // Smooth wide-radius pull-out arc + egress leg
+          ctx.strokeStyle = "rgba(52, 211, 153, 0.88)";
+          ctx.lineWidth = cor.primary ? 2.1 : 1.3;
+          ctx.setLineDash([6, 4]);
+          strokePolyline(outScreen);
+          drawPolylineEndArrow(outScreen, "rgba(52, 211, 153, 0.92)", cor.primary ? 7 : 5.5);
+
+          ctx.setLineDash([]);
+          ctx.restore();
+
+          if (cor.primary && inScreen.length >= 2 && outScreen.length >= 2) {
+            const inLabelPt = inScreen[Math.floor((inScreen.length - 1) * 0.35)];
+            const outLabelPt = outScreen[Math.floor((outScreen.length - 1) * 0.82)];
+            this._drawPillLabel(ctx, inLabelPt.x, inLabelPt.y, "CAS 进入", "#22d3ee", -10);
+            this._drawPillLabel(ctx, outLabelPt.x, outLabelPt.y, "脱离", "#34d399", -10);
+          }
+        }
+      }
+    }
+
+    _drawOverlayStandbyGrid(ctx, rect, now) {
+      const bgAlpha = Math.max(0.14, Math.min(0.65, 0.36 * this.overlayMapOpacity));
+      ctx.save();
+      ctx.fillStyle = `rgba(10, 16, 24, ${bgAlpha.toFixed(3)})`;
+      ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+
+      const cols = 8;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+      ctx.lineWidth = 1;
+      for (let i = 1; i < cols; i++) {
+        const gx = rect.x + (rect.w * i) / cols;
+        const gy = rect.y + (rect.h * i) / cols;
+        ctx.beginPath();
+        ctx.moveTo(gx, rect.y);
+        ctx.lineTo(gx, rect.y + rect.h);
+        ctx.moveTo(rect.x, gy);
+        ctx.lineTo(rect.x + rect.w, gy);
+        ctx.stroke();
+      }
+
+      const cx = rect.x + rect.w / 2;
+      const cy = rect.y + rect.h / 2;
+      const rad = Math.min(rect.w, rect.h) * 0.32;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.24)";
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "700 10px 'Host Grotesk', Consolas, sans-serif";
+      ctx.fillStyle = "rgba(245, 158, 11, 0.9)";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText("N", cx, rect.y + 6);
+
+      const isInteractive = document.documentElement.classList.contains("overlay-interactive");
+      const pillText = isInteractive ? "交互调整中 · 拖拽/缩放" : "战术小地图 · 等待进图";
+      this._drawPillLabel(ctx, cx, cy, pillText, "#38bdf8");
+      ctx.restore();
     }
 
     _drawOfflineGrid(ctx, rect) {
@@ -2682,7 +3889,7 @@
         c.fillStyle = bg;
         c.strokeStyle = borderColor || "rgba(255, 255, 255, 0.25)";
         c.lineWidth = lineWidth;
-        const useGlow = Boolean(glow && !this._mobilePerfMode);
+        const useGlow = Boolean(glow && !this._mobilePerfMode && !this.overlayMode);
         if (useGlow) {
           c.shadowColor = glow;
           c.shadowBlur = 6;
@@ -3167,7 +4374,7 @@
       ctx.setLineDash([]);
 
       // Subtle outer glow for primary recommended route
-      if (this._mobilePerfMode) {
+      if (this._mobilePerfMode || this.overlayMode) {
         ctx.strokeStyle = haloTintRgba;
         ctx.lineWidth = 10;
         tracePath();
@@ -3492,12 +4699,20 @@
     }
 
     _drawUnitMarker(ctx, rect, obj, color, isEnemy, now) {
-      const pt = this.mapToScreen(obj.x, obj.y, rect);
-      const hasHeading =
+      const interp = obj._interpKey && this._unitRenderStates ? this._unitRenderStates.get(obj._interpKey) : null;
+      const ux = interp ? interp.curX : obj.x;
+      const uy = interp ? interp.curY : obj.y;
+      const pt = this.mapToScreen(ux, uy, rect);
+      const rawHasHeading =
         typeof obj.dx === "number" &&
         typeof obj.dy === "number" &&
         (Math.abs(obj.dx) > 1e-4 || Math.abs(obj.dy) > 1e-4);
-      const angle = hasHeading ? Math.atan2(obj.dy, obj.dx) : -Math.PI / 2;
+      const hasHeading = interp ? interp.hasHeading : rawHasHeading;
+      const angle = interp && interp.hasHeading
+        ? interp.curH
+        : rawHasHeading
+          ? Math.atan2(obj.dy, obj.dx)
+          : -Math.PI / 2;
 
       const isAir =
         String(obj.type || "").toLowerCase() === "aircraft" ||
@@ -3609,9 +4824,145 @@
       ctx.restore();
     }
 
+    _getMapPhysicalMeters() {
+      const info = this.mapInfo;
+      if (info && Array.isArray(info.map_min) && Array.isArray(info.map_max) && info.map_min.length >= 2 && info.map_max.length >= 2) {
+        const w = Math.abs(Number(info.map_max[0]) - Number(info.map_min[0]));
+        const h = Math.abs(Number(info.map_max[1]) - Number(info.map_min[1]));
+        if (w > 100 && h > 100) return { w, h };
+      }
+      if (info && Array.isArray(info.grid_size) && info.grid_size.length >= 2) {
+        const w = Math.abs(Number(info.grid_size[0]));
+        const h = Math.abs(Number(info.grid_size[1]));
+        if (w > 100 && h > 100) return { w, h };
+      }
+      return null;
+    }
+
+    _fmtDistKmOrM(meters) {
+      if (!Number.isFinite(meters) || meters <= 0) return "";
+      if (meters >= 1000) {
+        const km = meters / 1000;
+        return km >= 10 ? `${Math.round(km)}km` : `${km.toFixed(1)}km`;
+      }
+      return `${Math.round(meters)}m`;
+    }
+
+    _drawAirCombatTacticalLayer(ctx, rect, player) {
+      if (!this.showAirEnvelopes && !this.showNotchGuides) return;
+      const st = this._lastState;
+      if (!st || st.status !== "active" || st.in_match === false) return;
+      if (this.subMode !== "air") return;
+      if (st.lifecycle && st.lifecycle.is_uav) return;
+      if (this._playerLifeState === "waiting_spawn" || this._playerLifeState === "dead") return;
+      if (!player || typeof player.x !== "number" || typeof player.y !== "number") return;
+
+      const pt = this.mapToScreen(player.x, player.y, rect);
+      const phys = this._getMapPhysicalMeters();
+      let outerPxR = 0;
+
+      // 1. Missile Envelopes (Inner NEZ + Outer BVR/Effective Range)
+      const preset = this._airEnvelope && this._airEnvelope.active_preset;
+      if (this.showAirEnvelopes && preset && phys) {
+        const innerM = Number(preset.inner_radius_m) || 0;
+        const outerM = Number(preset.outer_radius_m) || 0;
+
+        if (outerM > 0) {
+          const rx = (outerM / phys.w) * rect.w;
+          const ry = (outerM / phys.h) * rect.h;
+          outerPxR = Math.max(rx, ry);
+          if (rx >= 6 && ry >= 6) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.44)";
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+
+            const outerTag = `${preset.outer_label || preset.name || "中距"} ${this._fmtDistKmOrM(outerM)}`.trim();
+            this._withUpright(ctx, pt.x + rx * 0.68, pt.y - ry * 0.72, (c, tx, ty) => {
+              c.font = "600 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+              c.fillStyle = "rgba(125, 211, 252, 0.88)";
+              c.textAlign = "left";
+              c.textBaseline = "middle";
+              c.fillText(outerTag, tx + 3, ty);
+            });
+            ctx.restore();
+          }
+        }
+
+        if (innerM > 0) {
+          const rx = (innerM / phys.w) * rect.w;
+          const ry = (innerM / phys.h) * rect.h;
+          if (rx >= 4 && ry >= 4) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(249, 115, 22, 0.56)";
+            ctx.lineWidth = 1.15;
+            ctx.setLineDash([5, 3]);
+            ctx.beginPath();
+            ctx.ellipse(pt.x, pt.y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const innerTag = `${preset.inner_label || "NEZ"} ${this._fmtDistKmOrM(innerM)}`.trim();
+            this._withUpright(ctx, pt.x, pt.y + ry + 9, (c, tx, ty) => {
+              c.font = "600 9.5px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+              c.fillStyle = "rgba(253, 186, 116, 0.9)";
+              c.textAlign = "center";
+              c.textBaseline = "middle";
+              c.fillText(innerTag, tx, ty);
+            });
+            ctx.restore();
+          }
+        }
+      }
+
+      // 2. 3-9 O'Clock Notch Guides (perpendicular to player heading)
+      if (this.showNotchGuides) {
+        const heading = typeof this.lastPlayerHeading === "number" ? this.lastPlayerHeading : -Math.PI / 2;
+        const notchLen = clamp(
+          outerPxR > 24 ? Math.max(outerPxR * 1.12, 90) : Math.min(rect.w, rect.h) * 0.24,
+          75,
+          380
+        );
+        const angleRight = heading + Math.PI / 2;
+        const angleLeft = heading - Math.PI / 2;
+        const rx = pt.x + Math.cos(angleRight) * notchLen;
+        const ry = pt.y + Math.sin(angleRight) * notchLen;
+        const lx = pt.x + Math.cos(angleLeft) * notchLen;
+        const ly = pt.y + Math.sin(angleLeft) * notchLen;
+
+        ctx.save();
+        ctx.strokeStyle = "rgba(167, 243, 208, 0.50)";
+        ctx.lineWidth = 1.15;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        this._withUpright(ctx, rx + Math.cos(angleRight) * 10, ry + Math.sin(angleRight) * 10, (c, tx, ty) => {
+          c.font = "700 9.5px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+          c.fillStyle = "rgba(167, 243, 208, 0.85)";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillText("3点", tx, ty);
+        });
+        this._withUpright(ctx, lx + Math.cos(angleLeft) * 10, ly + Math.sin(angleLeft) * 10, (c, tx, ty) => {
+          c.font = "700 9.5px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+          c.fillStyle = "rgba(167, 243, 208, 0.85)";
+          c.textAlign = "center";
+          c.textBaseline = "middle";
+          c.fillText("9点", tx, ty);
+        });
+        ctx.restore();
+      }
+    }
+
     _drawPlayerMarker(ctx, rect, player) {
       const pt = this.mapToScreen(player.x, player.y, rect);
-      const angle = this.lastPlayerHeading;
+      const angle = this._renderPlayerHeading !== null ? this._renderPlayerHeading : this.lastPlayerHeading;
 
       ctx.save();
       ctx.translate(pt.x, pt.y);
@@ -3672,34 +5023,161 @@
       }
     }
 
-    _drawSelfWreck(ctx, rect, wk) {
+    _drawSelfWreck(ctx, rect, wk, wallNow) {
+      if (!wk || typeof wk.x !== "number" || typeof wk.y !== "number" || wk.x < 0 || wk.x > 1 || wk.y < 0 || wk.y > 1) {
+        return;
+      }
       const pt = this.mapToScreen(wk.x, wk.y, rect);
+      const ageMs = typeof wk.ts === "number" && wallNow ? Math.max(0, wallNow - wk.ts) : 99999;
+
       ctx.save();
-      ctx.fillStyle = "rgba(28, 10, 14, 0.9)";
-      ctx.strokeStyle = "#f43f5e";
-      ctx.lineWidth = 2;
+      // Brief 8s post-death pulse ring so the player spots where they died immediately
+      if (ageMs < 8000) {
+        const phase = (ageMs % 1600) / 1600;
+        const pulseR = 11 + phase * 14;
+        const pulseAlpha = Math.max(0, 0.72 * (1 - phase));
+        ctx.strokeStyle = `rgba(255, 255, 255, ${pulseAlpha.toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pulseR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Drop shadow for crisp separation above danger zones & map tiles (skip blur in overlay/mobile perf mode)
+      if (!this.overlayMode && !this._mobilePerfMode) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+        ctx.shadowBlur = 6;
+      }
+
+      // White-bordered dark crimson/charcoal badge
+      ctx.fillStyle = "#7f1d1d";
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 9, 0, Math.PI * 2);
+      ctx.arc(pt.x, pt.y, 10, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = "#fda4af";
-      ctx.lineWidth = 2;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#262020";
       ctx.beginPath();
-      ctx.moveTo(pt.x - 4.5, pt.y - 4.5);
-      ctx.lineTo(pt.x + 4.5, pt.y + 4.5);
-      ctx.moveTo(pt.x + 4.5, pt.y - 4.5);
-      ctx.lineTo(pt.x - 4.5, pt.y + 4.5);
+      ctx.arc(pt.x, pt.y, 7.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bold white + crimson cross
+      ctx.strokeStyle = "#fecaca";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(pt.x - 4.4, pt.y - 4.4);
+      ctx.lineTo(pt.x + 4.4, pt.y + 4.4);
+      ctx.moveTo(pt.x + 4.4, pt.y - 4.4);
+      ctx.lineTo(pt.x - 4.4, pt.y + 4.4);
       ctx.stroke();
       ctx.restore();
 
       const lbl = `#${wk.seq} 阵亡${wk.model ? " · " + wk.model : ""}`;
-      this._drawPillLabel(ctx, pt.x, pt.y, lbl, "#f43f5e", -20);
+      this._drawPillLabel(ctx, pt.x, pt.y, lbl, "#fecaca", -21);
+    }
+
+    _getDangerOffscreenCanvas(wallNow) {
+      if (!Array.isArray(this._dangerZones) || this._dangerZones.length === 0) return null;
+      const fadeFn = global.WTTacticalEngine && global.WTTacticalEngine.computeDangerFade;
+      const bucket = Math.floor(wallNow / 1500);
+      const size = this._mobilePerfMode ? 512 : 768;
+      const key = `${this._dangerVersion}|${this.dangerZoneMode}|${this.wreckDangerRadiusM}|${this._dangerZones.length}|${bucket}|${size}`;
+      if (this._dangerCacheCanvas && this._dangerCacheKey === key) {
+        return this._dangerCacheCanvas;
+      }
+      if (!this._dangerCacheCanvas) {
+        this._dangerCacheCanvas = document.createElement("canvas");
+      }
+      this._dangerCacheCanvas.width = size;
+      this._dangerCacheCanvas.height = size;
+      const dctx = this._dangerCacheCanvas.getContext("2d");
+      dctx.clearRect(0, 0, size, size);
+
+      for (const dz of this._dangerZones) {
+        const fade =
+          typeof fadeFn === "function" && typeof dz.latestTs === "number"
+            ? fadeFn(wallNow - dz.latestTs, dz.ttlMs || this.dangerZoneTtlMs)
+            : typeof dz.alpha === "number"
+              ? dz.alpha
+              : 1;
+        if (fade <= 0.01) continue;
+
+        if ((dz.mode === "intersect" || dz.mode === "overlap") && Array.isArray(dz.pairs) && dz.pairs.length > 0) {
+          const strokeAlpha = Math.min(0.95, 0.92 * fade);
+          if (Array.isArray(dz.hull) && dz.hull.length >= 3) {
+            const hPts = dz.hull.map((p) => ({ x: p[0] * size, y: p[1] * size }));
+            dctx.save();
+            dctx.fillStyle = `rgba(250, 204, 21, ${(0.22 * fade).toFixed(3)})`;
+            dctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
+            dctx.lineWidth = 2.0;
+            if (!this._mobilePerfMode) dctx.setLineDash([7, 4]);
+            dctx.beginPath();
+            const n = hPts.length;
+            dctx.moveTo((hPts[n - 1].x + hPts[0].x) * 0.5, (hPts[n - 1].y + hPts[0].y) * 0.5);
+            for (let i = 0; i < n; i++) {
+              const cur = hPts[i];
+              const next = hPts[(i + 1) % n];
+              dctx.quadraticCurveTo(cur.x, cur.y, (cur.x + next.x) * 0.5, (cur.y + next.y) * 0.5);
+            }
+            dctx.closePath();
+            dctx.fill();
+            dctx.stroke();
+            dctx.restore();
+          } else {
+            dctx.save();
+            dctx.fillStyle = `rgba(250, 204, 21, ${(0.23 * fade).toFixed(3)})`;
+            dctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
+            dctx.lineWidth = 2;
+            if (!this._mobilePerfMode) dctx.setLineDash([6, 4]);
+            for (const pr of dz.pairs) {
+              const x1 = pr.x1 * size, y1 = pr.y1 * size;
+              const x2 = pr.x2 * size, y2 = pr.y2 * size;
+              const rPx = Math.max(8, pr.rNorm * size);
+              const d = Math.hypot(x2 - x1, y2 - y1);
+              if (d >= rPx * 1.995) continue;
+              dctx.beginPath();
+              if (d <= 1) {
+                dctx.arc(x1, y1, rPx, 0, Math.PI * 2);
+              } else {
+                const theta = Math.atan2(y2 - y1, x2 - x1);
+                const halfAngle = Math.acos(clamp(d / (2 * rPx), -1, 1));
+                dctx.arc(x1, y1, rPx, theta - halfAngle, theta + halfAngle);
+                dctx.arc(x2, y2, rPx, theta + Math.PI - halfAngle, theta + Math.PI + halfAngle);
+                dctx.closePath();
+              }
+              dctx.fill();
+              dctx.stroke();
+            }
+            dctx.restore();
+          }
+        } else {
+          const rPx = Math.max(10, dz.radiusNorm * size);
+          dctx.save();
+          dctx.fillStyle = `rgba(250, 204, 21, ${(0.19 * fade).toFixed(3)})`;
+          dctx.strokeStyle = `rgba(250, 204, 21, ${(0.95 * fade).toFixed(3)})`;
+          dctx.lineWidth = 2;
+          dctx.setLineDash([6, 4]);
+          dctx.beginPath();
+          dctx.arc(dz.x * size, dz.y * size, rPx, 0, Math.PI * 2);
+          dctx.fill();
+          dctx.stroke();
+          dctx.restore();
+        }
+      }
+      this._dangerCacheKey = key;
+      return this._dangerCacheCanvas;
     }
 
     _drawDangerZones(ctx, rect, now) {
       const wallNow = Date.now();
-      const pulse = this._mobilePerfMode ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.005);
+      const off = this._getDangerOffscreenCanvas(wallNow);
+      if (off) {
+        ctx.drawImage(off, rect.x, rect.y, rect.w, rect.h);
+      }
       const fadeFn = global.WTTacticalEngine && global.WTTacticalEngine.computeDangerFade;
       for (const dz of this._dangerZones) {
         const fade =
@@ -3711,72 +5189,19 @@
         if (fade <= 0.01) continue;
 
         if ((dz.mode === "intersect" || dz.mode === "overlap") && Array.isArray(dz.pairs) && dz.pairs.length > 0) {
-          const strokeAlpha = Math.min(0.95, (0.88 + pulse * 0.1) * fade);
-
           if (Array.isArray(dz.hull) && dz.hull.length >= 3) {
-            const hPts = dz.hull.map((p) => this.mapToScreen(p[0], p[1], rect));
-            const fillAlpha = (0.19 + pulse * 0.08) * fade;
-            ctx.save();
-            ctx.fillStyle = `rgba(250, 204, 21, ${fillAlpha.toFixed(3)})`;
-            ctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
-            ctx.lineWidth = 2.1;
-            if (!this._mobilePerfMode) ctx.setLineDash([7, 4]);
-            ctx.beginPath();
-            const n = hPts.length;
-            const firstMidX = (hPts[n - 1].x + hPts[0].x) * 0.5;
-            const firstMidY = (hPts[n - 1].y + hPts[0].y) * 0.5;
-            ctx.moveTo(firstMidX, firstMidY);
-            for (let i = 0; i < n; i++) {
-              const cur = hPts[i];
-              const next = hPts[(i + 1) % n];
-              ctx.quadraticCurveTo(cur.x, cur.y, (cur.x + next.x) * 0.5, (cur.y + next.y) * 0.5);
-            }
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-
             let sumX = 0;
             let minY = Infinity;
-            for (const hp of hPts) {
+            for (const p of dz.hull) {
+              const hp = this.mapToScreen(p[0], p[1], rect);
               sumX += hp.x;
               if (hp.y < minY) minY = hp.y;
             }
-            const lblX = sumX / hPts.length;
             ctx.save();
             ctx.globalAlpha = clamp(fade, 0.15, 1);
-            this._drawPillLabel(ctx, lblX, minY, `高危交集区 ×${dz.count}`, "#facc15", -14);
+            this._drawPillLabel(ctx, sumX / dz.hull.length, minY, `高危交集区 ×${dz.count}`, "#facc15", -14);
             ctx.restore();
           } else {
-            const fillAlpha = (0.2 + pulse * 0.08) * fade;
-            ctx.save();
-            ctx.fillStyle = `rgba(250, 204, 21, ${fillAlpha.toFixed(3)})`;
-            ctx.strokeStyle = `rgba(250, 204, 21, ${strokeAlpha.toFixed(3)})`;
-            ctx.lineWidth = 2;
-            if (!this._mobilePerfMode) ctx.setLineDash([6, 4]);
-
-            for (const pr of dz.pairs) {
-              const p1 = this.mapToScreen(pr.x1, pr.y1, rect);
-              const p2 = this.mapToScreen(pr.x2, pr.y2, rect);
-              const rPx = Math.max(12, pr.rNorm * rect.w);
-              const d = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-              if (d >= rPx * 1.995) continue;
-
-              ctx.beginPath();
-              if (d <= 1) {
-                ctx.arc(p1.x, p1.y, rPx, 0, Math.PI * 2);
-              } else {
-                const theta = Math.atan2(p2.y - p1.y, p2.x - p1.x);
-                const halfAngle = Math.acos(clamp(d / (2 * rPx), -1, 1));
-                ctx.arc(p1.x, p1.y, rPx, theta - halfAngle, theta + halfAngle);
-                ctx.arc(p2.x, p2.y, rPx, theta + Math.PI - halfAngle, theta + Math.PI + halfAngle);
-                ctx.closePath();
-              }
-              ctx.fill();
-              ctx.stroke();
-            }
-            ctx.restore();
-
             const pt = this.mapToScreen(dz.x, dz.y, rect);
             const lblOffset = -Math.max(16, dz.radiusNorm * rect.w * 0.65) - 10;
             ctx.save();
@@ -3787,17 +5212,6 @@
         } else {
           const pt = this.mapToScreen(dz.x, dz.y, rect);
           const rPx = Math.max(16, dz.radiusNorm * rect.w);
-          ctx.save();
-          ctx.fillStyle = `rgba(250, 204, 21, ${((0.16 + pulse * 0.08) * fade).toFixed(3)})`;
-          ctx.strokeStyle = `rgba(250, 204, 21, ${(0.95 * fade).toFixed(3)})`;
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 4]);
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, rPx, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.restore();
-
           ctx.save();
           ctx.globalAlpha = clamp(fade, 0.15, 1);
           this._drawPillLabel(ctx, pt.x, pt.y, `高危交火区 ×${dz.count}`, "#facc15", -rPx - 10);
@@ -3831,6 +5245,150 @@
       pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.stroke();
       ctx.restore();
+    }
+
+    _pickAirThreatLabelAnchor(centerPts, rect, playerPt) {
+      const toVisual = (pt) => {
+        if (!this._mapRotation) return { x: pt.x, y: pt.y };
+        const cx = this._width / 2;
+        const cy = this._height / 2;
+        const dx = pt.x - cx;
+        const dy = pt.y - cy;
+        const cos = Math.cos(this._mapRotation);
+        const sin = Math.sin(this._mapRotation);
+        return { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+      };
+
+      const padX = Math.min(64, rect.w * 0.16);
+      const padY = Math.min(26, rect.h * 0.1);
+      const minVX = rect.x + padX;
+      const maxVX = rect.x + rect.w - padX;
+      const minVY = rect.y + padY;
+      const maxVY = rect.y + rect.h - padY;
+      const targetTopY = rect.y + rect.h * 0.25;
+      const centerX = rect.x + rect.w * 0.5;
+      const avoidR = 96;
+      const vPlayer = playerPt ? toVisual(playerPt) : null;
+
+      const visualPts = centerPts.map((p) => toVisual(p));
+      const inBox = visualPts.filter((v) => v.x >= minVX && v.x <= maxVX && v.y >= minVY && v.y <= maxVY);
+      const candidates = inBox.length > 0 ? inBox : visualPts;
+
+      let bestV = candidates[0] || { x: rect.x + rect.w * 0.25, y: targetTopY };
+      let bestCost = Infinity;
+      for (const v of candidates) {
+        let cost = Math.abs(v.y - targetTopY);
+        // Gentle bias away from exact horizontal center if curve is nearly flat
+        const centerDist = Math.abs(v.x - centerX);
+        if (centerDist < rect.w * 0.12) {
+          cost += (rect.w * 0.12 - centerDist) * 0.35;
+        }
+        if (vPlayer) {
+          const distP = Math.hypot(v.x - vPlayer.x, v.y - vPlayer.y);
+          if (distP < avoidR) {
+            cost += 600 + (avoidR - distP) * 14;
+          }
+        }
+        if (cost < bestCost) {
+          bestCost = cost;
+          bestV = v;
+        }
+      }
+
+      let outVx = clamp(bestV.x, minVX, maxVX);
+      let outVy = clamp(bestV.y, minVY, maxVY);
+      if (vPlayer) {
+        const dx = outVx - vPlayer.x;
+        const dy = outVy - vPlayer.y;
+        const d = Math.hypot(dx, dy);
+        if (d < avoidR) {
+          const ux = d > 1e-4 ? dx / d : 0;
+          const uy = d > 1e-4 ? dy / d : -1;
+          outVx = clamp(vPlayer.x + ux * avoidR, minVX, maxVX);
+          outVy = clamp(vPlayer.y + uy * avoidR, minVY, maxVY);
+          if (Math.hypot(outVx - vPlayer.x, outVy - vPlayer.y) < avoidR * 0.85) {
+            const altY = vPlayer.y > rect.y + rect.h * 0.35 ? targetTopY : rect.y + rect.h * 0.16;
+            outVy = clamp(altY, minVY, maxVY);
+          }
+        }
+      }
+
+      return this._unrotateScreen(outVx, outVy);
+    }
+
+    _drawAirThreatBand(ctx, rect, now) {
+      const band = this._airThreatBand;
+      if (!band) return;
+      const rawNear = Array.isArray(band.nearCurve) && band.nearCurve.length >= 2 ? band.nearCurve : band.nearLine;
+      const rawFar = Array.isArray(band.farCurve) && band.farCurve.length >= 2 ? band.farCurve : band.farLine;
+      const rawCenter =
+        Array.isArray(band.centerCurve) && band.centerCurve.length >= 2
+          ? band.centerCurve
+          : Array.isArray(band.centerPoint)
+            ? [band.centerPoint]
+            : null;
+      if (!Array.isArray(rawNear) || rawNear.length < 2 || !Array.isArray(rawFar) || rawFar.length < 2) return;
+
+      const sampledNear =
+        global.WTTacticalEngine && rawNear.length > 2 ? this._sampleCurveCached(rawNear, 6) : rawNear;
+      const sampledFar =
+        global.WTTacticalEngine && rawFar.length > 2 ? this._sampleCurveCached(rawFar, 6) : rawFar;
+      const nearPts = sampledNear.map((p) => this.mapToScreen(p[0], p[1], rect));
+      const farPts = sampledFar.map((p) => this.mapToScreen(p[0], p[1], rect));
+      const centerPts = rawCenter
+        ? rawCenter.map((p) => this.mapToScreen(p[0], p[1], rect))
+        : nearPts.map((np, i) => {
+            const fp = farPts[Math.min(i, farPts.length - 1)] || np;
+            return { x: (np.x + fp.x) * 0.5, y: (np.y + fp.y) * 0.5 };
+          });
+
+      const pulse = this._mobilePerfMode ? 0.5 : 0.5 + 0.5 * Math.sin(now * 0.0035);
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Translucent amber hazard corridor between the two yellow curves
+      ctx.fillStyle = band.engaged
+        ? `rgba(250, 204, 21, ${(0.1 + pulse * 0.04).toFixed(3)})`
+        : "rgba(250, 204, 21, 0.075)";
+      ctx.beginPath();
+      nearPts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      for (let i = farPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(farPts[i].x, farPts[i].y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      const drawYellowCurve = (pts) => {
+        ctx.strokeStyle = "rgba(250, 204, 21, 0.22)";
+        ctx.lineWidth = this._mobilePerfMode ? 4 : 5.5;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+
+        ctx.strokeStyle = band.engaged ? "rgba(250, 204, 21, 0.94)" : "rgba(250, 204, 21, 0.78)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash(band.engaged ? [14, 5] : [9, 6]);
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+      };
+
+      drawYellowCurve(nearPts);
+      drawYellowCurve(farPts);
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      const playerObj = Array.isArray(this.objects) ? this.objects.find((o) => o && o.role === "player") : null;
+      const playerPt =
+        playerObj && typeof playerObj.x === "number" && typeof playerObj.y === "number"
+          ? this.mapToScreen(playerObj.x, playerObj.y, rect)
+          : null;
+      const anchor = this._pickAirThreatLabelAnchor(centerPts, rect, playerPt);
+      const offTxt = band.offsetPct !== 0 ? ` ${band.offsetPct > 0 ? "+" : ""}${band.offsetPct}%` : "";
+      this._drawPillLabel(ctx, anchor.x, anchor.y, `${band.modeLabel}${offTxt}`, "#facc15", 0);
     }
 
     _drawWaypoint(ctx, rect, wp, player, now) {

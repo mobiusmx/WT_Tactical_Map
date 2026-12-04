@@ -5,6 +5,7 @@ __pycache__/
 
 # Local backups & temporary caches & user history/AI keys
 _backup/
+_test/
 routes/backups/*.json
 !routes/backups/.gitkeep
 routes/match_history.json
@@ -24,3 +25,22 @@ Thumbs.db
 *.exe
 .hallmark/
 web/.hallmark/
+
+# Terrain binary grids & offline extraction debug outputs
+data/terrain/*.hmap.gz
+tools/terrain_extract/debug/
+map_cache/
+
+# Browser runtime profiles & local release packages
+.overlay_profile/
+.webview2_profile/
+release_test/
+*.zip
+
+# Local BYOK API Hub keys, personal hotkeys, UI state & env files
+routes/ai_hub_config.json
+routes/overlay_config.json
+routes/ui_state.json
+user_extensions/air_loadouts.json
+.env
+.env.*

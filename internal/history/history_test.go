@@ -285,3 +285,64 @@ func TestComputeRuleScoreV2_DroneRecon(t *testing.T) {
 		t.Fatalf("expected spawn 3000m UAV score >= 75 and > AFK (%d), got %d", spawnAfk.Score, spawnDrone.Score)
 	}
 }
+
+func TestIsGhostMatchInput_FiltersGarbagePreservesValid(t *testing.T) {
+	// 1. Exact ghost pattern: 未知地图 / A / alive=2s / dist=0 / deaths=2
+	if ghost, reason := IsGhostMatchInput(MatchInput{
+		MapName:     "未知地图",
+		Vehicle:     "A",
+		DurationSec: 23,
+		AliveSec:    2,
+		DistanceM:   0,
+		SelfDeaths:  2,
+	}); !ghost {
+		t.Fatalf("expected ghost record to be rejected, got ghost=false (reason=%s)", reason)
+	}
+
+	// 2. Unknown map + short idle even with valid vehicle (<15s, <50m, no combat)
+	if ghost, _ := IsGhostMatchInput(MatchInput{
+		MapName:     "未知地图",
+		Vehicle:     "M41A1",
+		DurationSec: 12,
+		AliveSec:    5,
+		DistanceM:   0,
+	}); !ghost {
+		t.Fatalf("expected short unknown-map idle record to be rejected")
+	}
+
+	// 3. Normal match on uncataloged "未知地图" (>=15s alive, valid vehicle) MUST be accepted!
+	if ghost, reason := IsGhostMatchInput(MatchInput{
+		MapName:     "未知地图",
+		Vehicle:     "M41A1",
+		DurationSec: 180,
+		AliveSec:    120,
+		DistanceM:   800,
+		SelfDeaths:  1,
+	}); ghost {
+		t.Fatalf("expected real match on 未知地图 to be accepted, got rejected (%s)", reason)
+	}
+
+	// 4. Stationary cap-hold on "未知地图" (>=15s alive, 0m move) MUST be accepted!
+	if ghost, reason := IsGhostMatchInput(MatchInput{
+		MapName:     "未知地图",
+		Vehicle:     "RDF",
+		DurationSec: 180,
+		AliveSec:    165,
+		DistanceM:   0,
+		SelfDeaths:  0,
+	}); ghost {
+		t.Fatalf("expected stationary match on 未知地图 to be accepted, got rejected (%s)", reason)
+	}
+
+	// 5. Normal stationary cap-hold match (valid map & vehicle, >15s alive, 0m move) MUST be accepted
+	if ghost, reason := IsGhostMatchInput(MatchInput{
+		MapName:     "北荷兰省 (North Holland)",
+		Vehicle:     "RDF",
+		DurationSec: 180,
+		AliveSec:    165,
+		DistanceM:   0,
+		SelfDeaths:  0,
+	}); ghost {
+		t.Fatalf("expected legitimate stationary cap-hold match to be accepted, got rejected (%s)", reason)
+	}
+}

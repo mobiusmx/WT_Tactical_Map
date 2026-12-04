@@ -2,6 +2,7 @@ package history
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"wt-tactical-map/internal/aihub"
 )
 
 const MaxHistoryRecords = 100
@@ -30,35 +33,42 @@ type ScoreBreakdown struct {
 }
 
 type MatchInput struct {
-	MapName            string  `json:"map_name"`
-	Vehicle            string  `json:"vehicle"`
-	GroundClass        string  `json:"ground_class,omitempty"`
-	MatchSeq           int     `json:"match_seq,omitempty"`
-	MatchKey           string  `json:"match_key,omitempty"`
-	StartedAt          int64   `json:"started_at,omitempty"`
-	EndedAt            int64   `json:"ended_at,omitempty"`
-	DurationSec        int     `json:"duration_sec"`
-	DistanceM          int     `json:"distance_m"`
-	MaxSpeedKmh        int     `json:"max_speed_kmh"`
-	SelfDeaths         int     `json:"self_deaths"`
-	NearbyAllyLosses   int     `json:"nearby_ally_losses"`
-	StrategyTier       string  `json:"strategy_tier"`
-	AliveSec           int     `json:"alive_sec,omitempty"`
-	MaxLifeSec         int     `json:"max_life_sec,omitempty"`
-	CombatZoneSec      int     `json:"combat_zone_sec,omitempty"`
-	HoldZoneSec        int     `json:"hold_zone_sec,omitempty"`
-	PressureSurviveSec int     `json:"pressure_survive_sec,omitempty"`
-	CapPresenceSec     int     `json:"cap_presence_sec,omitempty"`
-	CapFlipNearby      int     `json:"cap_flip_nearby,omitempty"`
-	DroneSec           int     `json:"drone_sec,omitempty"`
-	DroneDistanceM     int     `json:"drone_distance_m,omitempty"`
-	DroneCombatSec     int     `json:"drone_combat_sec,omitempty"`
-	Timestamp          float64 `json:"timestamp,omitempty"`
+	MapName            string   `json:"map_name"`
+	Vehicle            string   `json:"vehicle"`
+	GroundClass        string   `json:"ground_class,omitempty"`
+	MatchID            string   `json:"match_id,omitempty"`
+	MatchSeq           int      `json:"match_seq,omitempty"`
+	MatchKey           string   `json:"match_key,omitempty"`
+	StartedAt          int64    `json:"started_at,omitempty"`
+	EndedAt            int64    `json:"ended_at,omitempty"`
+	DurationSec        int      `json:"duration_sec"`
+	DistanceM          int      `json:"distance_m"`
+	MaxSpeedKmh        int      `json:"max_speed_kmh"`
+	SelfDeaths         int      `json:"self_deaths"`
+	HudKills           int      `json:"hud_kills,omitempty"`
+	HudDeaths          int      `json:"hud_deaths,omitempty"`
+	HudResult          string   `json:"hud_result,omitempty"`
+	SubModesUsed       []string `json:"sub_modes_used,omitempty"`
+	NearbyAllyLosses   int      `json:"nearby_ally_losses"`
+	StrategyTier       string   `json:"strategy_tier"`
+	AliveSec           int      `json:"alive_sec,omitempty"`
+	MaxLifeSec         int      `json:"max_life_sec,omitempty"`
+	CombatZoneSec      int      `json:"combat_zone_sec,omitempty"`
+	HoldZoneSec        int      `json:"hold_zone_sec,omitempty"`
+	PressureSurviveSec int      `json:"pressure_survive_sec,omitempty"`
+	CapPresenceSec     int      `json:"cap_presence_sec,omitempty"`
+	CapFlipNearby      int      `json:"cap_flip_nearby,omitempty"`
+	DroneSec           int      `json:"drone_sec,omitempty"`
+	DroneDistanceM     int      `json:"drone_distance_m,omitempty"`
+	DroneCombatSec     int      `json:"drone_combat_sec,omitempty"`
+	EverValidAlive     *bool    `json:"ever_valid_alive,omitempty"`
+	Timestamp          float64  `json:"timestamp,omitempty"`
 }
 
 type MatchRecord struct {
 	ID                 string          `json:"id"`
 	Timestamp          int64           `json:"timestamp"`
+	MatchID            string          `json:"match_id,omitempty"`
 	MatchSeq           int             `json:"match_seq,omitempty"`
 	MatchKey           string          `json:"match_key,omitempty"`
 	StartedAt          int64           `json:"started_at,omitempty"`
@@ -81,6 +91,10 @@ type MatchRecord struct {
 	DistanceM          int             `json:"distance_m"`
 	MaxSpeedKmh        int             `json:"max_speed_kmh"`
 	SelfDeaths         int             `json:"self_deaths"`
+	HudKills           int             `json:"hud_kills,omitempty"`
+	HudDeaths          int             `json:"hud_deaths,omitempty"`
+	HudResult          string          `json:"hud_result,omitempty"`
+	SubModesUsed       []string        `json:"sub_modes_used,omitempty"`
 	NearbyAllyLosses   int             `json:"nearby_ally_losses"`
 	StrategyTier       string          `json:"strategy_tier"`
 	Score              int             `json:"score"`
@@ -131,7 +145,14 @@ type Store struct {
 	aiCfgPath   string
 	records     []MatchRecord
 	aiCfg       AIConfig
+	aiHub       *aihub.Hub
 	httpClient  *http.Client
+}
+
+func (s *Store) SetAIHub(h *aihub.Hub) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.aiHub = h
 }
 
 func NewStore(routesDir string) *Store {
@@ -247,11 +268,40 @@ func stripVehiclePrefix(raw string) string {
 
 func isPlaceholderVehicle(v string) bool {
 	s := strings.ToLower(strings.TrimSpace(stripVehiclePrefix(v)))
+	if len(s) == 1 && ((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= '0' && s[0] <= '9')) {
+		return true
+	}
 	switch s {
 	case "", "未知载具", "unknown", "tankmodel", "tankmodels", "dummy_plane", "载具", "陆战载具", "none", "null":
 		return true
 	}
+	if strings.HasSuffix(s, "(未知)") {
+		return true
+	}
 	return strings.HasPrefix(s, "tankmodel")
+}
+
+// IsGhostMatchInput reports whether an incoming match record is an empty/ghost transitional artifact.
+// Only discards sessions where effective alive duration < 15s AND distance < 50m AND
+// (never entered valid alive vehicle state OR placeholder vehicle OR no combat/cap/death events).
+// Unknown map names with genuine >=15s gameplay are always preserved.
+func IsGhostMatchInput(in MatchInput) (bool, string) {
+	isBadVeh := isPlaceholderVehicle(in.Vehicle)
+
+	aliveSec := in.AliveSec
+	if aliveSec <= 0 && in.EverValidAlive == nil {
+		aliveSec = in.DurationSec
+	}
+	hasCombatEvent := in.SelfDeaths > 0 || in.HudKills > 0 || in.CapPresenceSec >= 5 || in.CapFlipNearby > 0
+	everValidAlive := !isBadVeh && aliveSec > 0
+	if in.EverValidAlive != nil {
+		everValidAlive = *in.EverValidAlive
+	}
+
+	if aliveSec < 15 && in.DistanceM < 50 && (!everValidAlive || isBadVeh || !hasCombatEvent) {
+		return true, "ghost_empty_session"
+	}
+	return false, ""
 }
 
 func cleanVehicleName(raw, groundClass string) string {
@@ -745,12 +795,7 @@ func (s *Store) SaveAIConfig(enabled bool, baseURL, apiKey, model string) (map[s
 	}, nil
 }
 
-func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, ruleEval RuleEval, recent []MatchRecord) (int, []string, string, error) {
-	endpoint := strings.TrimRight(cfg.BaseURL, "/")
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		endpoint += "/chat/completions"
-	}
-
+func buildAIPrompt(in MatchInput, ruleEval RuleEval, recent []MatchRecord) string {
 	recentBrief := make([]string, 0, 5)
 	startIdx := 0
 	if len(recent) > 5 {
@@ -761,7 +806,7 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, ruleEval RuleEval, r
 	}
 
 	bd := ruleEval.Breakdown
-	userPrompt := fmt.Sprintf(
+	return fmt.Sprintf(
 		"你是《战争雷霆》陆战历史(RB)战术复盘助手“基米”。请根据本局遥测、规则参考拆解与近期战绩，给出 15~98 的整数评分、特征标签(tags)与一句简短犀利的中文复盘（不超过 85 字，不要出现“测距”二字）。\n"+
 			"【硬性约束】\n"+
 			"1. 本地 8111 遥测不含击杀、助攻、抗伤与胜负数据，严禁在评语中编造击杀数或断言本局输赢。\n"+
@@ -792,6 +837,55 @@ func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, ruleEval RuleEval, r
 		ruleEval.Tags,
 		strings.Join(recentBrief, " "),
 	)
+}
+
+func parseAIResponse(rawContent string, ruleEval RuleEval) (int, []string, string, error) {
+	content := strings.TrimSpace(rawContent)
+	if idx := strings.Index(content, "{"); idx >= 0 {
+		if end := strings.LastIndex(content, "}"); end > idx {
+			content = content[idx : end+1]
+		}
+	}
+
+	var parsed struct {
+		Score   int      `json:"score"`
+		Tags    []string `json:"tags"`
+		Comment string   `json:"comment"`
+	}
+	if err := json.Unmarshal([]byte(content), &parsed); err != nil {
+		return 0, nil, "", err
+	}
+	if parsed.Score <= 0 && parsed.Comment == "" {
+		return 0, nil, "", fmt.Errorf("empty AI JSON fields")
+	}
+
+	minAllowed := clampInt(ruleEval.Score-12, 15, 98)
+	maxAllowed := clampInt(ruleEval.Score+12, 15, 98)
+	clampedScore := clampInt(parsed.Score, minAllowed, maxAllowed)
+	cleanComment := strings.ReplaceAll(strings.TrimSpace(parsed.Comment), "测距", "定位")
+	return clampedScore, parsed.Tags, cleanComment, nil
+}
+
+func (s *Store) evaluateWithAIHub(hub *aihub.Hub, in MatchInput, ruleEval RuleEval, recent []MatchRecord) (int, []string, string, error) {
+	userPrompt := buildAIPrompt(in, ruleEval, recent)
+	res, err := hub.ChatText(context.Background(), aihub.TextChatRequest{
+		SystemPrompt: "只输出合法 JSON 对象，格式为 {\"score\": 整数, \"tags\": [\"...\"], \"comment\": \"中文评语\"}。",
+		UserPrompt:   userPrompt,
+		Temperature:  0.4,
+	})
+	if err != nil {
+		return 0, nil, "", err
+	}
+	return parseAIResponse(res.Content, ruleEval)
+}
+
+func (s *Store) evaluateWithAI(cfg AIConfig, in MatchInput, ruleEval RuleEval, recent []MatchRecord) (int, []string, string, error) {
+	endpoint := strings.TrimRight(cfg.BaseURL, "/")
+	if !strings.HasSuffix(endpoint, "/chat/completions") {
+		endpoint += "/chat/completions"
+	}
+
+	userPrompt := buildAIPrompt(in, ruleEval, recent)
 
 	reqBody := map[string]any{
 		"model": cfg.Model,
@@ -903,6 +997,7 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 
 	s.mu.Lock()
 	cfg := s.aiCfg
+	hub := s.aiHub
 	recent := make([]MatchRecord, len(s.records))
 	copy(recent, s.records)
 	s.mu.Unlock()
@@ -914,7 +1009,27 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	source := "rule"
 	fallbackNote := ""
 
-	if cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.APIKey) != "" {
+	if hub != nil {
+		if hub.IsTextReady() {
+			aiScore, aiTags, aiComment, err := s.evaluateWithAIHub(hub, in, ruleEval, recent)
+			if err == nil {
+				score = aiScore
+				if aiComment != "" {
+					comment = aiComment
+				}
+				if len(aiTags) > 0 {
+					tags = mergeTags(ruleEval.Tags, aiTags)
+				}
+				source = "ai"
+			} else {
+				slot := hub.ResolveTextSlot()
+				fallbackNote = "AI 调用失败已回退规则打分: " + aihub.SanitizeError(err.Error(), slot.APIKey)
+				if len(fallbackNote) > 160 {
+					fallbackNote = fallbackNote[:160]
+				}
+			}
+		}
+	} else if cfg.Enabled && strings.TrimSpace(cfg.BaseURL) != "" && strings.TrimSpace(cfg.APIKey) != "" {
 		aiScore, aiTags, aiComment, err := s.evaluateWithAI(cfg, in, ruleEval, recent)
 		if err == nil {
 			score = aiScore
@@ -926,7 +1041,7 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 			}
 			source = "ai"
 		} else {
-			fallbackNote = "AI 调用失败已回退规则打分: " + err.Error()
+			fallbackNote = "AI 调用失败已回退规则打分: " + aihub.SanitizeError(err.Error(), cfg.APIKey)
 			if len(fallbackNote) > 160 {
 				fallbackNote = fallbackNote[:160]
 			}
@@ -940,6 +1055,7 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	rec := MatchRecord{
 		ID:                 fmt.Sprintf("m_%d", time.Now().UnixNano()),
 		Timestamp:          settledAt,
+		MatchID:            strings.TrimSpace(in.MatchID),
 		MatchSeq:           in.MatchSeq,
 		MatchKey:           strings.TrimSpace(in.MatchKey),
 		StartedAt:          startedAt,
@@ -962,6 +1078,10 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 		DistanceM:          in.DistanceM,
 		MaxSpeedKmh:        in.MaxSpeedKmh,
 		SelfDeaths:         in.SelfDeaths,
+		HudKills:           in.HudKills,
+		HudDeaths:          in.HudDeaths,
+		HudResult:          strings.TrimSpace(in.HudResult),
+		SubModesUsed:       append([]string(nil), in.SubModesUsed...),
 		NearbyAllyLosses:   in.NearbyAllyLosses,
 		StrategyTier:       fallbackText(in.StrategyTier, "off"),
 		Score:              score,
@@ -978,9 +1098,10 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	startCheck := maxInt(0, len(s.records)-3)
 	for i := len(s.records) - 1; i >= startCheck; i-- {
 		ex := s.records[i]
+		sameMatchID := rec.MatchID != "" && ex.MatchID == rec.MatchID
 		sameKey := rec.MatchKey != "" && ex.MatchKey == rec.MatchKey
 		sameWindow := strings.EqualFold(ex.MapName, rec.MapName) && abs64(effectiveEndedAt(ex)-rec.EndedAt) <= 15
-		if sameKey || sameWindow {
+		if sameMatchID || sameKey || sameWindow {
 			dupIdx = i
 			break
 		}

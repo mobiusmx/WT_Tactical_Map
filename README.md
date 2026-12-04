@@ -1,8 +1,54 @@
-# 基米战术面板 v2.0 — 《战争雷霆》Go 单文件多端战术副屏
+# 基米战术面板 v2.1 — 《战争雷霆》Go 单文件多端战术副屏
 
-面向《战争雷霆》陆战历史模式（RB）的自托管局域网「战术副屏」工具。v2.0 已重构为 **Go 单文件可执行程序**，内嵌前端页面、56 张地图资源、本地化 BWIKI 兵种 SVG 图标与专属「基米二次元版」角色立绘，双击 `WT_Tactical_Map.exe`（约 14 MB）即可零环境依赖运行。
+面向《战争雷霆》陆战历史模式（RB）的自托管局域网「战术副屏」工具。v2.1 是基于 v2.0 的**紧急兼容性热修**（不改战术算法与界面布局）：修复 Steam++ / 加速器劫持 8111 端口导致的空包刷屏，并为可执行文件补齐 PE 版本信息与图标以降低杀软误报。仍为 **Go 单文件可执行程序**，内嵌前端页面、56 张地图资源、本地化 BWIKI 兵种 SVG 图标与专属「基米二次元版」角色立绘，双击 `WT_Tactical_Map.exe` 即可零环境依赖运行。
 
 **零内存读取、零注入、零修改游戏文件**——仅通过《战争雷霆》官方内置的本机只读遥测接口 `http://127.0.0.1:8111/` 获取局内公开坐标与状态，支持电脑外接副屏、手机、平板实时查看。
+
+---
+
+## ⚠️ 先看这里：两个最常见的坑（v2.1 必读）
+
+### ① Steam++（Watt Toolkit）/ 加速器开着，面板一直「等待进入对局」/ 8111 无数据
+
+**原因**：Steam++ 的「系统代理模式」会把本机所有 HTTP 请求（含 `127.0.0.1:8111`）劫持到它的本地反向代理，游戏接口返回空包或被改写，于是面板拿不到战局数据。
+
+**解决（任选其一，推荐 A）**：
+
+- **A. 关闭 Steam++ 的系统代理**：Steam++ 主界面 →「设置」→「网络加速」→ 取消勾选 **系统代理**（保留「Hosts 修改」或「DNS 加速」即可正常加速 Steam 商店）；也可顺手在 Windows「设置 → 网络和 Internet → 代理」里确认「使用代理服务器」处于**关闭**状态。
+- **B. 让 8111 绕过代理**：在 Steam++ / 代理软件的「绕过规则 / PAC / 例外」里加入 `127.0.0.1`、`localhost`、`10.*`、`192.168.*`。
+- **C. 干脆退出加速器**：进游戏前关闭 Steam++，面板连上 8111 后再按需打开（面板会自动重连，无需重启）。
+
+**v2.1 已内置的自动兜底**：8111 请求强制不走系统代理（`Proxy: nil`），并会自动依次探测 `http://127.0.0.1:8111` → `http://localhost:8111` → 本机局域网真实 IP（如 `192.168.x.x:8111`），锁定第一个返回有效 JSON 的地址（控制台会打印「已切换 8111 地址」）。若连续 2 秒（约 16 帧）仍无有效数据，页面**左上角状态栏**会显示「**8111 异常**」，待机卡片同时给出中文提示：`8111 端口无数据或被拦截（若开 Steam++ / 代理请关闭系统代理模式或绕过 127.0.0.1）`。空包 / 残缺 JSON 一律静默跳过并复用上一帧，控制台不再刷 `unexpected end of JSON input`。
+
+### ② Win10 / Win11 Defender 报毒（如 `Trojan:Win32/Cloxer`）被隔离或删除，怎么还原
+
+**原因**：旧版单文件 exe 缺少版本信息、且用 `-ldflags="-s -w"` 剥离符号表，容易被启发式规则命中。v2.1 已补齐标准 PE 版本信息与图标资源、取消符号剥离、不使用 UPX 壳；若仍被拦，按下面步骤还原并加排除项。
+
+1. 打开 **Windows 安全中心** →「病毒和威胁防护」→「**保护历史记录**」。
+2. 在「已隔离的威胁」里找到 `WT_Tactical_Map.exe` 相关条目（名称可能是 `Trojan:Win32/Cloxer`、`Trojan:Win32/Wacatac` 或 `Behavior:Win32/...`）。
+3. 点开该条目 → 点「**操作**」→ 选择「**还原**」（Win11 为「还原」/「允许在设备上保留」）；弹出 UAC 时选「是」。
+   - 若文件已被直接删除：先点「还原」，Windows 会把文件放回原路径。
+4. 还原后立刻加排除，避免下次编译/覆盖又被隔离：「病毒和威胁防护」→「**管理设置**」→「**添加或删除排除项**」→「添加排除项」→「**文件夹**」→ 选中 `WT_Tactical_Map.exe` 所在目录（例如 `D:\WT_Tactical_Map`）。
+5. 若公司电脑/学校电脑不允许改杀软设置，可改用 Windows「应用和浏览器控制」里对单个文件放行，或联系管理员把该路径加入白名单。
+6. 重新解压 `WT_Tactical_Map_v2.1.zip` 覆盖旧文件后，请再点一次「保护历史记录」确认没有新的隔离记录。
+
+> 提示：报毒名称里带 `Cloxer` 的样本通常有 UPX 壳或空版本信息，v2.1 已经去掉这两个特征；如果你手里还是旧 exe，请务必换成本包里的 v2.1 版本。
+
+---
+
+## 〇、v2.1 热修内容（相对 v2.0，只修兼容性，不动战术算法与界面布局）
+
+| 问题 | v2.0 表现 | v2.1 修复 |
+| :--- | :--- | :--- |
+| Steam++ / 加速器劫持 8111 | 面板始终待机，控制台刷 `unexpected end of JSON input` | 8111 专用 `http.Transport` 显式 `Proxy: nil`，忽略系统代理环境变量 |
+| 只有回环地址 | 仅探测 `127.0.0.1` / `localhost` | 增加本机局域网真实 IP 候选（RFC1918 优先），自动锁定第一个返回**有效非空 JSON** 的地址 |
+| 空包 / 残缺 JSON | 每帧报错刷屏 | 先 trim 判空、再校验 JSON，失败时静默跳过并复用上一帧缓存 |
+| 无数据不可见 | 只有控制台日志 | 连续失败 >2 秒（约 16 帧）时，左上状态栏显示「8111 异常」，待机卡片给出中文处置提示；恢复后自动消失 |
+| 裸 exe 被 Defender 误报 | 无版本信息 + `-s -w` 剥离符号 | 补齐 PE 版本信息（`WT Tactical Map` / `2.1.0.0` / 产品描述 / 版权）与 ICO 图标资源；常规编译、不剥离符号、不用 UPX |
+| 启动行为特征 | 每次启动 `route` / `arp` / `netsh` 起子进程 | 路由表、ARP 表、网卡状态改走 `iphlpapi` 原生 API（`route.exe` / `arp.exe` 仅在原生调用失败时兜底） |
+| 全局热键不可控 | 强制安装 `GetAsyncKeyState` 监听 | 新增 `--no-hotkeys` 参数与 `disable_global_hotkeys` 配置项，可按需彻底关闭 |
+| 操作提示卡片 | PC 与触屏两套列表，手机上还看不到触屏文案 | 合并成单张卡片（平移/缩放、锁定、标点、切换目标、面板、绘制、热键 7 行），手机抽屉内同样可看 |
+| 路径读取越权 | `map_id` 未校验，构造 `../` 可读取项目外的 png/jpg | 新增 `store.SafeMapID`（id 只能是单段文件名）与 `store.SafeJoinWithin`（拼接后必须仍在允许目录内），`/api/preset_map_img`、`/api/maps/*`、`/overlays/` 全部校验 |
 
 ---
 
@@ -56,7 +102,7 @@
 | **左键拖拽 / 双击** | 平移地图 / 双击快速复位视图 |
 | **点击敌军或标记** | 锁定目标并实时显示相对距离与点位（点击空白处取消） |
 | **Tab / Shift + Tab** | 顺/逆序循环切换锁定目标 |
-| **小键盘 `+` / `-` / `/`**（或 `4` / `1` / `0`） | 前台/后台全局切换或取消锁定目标（游戏窗口内同样生效） |
+| **小键盘 `+` / `-` / `/`**（或 `4` / `1` / `0`） | 前台/后台全局切换或取消锁定目标（游戏窗口内同样生效）；不想监听全局按键可加 `--no-hotkeys` 启动，或在 `config.json` 里设 `"disable_global_hotkeys": true` |
 | **Ctrl + 左键** 或 **鼠标中键** | 在地图上放置/移动临时战术路标 |
 | **`H`** | 隐藏 / 显示右侧控制栏 |
 | **`N`** | 切换「车头朝上」旋转模式 |
@@ -88,16 +134,39 @@
   ```
 
 ### 从源码自行编译（Go 1.24+）
+
+v2.1 起**不要**再用 `-ldflags="-s -w"`，也**不要**加 UPX 壳——这两者正是杀软启发式误报（`Trojan:Win32/Cloxer` 之类）的主要来源。
+
 ```powershell
+# 1) 静态检查与测试
 go vet ./...
-go build -ldflags="-s -w" -o WT_Tactical_Map.exe .
+go test ./...
+
+# 2) 生成 PE 版本信息 + 图标 + UAC 管理员清单资源（只需在改动版本号/图标/app.manifest 时重跑）
+go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.4.1
+cd build
+goversioninfo -64 -o ../resource_windows_amd64.syso versioninfo.json
+cd ..
+
+# 3) 常规编译（保留符号表，单文件，自动链接 resource_windows_amd64.syso）
+go build -trimpath -buildvcs=false -o WT_Tactical_Map.exe .
+
+# 或直接运行一键构建与提权重启脚本：
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\rebuild_and_restart.ps1
 ```
+
+- 清单模板：`app.manifest`（配置 `requireAdministrator` 实现双击自动弹 UAC 提权）
+- 版本信息模板：`build/versioninfo.json`（产品名 `WT Tactical Map`、版本 `2.1.0.0`、`ManifestPath` 指向 `../app.manifest`）
+- 图标源文件：`build/app.ico`（可用 `python build/make_icon.py` 重新生成）
+- 生成物 `resource_windows_amd64.syso` 放在仓库根目录，Go 编译时会自动链接进 exe
+- 注意：嵌入 `requireAdministrator` 后，非管理员终端直接运行 `.\WT_Tactical_Map.exe` 会触发提权拦截，请通过双击或 `Start-Process -FilePath .\WT_Tactical_Map.exe -Verb RunAs` 启动
+- 发布前可自查：右键 exe →「属性 → 详细信息」应能看到文件版本 `2.1.0.0` 与产品名称
 
 ---
 
 ## 四、手机如何访问面板（局域网 / Docker）
 
-v2.0 启动时会枚举本机网卡，页首与终端同时给出「手机真正可用的访问地址」（`GET /api/netinfo`）。判定规则：
+v2.1 启动时会枚举本机网卡，页首与终端同时给出「手机真正可用的访问地址」（`GET /api/netinfo`）。判定规则：
 
 - 优先物理 **Wi-Fi、以太网**，其次手机热点 / USB 网络共享；
 - Windows 虚拟网卡按名字识别：`vEthernet (WSL/Default Switch)`、`TAP-Windows`、`VirtualBox Host-Only`、`VMware VMnet`、`本地连接*`/`Loopback`；Linux 侧兼容 `docker0`/`br-*`/`veth`。它们与其他 VPN/TUN（如 `172.17.0.1`）一样仍会列出，但标记 `virtual=true`、**永远不会被选为主地址**，页面上注明「仅本机/容器内部，请在手机上忽略」；

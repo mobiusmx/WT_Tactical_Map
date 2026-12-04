@@ -10,20 +10,19 @@
   const standbyLanBar = document.getElementById("standbyLanBar");
   const btnCopyLanUrl = document.getElementById("btnCopyLanUrl");
   const btnSwitchLanUrl = document.getElementById("btnSwitchLanUrl");
+  const btnStandbyLanQr = document.getElementById("btnStandbyLanQr");
+  const btnStandbyLanRefresh = document.getElementById("btnStandbyLanRefresh");
+  const standbyLanQrPanel = document.getElementById("standbyLanQrPanel");
+  const standbyLanQrTarget = document.getElementById("standbyLanQrTarget");
   const sidebarLanBox = document.getElementById("sidebarLanBox");
   const btnSidebarCopyLan = document.getElementById("btnSidebarCopyLan");
   const btnSidebarSwitchLan = document.getElementById("btnSidebarSwitchLan");
+  const btnSidebarLanQr = document.getElementById("btnSidebarLanQr");
+  const btnSidebarLanOthers = document.getElementById("btnSidebarLanOthers");
   const btnSidebarRefreshLan = document.getElementById("btnSidebarRefreshLan");
-  // 手机访问地址条（/api/netinfo，运行时网卡探测）
-  const netInfoBar = document.getElementById("netInfoBar");
-  const netPrimaryUrl = document.getElementById("netPrimaryUrl");
-  const btnNetCopy = document.getElementById("btnNetCopy");
-  const btnNetOthers = document.getElementById("btnNetOthers");
-  const btnNetQr = document.getElementById("btnNetQr");
-  const btnNetRefresh = document.getElementById("btnNetRefresh");
-  const netOthersList = document.getElementById("netOthersList");
-  const netQrPanel = document.getElementById("netQrPanel");
-  const netQrTarget = document.getElementById("netQrTarget");
+  const sidebarLanQrPanel = document.getElementById("sidebarLanQrPanel");
+  const sidebarLanQrTarget = document.getElementById("sidebarLanQrTarget");
+  const sidebarLanOthersList = document.getElementById("sidebarLanOthersList");
   const sidebarBackdrop = document.getElementById("sidebarBackdrop");
   const mobileQuickBar = document.getElementById("mobileQuickBar");
   const mobilePolicyStrip = document.getElementById("mobilePolicyStrip");
@@ -48,6 +47,21 @@
 
   const hudSpeedValue = document.getElementById("hudSpeedValue");
   const hudGearBadge = document.getElementById("hudGearBadge");
+  const hudSpeedLabel = document.getElementById("hudSpeedLabel");
+  const hudAltWrap = document.getElementById("hudAltWrap");
+  const hudAltLabel = document.getElementById("hudAltLabel");
+  const hudAltValue = document.getElementById("hudAltValue");
+  const hudClimbWrap = document.getElementById("hudClimbWrap");
+  const hudClimbValue = document.getElementById("hudClimbValue");
+  const hudThrottleWrap = document.getElementById("hudThrottleWrap");
+  const hudThrottleLabel = document.getElementById("hudThrottleLabel");
+  const hudThrottleValue = document.getElementById("hudThrottleValue");
+  const hudSubModeBadge = document.getElementById("hudSubModeBadge");
+  const hudLayoutBadge = document.getElementById("hudLayoutBadge");
+  const proxyWarnBanner = document.getElementById("proxyWarnBanner");
+  const proxyWarnText = document.getElementById("proxyWarnText");
+  const btnProxyRecheck = document.getElementById("btnProxyRecheck");
+  const btnDismissProxyWarn = document.getElementById("btnDismissProxyWarn");
 
   const targetRangeHud = document.getElementById("targetRangeHud");
   const targetRangeDot = document.getElementById("targetRangeDot");
@@ -67,6 +81,8 @@
 
   const pollRateBadge = document.getElementById("pollRateBadge");
   const freshnessBadge = document.getElementById("freshnessBadge");
+  const sourceAlertBadge = document.getElementById("sourceAlertBadge");
+  const standbyAlert = document.getElementById("standbyAlert");
   const btnHideSidebar = document.getElementById("btnHideSidebar");
   const btnPreviewMaps = document.getElementById("btnPreviewMaps");
   const btnFullscreen = document.getElementById("btnFullscreen");
@@ -98,9 +114,31 @@
   const strategyTipBanner = document.getElementById("strategyTipBanner");
   const airModeSeg = document.getElementById("airModeSeg");
   const airModeStatusBadge = document.getElementById("airModeStatusBadge");
+  const chkShowAirEnvelopes = document.getElementById("chkShowAirEnvelopes");
+  const chkShowNotchGuides = document.getElementById("chkShowNotchGuides");
+  const chkShowAirThreatBand = document.getElementById("chkShowAirThreatBand");
+  const chkShowCasCorridors = document.getElementById("chkShowCasCorridors");
+  const rangeAirBandWidth = document.getElementById("rangeAirBandWidth");
+  const lblAirBandWidth = document.getElementById("lblAirBandWidth");
+  const rangeAirBandOffset = document.getElementById("rangeAirBandOffset");
+  const lblAirBandOffset = document.getElementById("lblAirBandOffset");
+  const btnResetAirBand = document.getElementById("btnResetAirBand");
   const chkAllyLossAlert = document.getElementById("chkAllyLossAlert");
   const chkAllyLossSound = document.getElementById("chkAllyLossSound");
-  const btnTestAlertSound = document.getElementById("btnTestAlertSound");
+  const btnAudioMuteAll = document.getElementById("btnAudioMuteAll");
+  const rangeAudioVolume = document.getElementById("rangeAudioVolume");
+  const lblAudioVolume = document.getElementById("lblAudioVolume");
+  const chkDangerZoneSound = document.getElementById("chkDangerZoneSound");
+  const chkFlightAlertSound = document.getElementById("chkFlightAlertSound");
+  const chkVoiceAlert = document.getElementById("chkVoiceAlert");
+  const selAudioOutputMode = document.getElementById("selAudioOutputMode");
+  const selAudioLocalOverride = document.getElementById("selAudioLocalOverride");
+  const lblAudioOutputStatus = document.getElementById("lblAudioOutputStatus");
+  const btnTestAudioLeft = document.getElementById("btnTestAudioLeft");
+  const btnTestAudioCenter = document.getElementById("btnTestAudioCenter");
+  const btnTestAudioRight = document.getElementById("btnTestAudioRight");
+  const btnTestAudioBack = document.getElementById("btnTestAudioBack");
+  const btnTestAudioFlight = document.getElementById("btnTestAudioFlight");
   const rangeAllyAlertRadius = document.getElementById("rangeAllyAlertRadius");
   const lblAllyAlertRadius = document.getElementById("lblAllyAlertRadius");
   const rangeWreckDangerRadius = document.getElementById("rangeWreckDangerRadius");
@@ -188,12 +226,6 @@
   const btnCopySessionSummary = document.getElementById("btnCopySessionSummary");
   const btnExportHistoryCsv = document.getElementById("btnExportHistoryCsv");
   const btnClearHistory = document.getElementById("btnClearHistory");
-  const chkAiEnabled = document.getElementById("chkAiEnabled");
-  const inputAiBaseUrl = document.getElementById("inputAiBaseUrl");
-  const inputAiApiKey = document.getElementById("inputAiApiKey");
-  const inputAiModel = document.getElementById("inputAiModel");
-  const aiKeyStatusText = document.getElementById("aiKeyStatusText");
-  const btnSaveAiConfig = document.getElementById("btnSaveAiConfig");
 
   const btnCopyShareCode = document.getElementById("btnCopyShareCode");
   const btnImportShareCode = document.getElementById("btnImportShareCode");
@@ -212,8 +244,11 @@
     routesConfig: { maps: {} },
     availableOverlays: [],
     latestLive: null,
+    sourceAlertToastAt: 0,
     lastGeneration: null,
     lastSignature: "",
+    lastViewSignature: "",
+    lastMapImgVersion: 0,
     lastMatchSeq: null,
     lastControlSeq: null,
     lastLocalTargetAction: { action: "", ts: 0 },
@@ -532,7 +567,15 @@
     },
     onNearbyAllyLost(evt) {
       if (chkAllyLossSound.checked) {
-        playAllyAlertSound(false);
+        if (customAlertAudio || currentTheme === "kimi") {
+          if (!spatialAudio || spatialAudio.shouldPlayHere(false)) {
+            playAllyAlertSound(false);
+          }
+        } else if (spatialAudio) {
+          spatialAudio.triggerAllyDeath(evt?.nearest || { relDeg: 0, sector: "前方" }, false);
+        } else {
+          playAllyAlertSound(false);
+        }
       }
       if (matchStats.active) {
         matchStats.nearbyAllyLosses += evt ? Math.max(1, Number(evt.count) || 1) : 1;
@@ -545,6 +588,14 @@
         const dir = n.bearingText ? ` (${n.bearingText})` : "";
         const extra = evt.count > 1 ? ` 等${evt.count}处` : "";
         showToast(`近距友军消失：${n.distM}m${dir}${extra}`, true);
+      }
+    },
+    onDangerZoneAlert(evt) {
+      if (spatialAudio) {
+        spatialAudio.triggerDangerZone(evt, false);
+      }
+      if (evt && evt.bearingText) {
+        showToast(`进入高危交集区：${evt.bearingText} · 含 ${evt.count || 2} 处残骸`, true);
       }
     },
     onRecommendationChange(tip, tier, meta) {
@@ -591,7 +642,7 @@
       matchStats.droneGraceUntil = Date.now() + 3500;
       showToast("侦察无人机被打坠/切回坦克视角（已撤销误判战损）", false);
     },
-    onAirModeChange(isActive, mode, lockedMode) {
+    onAirModeChange(isActive, mode, lockedMode, subMode) {
       if (!airModeStatusBadge) return;
       if (mode === "on") {
         airModeStatusBadge.textContent = "强制空战";
@@ -599,11 +650,14 @@
       } else if (mode === "off") {
         airModeStatusBadge.textContent = "已关闭";
         airModeStatusBadge.className = "badge badge-muted";
-      } else if (lockedMode === "air" || isActive) {
-        airModeStatusBadge.textContent = "自动 · 空战(已锁)";
+      } else if (subMode === "heli") {
+        airModeStatusBadge.textContent = "自动 · 直升机";
         airModeStatusBadge.className = "badge badge-cyan";
-      } else if (lockedMode === "ground") {
-        airModeStatusBadge.textContent = "自动 · 陆战(已锁)";
+      } else if (subMode === "air" || isActive) {
+        airModeStatusBadge.textContent = "自动 · 固定翼";
+        airModeStatusBadge.className = "badge badge-cyan";
+      } else if (lockedMode === "ground" || subMode === "ground") {
+        airModeStatusBadge.textContent = "自动 · 陆战";
         airModeStatusBadge.className = "badge badge-muted";
       } else {
         airModeStatusBadge.textContent = "自动 · 待首发";
@@ -637,6 +691,289 @@
       showToast(msg, false);
     },
   });
+
+  const compassBar =
+    typeof window.WTCompassBar === "function"
+      ? new window.WTCompassBar(document.getElementById("compassBarCanvas"), () =>
+          tacticalCanvas.getNavigationSnapshot()
+        )
+      : null;
+
+  const flightHud =
+    typeof window.WTFlightHud === "function"
+      ? new window.WTFlightHud(document.getElementById("flightHudBar"))
+      : null;
+
+  function isLocalHostAccess() {
+    const h = String(window.location.hostname || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^\[|\]$/g, "");
+    return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "0:0:0:0:0:0:0:1";
+  }
+  const isLocalClient = isLocalHostAccess();
+
+  const clientUrlParams = new URLSearchParams(window.location.search);
+  const spatialAudioRole =
+    clientUrlParams.get("overlay_host") === "1"
+      ? "overlay_host"
+      : isLocalClient
+        ? "pc_web"
+        : "mobile";
+
+  const spatialAudio =
+    typeof window.WTSpatialAudioEngine === "function"
+      ? new window.WTSpatialAudioEngine({
+          getAudioCtx: ensureAudioContext,
+          clientRole: spatialAudioRole,
+        })
+      : null;
+
+  const aiHubModal =
+    typeof window.WTAiHubModal === "function"
+      ? new window.WTAiHubModal({ showToast })
+      : null;
+
+  const airLoadoutModal =
+    typeof window.WTAirLoadoutModal === "function"
+      ? new window.WTAirLoadoutModal({
+          showToast,
+          onOpenAiHub: () => aiHubModal?.open(),
+        })
+      : null;
+
+  function refreshAudioOutputStatus() {
+    if (!lblAudioOutputStatus || !spatialAudio) return;
+    lblAudioOutputStatus.textContent = spatialAudio.getOutputStatusText();
+  }
+
+  const achievementToast =
+    typeof window.WTAchievementToast === "function"
+      ? new window.WTAchievementToast(document.getElementById("achievementToastLayer"), ensureAudioContext)
+      : null;
+
+  const overlayController =
+    typeof window.WTOverlayController === "function"
+      ? new window.WTOverlayController({
+          mapCanvas: tacticalCanvas,
+          compassBar,
+          achievementToast,
+          showToast,
+        })
+      : null;
+
+  const tierLabels = { off: "关闭", conservative: "保守", balanced: "平衡", aggressive: "激进" };
+
+  function applyLayerVisibilityMap(layerVis) {
+    if (!layerVis || typeof layerVis !== "object") return false;
+    const mapId = state.activeMapId;
+    if (!mapId) return false;
+    const visForMap = layerVis[mapId];
+    if (!visForMap || typeof visForMap !== "object") return false;
+    const entry = getActiveMapEntry();
+    if (!entry) return false;
+    let changed = false;
+    for (const l of entry.vector_layers || []) {
+      if (l && l.id && typeof visForMap[l.id] === "boolean" && l.visible !== visForMap[l.id]) {
+        l.visible = visForMap[l.id];
+        changed = true;
+      }
+    }
+    for (const p of entry.png_layers || []) {
+      if (p && p.id && typeof visForMap[p.id] === "boolean" && p.visible !== visForMap[p.id]) {
+        p.visible = visForMap[p.id];
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  function applySharedUIState(st) {
+    if (!st || typeof st !== "object") return;
+
+    if (typeof st.strategy_tier === "string") {
+      const tier = st.strategy_tier;
+      strategySeg?.querySelectorAll(".strategy-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tier === tier);
+      });
+      if (strategyStatusBadge) {
+        strategyStatusBadge.textContent = tierLabels[tier] || "关闭";
+        strategyStatusBadge.className = tier === "off" ? "badge badge-muted" : "badge badge-green";
+      }
+      tacticalCanvas.setStrategyTier(tier);
+    }
+
+    if (typeof st.air_mode === "string") {
+      const air = st.air_mode === "on" || st.air_mode === "off" ? st.air_mode : "auto";
+      airModeSeg?.querySelectorAll("[data-air-mode]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.airMode === air);
+      });
+      tacticalCanvas.setAirFilterMode(air);
+    }
+
+    if (typeof st.show_allies === "boolean") {
+      chkShowAllies.checked = st.show_allies;
+      tacticalCanvas.showAllies = st.show_allies;
+    }
+    if (typeof st.show_enemies === "boolean") {
+      chkShowEnemies.checked = st.show_enemies;
+      tacticalCanvas.showEnemies = st.show_enemies;
+    }
+    if (typeof st.show_caps === "boolean") {
+      chkShowCaps.checked = st.show_caps;
+      tacticalCanvas.showCaps = st.show_caps;
+    }
+    if (typeof st.show_spawns === "boolean") {
+      chkShowSpawns.checked = st.show_spawns;
+      tacticalCanvas.showSpawns = st.show_spawns;
+    }
+    if (typeof st.show_trail === "boolean") {
+      chkShowTrail.checked = st.show_trail;
+      tacticalCanvas.showTrail = st.show_trail;
+    }
+    if (typeof st.show_frontline === "boolean") {
+      chkShowFrontline.checked = st.show_frontline;
+      tacticalCanvas.setShowFrontline(st.show_frontline);
+    }
+    if (typeof st.show_air_envelopes === "boolean") {
+      if (chkShowAirEnvelopes) chkShowAirEnvelopes.checked = st.show_air_envelopes;
+      tacticalCanvas.setShowAirEnvelopes(st.show_air_envelopes);
+    }
+    if (typeof st.show_notch_guides === "boolean") {
+      if (chkShowNotchGuides) chkShowNotchGuides.checked = st.show_notch_guides;
+      tacticalCanvas.setShowNotchGuides(st.show_notch_guides);
+    }
+    if (typeof st.show_air_threat_band === "boolean") {
+      if (chkShowAirThreatBand) chkShowAirThreatBand.checked = st.show_air_threat_band;
+      tacticalCanvas.setShowAirThreatBand(st.show_air_threat_band);
+    }
+    if (typeof st.show_cas_corridors === "boolean") {
+      if (chkShowCasCorridors) chkShowCasCorridors.checked = st.show_cas_corridors;
+      tacticalCanvas.setShowCasCorridors(st.show_cas_corridors);
+    }
+    if (typeof st.air_threat_band_width_pct === "number") {
+      const bw = Math.min(30, Math.max(4, Math.round(st.air_threat_band_width_pct)));
+      if (rangeAirBandWidth && document.activeElement !== rangeAirBandWidth) {
+        rangeAirBandWidth.value = String(bw);
+      }
+      if (lblAirBandWidth) lblAirBandWidth.textContent = `${bw}%`;
+      tacticalCanvas.setAirThreatBandWidth(bw);
+    }
+    if (typeof st.air_threat_band_offset_pct === "number") {
+      const bo = Math.min(30, Math.max(-30, Math.round(st.air_threat_band_offset_pct)));
+      if (rangeAirBandOffset && document.activeElement !== rangeAirBandOffset) {
+        rangeAirBandOffset.value = String(bo);
+      }
+      if (lblAirBandOffset) lblAirBandOffset.textContent = `${bo > 0 ? "+" : ""}${bo}%`;
+      tacticalCanvas.setAirThreatBandOffset(bo);
+    }
+
+    if (typeof st.ally_loss_alert === "boolean") {
+      chkAllyLossAlert.checked = st.ally_loss_alert;
+      tacticalCanvas.setAllyAlertEnabled(st.ally_loss_alert);
+    }
+    if (typeof st.ally_loss_sound === "boolean") {
+      chkAllyLossSound.checked = st.ally_loss_sound;
+    }
+    if (typeof st.audio_master_volume === "number") {
+      const vol = Math.min(100, Math.max(0, Math.round(st.audio_master_volume)));
+      if (rangeAudioVolume && document.activeElement !== rangeAudioVolume) {
+        rangeAudioVolume.value = String(vol);
+      }
+      if (lblAudioVolume) lblAudioVolume.textContent = `${vol}%`;
+    }
+    if (typeof st.audio_muted === "boolean" && btnAudioMuteAll) {
+      btnAudioMuteAll.classList.toggle("is-muted-active", st.audio_muted);
+      btnAudioMuteAll.textContent = st.audio_muted ? "已静音" : "静音";
+    }
+    if (typeof st.danger_zone_sound === "boolean" && chkDangerZoneSound) {
+      chkDangerZoneSound.checked = st.danger_zone_sound;
+    }
+    if (typeof st.flight_alert_sound === "boolean" && chkFlightAlertSound) {
+      chkFlightAlertSound.checked = st.flight_alert_sound;
+    }
+    if (typeof st.voice_alert_enabled === "boolean" && chkVoiceAlert) {
+      chkVoiceAlert.checked = st.voice_alert_enabled;
+    }
+    if (typeof st.audio_output_mode === "string" && selAudioOutputMode) {
+      selAudioOutputMode.value = st.audio_output_mode === "all" ? "all" : "auto_single";
+    }
+    spatialAudio?.applySettings(st);
+    refreshAudioOutputStatus();
+    if (typeof st.ally_alert_radius_m === "number") {
+      const ar = Math.min(300, Math.max(40, Math.round(st.ally_alert_radius_m)));
+      if (document.activeElement !== rangeAllyAlertRadius) {
+        rangeAllyAlertRadius.value = String(ar);
+      }
+      lblAllyAlertRadius.textContent = `${ar}m`;
+      tacticalCanvas.setAllyAlertRadius(ar);
+    }
+
+    if (typeof st.wreck_danger_radius_m === "number") {
+      const wr = Math.min(200, Math.max(40, Math.round(st.wreck_danger_radius_m)));
+      if (document.activeElement !== rangeWreckDangerRadius) {
+        rangeWreckDangerRadius.value = String(wr);
+      }
+      lblWreckDangerRadius.textContent = `${wr}m`;
+      tacticalCanvas.setWreckDangerRadius(wr);
+    }
+    if (typeof st.danger_zone_mode === "string") {
+      const dm = st.danger_zone_mode === "circle" ? "circle" : "intersect";
+      dangerZoneModeSeg?.querySelectorAll("[data-danger-mode]").forEach((b) => {
+        b.classList.toggle("active", b.dataset.dangerMode === dm);
+      });
+      tacticalCanvas.setDangerZoneMode(dm);
+    }
+
+    if (typeof st.follow_player === "boolean") {
+      chkFollowPlayer.checked = st.follow_player;
+      tacticalCanvas.setFollowPlayer(st.follow_player);
+    }
+    if (typeof st.heading_up === "boolean") {
+      chkHeadingUp.checked = st.heading_up && st.follow_player !== false;
+      if (!chkHeadingUp.checked) headingUpSuspended = false;
+      applyHeadingUp();
+    }
+
+    let mapOrLayerChanged = false;
+    if (st.manual_map_override && st.active_map_id && state.routesConfig?.maps?.[st.active_map_id]) {
+      if (state.activeMapId !== st.active_map_id || !state.manualMapOverride) {
+        state.activeMapId = st.active_map_id;
+        state.manualMapOverride = true;
+        if (mapSelect) mapSelect.value = st.active_map_id;
+        loadPresetMapImage(st.active_map_id);
+        mapOrLayerChanged = true;
+      }
+    } else if (st.manual_map_override === false && state.manualMapOverride) {
+      state.manualMapOverride = false;
+      const live = state.latestLive;
+      if (live && live.status === "active") {
+        const autoId = live.matched_map_id || "";
+        if (autoId !== state.activeMapId) {
+          state.activeMapId = autoId;
+          if (mapSelect) mapSelect.value = autoId;
+          loadPresetMapImage(autoId);
+          mapOrLayerChanged = true;
+        }
+      }
+    }
+
+    if (applyLayerVisibilityMap(st.layer_visibility) || mapOrLayerChanged) {
+      syncCanvasLayers();
+      renderLayerLists();
+    }
+
+    overlayController?.applySharedUIState(st);
+    syncMobileQuickBar();
+    tacticalCanvas.markDirty();
+  }
+
+  const uiStateSync =
+    typeof window.WTUIStateSync === "function"
+      ? new window.WTUIStateSync({ onApply: applySharedUIState })
+      : null;
+  overlayController?.setUIStateSync(uiStateSync);
+  airLoadoutModal?.setUIStateSync(uiStateSync);
 
   function updateDrawBanner() {
     if (!routeEditor.enabled) {
@@ -709,6 +1046,18 @@
       }
     }
 
+    const matchedLayout = state.latestLive?.matched_layout || null;
+    const liveObjs = state.latestLive?.objects || null;
+    if (matchedLayout && matchedLayout.mode && matchedLayout.mode !== "unknown" && window.WTTacticalEngine?.scoreLayerForLayout) {
+      vLayers = vLayers
+        .slice()
+        .sort(
+          (a, b) =>
+            window.WTTacticalEngine.scoreLayerForLayout(b, matchedLayout, liveObjs) -
+            window.WTTacticalEngine.scoreLayerForLayout(a, matchedLayout, liveObjs)
+        );
+    }
+
     // Ensure at least one non-empty reference vector layer is visible when switching maps
     const hasVisibleVec = vLayers.some(
       (l) => l && l.visible && Array.isArray(l.elements) && l.elements.length > 0
@@ -722,7 +1071,18 @@
       }
     }
 
-    tacticalCanvas.setLayers(vLayers, entry.png_layers);
+    let pLayers = entry.png_layers;
+    if (matchedLayout && matchedLayout.mode && matchedLayout.mode !== "unknown" && window.WTTacticalEngine?.scoreLayerForLayout && pLayers.length > 1) {
+      pLayers = pLayers
+        .slice()
+        .sort(
+          (a, b) =>
+            window.WTTacticalEngine.scoreLayerForLayout(b, matchedLayout, liveObjs) -
+            window.WTTacticalEngine.scoreLayerForLayout(a, matchedLayout, liveObjs)
+        );
+    }
+
+    tacticalCanvas.setLayers(vLayers, pLayers);
     routeEditor.setLayers(entry.vector_layers);
   }
 
@@ -786,6 +1146,11 @@
         chk.addEventListener("change", () => {
           layer.visible = chk.checked;
           syncCanvasLayers();
+          if (state.activeMapId && layer.id) {
+            uiStateSync?.patch({
+              layer_visibility: { [state.activeMapId]: { [layer.id]: chk.checked } },
+            });
+          }
         });
 
         const dot = document.createElement("span");
@@ -877,6 +1242,11 @@
           pLayer.visible = chk.checked;
           state.unsavedChanges = true;
           syncCanvasLayers();
+          if (state.activeMapId && pLayer.id) {
+            uiStateSync?.patch({
+              layer_visibility: { [state.activeMapId]: { [pLayer.id]: chk.checked } },
+            });
+          }
         });
 
         const text = document.createElement("span");
@@ -972,6 +1342,15 @@
       state.activeMapId = state.latestLive.matched_map_id;
     }
     populateMapSelect();
+    const sharedSt = uiStateSync?.getState();
+    if (sharedSt?.manual_map_override && sharedSt.active_map_id && state.routesConfig.maps?.[sharedSt.active_map_id]) {
+      state.activeMapId = sharedSt.active_map_id;
+      state.manualMapOverride = true;
+      if (mapSelect) mapSelect.value = sharedSt.active_map_id;
+    }
+    if (sharedSt?.layer_visibility) {
+      applyLayerVisibilityMap(sharedSt.layer_visibility);
+    }
     syncCanvasLayers();
     renderLayerLists();
     renderElementsList();
@@ -1113,6 +1492,77 @@
     freshnessBadge.classList.remove("hidden");
   }
 
+  /**
+   * v2.1: 连续 2 秒（约 16 帧）拿不到有效 8111 数据时，在状态栏与待机卡片
+   * 醒目提示"被 Steam++ / 代理拦截"，恢复后自动消失。
+   */
+  let dismissedProxyReason = "";
+  function syncProxyCheck(live) {
+    if (!proxyWarnBanner) return;
+    const pc = live && live.proxy_check ? live.proxy_check : null;
+    if (!pc || !pc.proxy_suspected) {
+      dismissedProxyReason = "";
+      proxyWarnBanner.classList.add("hidden");
+      return;
+    }
+    const reason = pc.reason || "proxy_suspected";
+    if (dismissedProxyReason && dismissedProxyReason === reason) {
+      return;
+    }
+    if (proxyWarnText && pc.message) {
+      proxyWarnText.textContent = pc.message;
+    }
+    proxyWarnBanner.classList.remove("hidden");
+  }
+
+  if (btnDismissProxyWarn) {
+    btnDismissProxyWarn.addEventListener("click", () => {
+      const pc = state.latestLive && state.latestLive.proxy_check;
+      dismissedProxyReason = (pc && pc.reason) || "proxy_suspected";
+      proxyWarnBanner?.classList.add("hidden");
+    });
+  }
+
+  if (btnProxyRecheck) {
+    btnProxyRecheck.addEventListener("click", async () => {
+      try {
+        btnProxyRecheck.disabled = true;
+        const resp = await fetch("/api/proxy_check?refresh=1", { cache: "no-store" });
+        if (resp.ok) {
+          const pc = await resp.json();
+          dismissedProxyReason = "";
+          syncProxyCheck({ proxy_check: pc });
+          showToast(pc.proxy_suspected ? "仍检测到 8111 代理拦截，请检查白名单" : "8111 端口直连正常", pc.proxy_suspected);
+        }
+      } catch (_) {
+        showToast("重新检测失败", true);
+      } finally {
+        btnProxyRecheck.disabled = false;
+      }
+    });
+  }
+
+  function syncSourceAlert(live) {
+    const alertText = live && live.source_alert ? String(live.source_alert) : "";
+    if (!alertText) {
+      if (sourceAlertBadge) sourceAlertBadge.classList.add("hidden");
+      if (standbyAlert) standbyAlert.classList.add("hidden");
+      return;
+    }
+    if (sourceAlertBadge) {
+      sourceAlertBadge.title = alertText;
+      sourceAlertBadge.classList.remove("hidden");
+    }
+    if (standbyAlert) {
+      standbyAlert.textContent = alertText;
+      standbyAlert.classList.remove("hidden");
+    }
+    if (Date.now() - (state.sourceAlertToastAt || 0) > 60000) {
+      state.sourceAlertToastAt = Date.now();
+      showToast(alertText, true);
+    }
+  }
+
   function executeTargetAction(action, isLocal) {
     if (action === "next") {
       tacticalCanvas.cycleTarget(1);
@@ -1157,6 +1607,12 @@
   let lanAccessEntries = [];
   let lanAccessIdx = 0;
   let lanCopyResetTimer = null;
+  let netInfoData = null;
+
+  if (!isLocalClient) {
+    if (standbyLanBar) standbyLanBar.classList.add("hidden");
+    if (sidebarLanBox) sidebarLanBox.classList.add("hidden");
+  }
 
   function formatLanDisplay(idx) {
     const entry = lanAccessEntries[idx];
@@ -1166,7 +1622,45 @@
     return lanAccessUrls[idx] || "";
   }
 
+  function renderQrInto(targetEl, url) {
+    if (!targetEl || !url) return;
+    if (targetEl.dataset.qrUrl === url) return;
+    if (typeof qrcode !== "function") {
+      targetEl.textContent = "二维码组件未加载，请手动输入地址";
+      return;
+    }
+    try {
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      targetEl.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 6, scalable: true });
+      targetEl.dataset.qrUrl = url;
+    } catch (_) {
+      targetEl.textContent = "二维码生成失败，请手动输入地址";
+    }
+  }
+
+  function syncOpenQrPanels() {
+    const activeUrl = lanAccessUrls[lanAccessIdx] || (netInfoData && netInfoData.primary) || "";
+    if (!activeUrl) {
+      if (standbyLanQrPanel) standbyLanQrPanel.classList.add("hidden");
+      if (sidebarLanQrPanel) sidebarLanQrPanel.classList.add("hidden");
+      return;
+    }
+    if (standbyLanQrPanel && !standbyLanQrPanel.classList.contains("hidden")) {
+      renderQrInto(standbyLanQrTarget, activeUrl);
+    }
+    if (sidebarLanQrPanel && !sidebarLanQrPanel.classList.contains("hidden")) {
+      renderQrInto(sidebarLanQrTarget, activeUrl);
+    }
+  }
+
   function renderStandbyLanBar(urls, entries) {
+    if (!isLocalClient) {
+      if (standbyLanBar) standbyLanBar.classList.add("hidden");
+      if (sidebarLanBox) sidebarLanBox.classList.add("hidden");
+      return;
+    }
     if (Array.isArray(entries)) {
       lanAccessEntries = entries.filter((e) => e && typeof e.url === "string" && e.url.trim());
     }
@@ -1201,6 +1695,7 @@
         }
       }
     }
+    syncOpenQrPanels();
   }
 
   async function copyActiveLanUrl() {
@@ -1244,7 +1739,36 @@
     btnSidebarSwitchLan.addEventListener("click", cycleLanUrl);
   }
 
+  function toggleQrPanel(panelEl, targetEl) {
+    if (!isLocalClient || !panelEl) return;
+    const willShow = panelEl.classList.contains("hidden");
+    if (!willShow) {
+      panelEl.classList.add("hidden");
+      return;
+    }
+    const url = lanAccessUrls[lanAccessIdx] || (netInfoData && netInfoData.primary) || "";
+    if (!url) {
+      showToast("未检测到手机可用地址", true);
+      return;
+    }
+    renderQrInto(targetEl, url);
+    panelEl.classList.remove("hidden");
+  }
+
+  if (btnStandbyLanQr) {
+    btnStandbyLanQr.addEventListener("click", () => toggleQrPanel(standbyLanQrPanel, standbyLanQrTarget));
+  }
+  if (btnSidebarLanQr) {
+    btnSidebarLanQr.addEventListener("click", () => toggleQrPanel(sidebarLanQrPanel, sidebarLanQrTarget));
+  }
+  if (btnSidebarLanOthers) {
+    btnSidebarLanOthers.addEventListener("click", () => {
+      if (sidebarLanOthersList) sidebarLanOthersList.classList.toggle("hidden");
+    });
+  }
+
   async function refreshNetworkInfo(forceRefresh) {
+    if (!isLocalClient) return;
     try {
       const resp = await fetch(forceRefresh ? "/api/network?refresh=1" : "/api/network", {
         cache: "no-store",
@@ -1259,46 +1783,9 @@
     }
   }
 
-  if (btnSidebarRefreshLan) {
-    btnSidebarRefreshLan.addEventListener("click", async () => {
-      await refreshNetworkInfo(true);
-      showToast(
-        lanAccessUrls.length > 0 ? `已刷新可用地址 (${lanAccessUrls.length} 个)` : "暂未检测到局域网/热点地址",
-        lanAccessUrls.length === 0
-      );
-    });
-  }
-
-  refreshNetworkInfo(false);
-
-  // ---- 手机访问地址条：主地址 / 其他候选 / 二维码 ----
-  let netInfoData = null;
-  let netQrRenderedFor = "";
-
-  function copyNetPrimary() {
-    const url = netInfoData && netInfoData.primary;
-    if (!url) {
-      showToast("未检测到手机可用地址", true);
-      return;
-    }
-    copyTextToClipboard(url).then((ok) => {
-      if (!ok) {
-        showToast("复制失败，请手动选中复制", true);
-        return;
-      }
-      if (btnNetCopy) {
-        btnNetCopy.textContent = "已复制 ✓";
-        setTimeout(() => {
-          btnNetCopy.textContent = "复制";
-        }, 1400);
-      }
-      showToast(`已复制手机访问链接：${url}`, false);
-    });
-  }
-
   function renderNetOthers(others) {
-    if (!netOthersList) return;
-    netOthersList.textContent = "";
+    if (!sidebarLanOthersList) return;
+    sidebarLanOthersList.textContent = "";
     for (const c of others) {
       const row = document.createElement("div");
       row.className = "netinfo-item" + (c.virtual ? " netinfo-item-virtual" : "");
@@ -1323,37 +1810,23 @@
         note.textContent = c.note;
         row.appendChild(note);
       }
-      netOthersList.appendChild(row);
+      sidebarLanOthersList.appendChild(row);
     }
   }
 
   function renderNetInfo(info) {
-    if (!netInfoBar) return;
+    if (!isLocalClient) return;
     netInfoData = info || null;
     const candidates = info && Array.isArray(info.candidates) ? info.candidates : [];
     const primary = (info && info.primary) || "";
     const others = candidates.filter((c) => c && typeof c.url === "string" && c.url && c.url !== primary);
 
-    netInfoBar.classList.remove("hidden");
-
-    if (primary) {
-      netPrimaryUrl.textContent = primary;
-      netPrimaryUrl.title = `点击复制 ${primary}`;
-      netPrimaryUrl.classList.remove("netinfo-missing");
-      if (btnNetCopy) btnNetCopy.classList.remove("hidden");
-      if (btnNetQr) btnNetQr.classList.remove("hidden");
-    } else {
-      netPrimaryUrl.textContent = "未检测到手机可用地址";
-      netPrimaryUrl.title = (info && info.note) || "";
-      netPrimaryUrl.classList.add("netinfo-missing");
-      if (btnNetCopy) btnNetCopy.classList.add("hidden");
-      if (btnNetQr) btnNetQr.classList.add("hidden");
-      if (netQrPanel) netQrPanel.classList.add("hidden");
+    if (btnSidebarLanOthers) {
+      btnSidebarLanOthers.classList.toggle("hidden", others.length === 0);
+      btnSidebarLanOthers.textContent = `其他 (${others.length})`;
     }
-
-    if (btnNetOthers) {
-      btnNetOthers.classList.toggle("hidden", others.length === 0);
-      btnNetOthers.textContent = `其他地址 (${others.length})`;
+    if (others.length === 0 && sidebarLanOthersList) {
+      sidebarLanOthersList.classList.add("hidden");
     }
     renderNetOthers(others);
 
@@ -1367,34 +1840,8 @@
     }
   }
 
-  function toggleNetQr() {
-    if (!netQrPanel) return;
-    const willShow = netQrPanel.classList.contains("hidden");
-    if (!willShow) {
-      netQrPanel.classList.add("hidden");
-      return;
-    }
-    const url = netInfoData && netInfoData.primary;
-    if (!url) return;
-    if (netQrRenderedFor !== url) {
-      if (typeof qrcode !== "function") {
-        netQrTarget.textContent = "二维码组件未加载，请手动输入地址";
-      } else {
-        try {
-          const qr = qrcode(0, "M");
-          qr.addData(url);
-          qr.make();
-          netQrTarget.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
-          netQrRenderedFor = url;
-        } catch (_) {
-          netQrTarget.textContent = "二维码生成失败，请手动输入地址";
-        }
-      }
-    }
-    netQrPanel.classList.remove("hidden");
-  }
-
   async function refreshNetInfo(forceRefresh) {
+    if (!isLocalClient) return;
     try {
       const resp = await fetch(forceRefresh ? "/api/netinfo?refresh=1" : "/api/netinfo", {
         cache: "no-store",
@@ -1406,25 +1853,187 @@
     }
   }
 
-  if (netPrimaryUrl) netPrimaryUrl.addEventListener("click", copyNetPrimary);
-  if (btnNetCopy) btnNetCopy.addEventListener("click", copyNetPrimary);
-  if (btnNetOthers) {
-    btnNetOthers.addEventListener("click", () => {
-      if (netOthersList) netOthersList.classList.toggle("hidden");
-    });
+  async function handleLanRefreshClick() {
+    if (!isLocalClient) return;
+    await Promise.all([refreshNetworkInfo(true), refreshNetInfo(true)]);
+    showToast(
+      lanAccessUrls.length > 0 ? `已刷新可用地址 (${lanAccessUrls.length} 个)` : "暂未检测到局域网/热点地址",
+      lanAccessUrls.length === 0
+    );
   }
-  if (btnNetQr) btnNetQr.addEventListener("click", toggleNetQr);
-  if (btnNetRefresh) {
-    btnNetRefresh.addEventListener("click", async () => {
-      await refreshNetInfo(true);
-      showToast("已重新探测网卡地址", false);
-    });
+
+  if (btnSidebarRefreshLan) {
+    btnSidebarRefreshLan.addEventListener("click", handleLanRefreshClick);
   }
-  refreshNetInfo(false);
+  if (btnStandbyLanRefresh) {
+    btnStandbyLanRefresh.addEventListener("click", handleLanRefreshClick);
+  }
+
+  if (isLocalClient) {
+    refreshNetworkInfo(false);
+    refreshNetInfo(false);
+  }
+
+  function syncSubModeAndLayoutBadges(live) {
+    const lc = live && live.lifecycle ? live.lifecycle : null;
+    if (hudSubModeBadge) {
+      if (!live || live.status !== "active" || !lc) {
+        hudSubModeBadge.classList.add("hidden");
+      } else {
+        hudSubModeBadge.classList.remove("hidden");
+        if (lc.state === "grace_period") {
+          const sec = typeof lc.grace_remaining_sec === "number" ? lc.grace_remaining_sec : 40;
+          hudSubModeBadge.className = "badge badge-amber";
+          hudSubModeBadge.textContent = `重生缓冲 ${sec}s`;
+        } else if (lc.is_nuke) {
+          hudSubModeBadge.className = "badge badge-delay";
+          hudSubModeBadge.textContent = "核弹";
+        } else if (lc.sub_mode === "heli") {
+          hudSubModeBadge.className = "badge badge-cyan";
+          hudSubModeBadge.textContent = "直升机";
+        } else if (lc.sub_mode === "air") {
+          hudSubModeBadge.className = "badge badge-cyan";
+          hudSubModeBadge.textContent = "固定翼";
+        } else {
+          hudSubModeBadge.className = "badge badge-muted";
+          hudSubModeBadge.textContent = "陆战";
+        }
+      }
+    }
+    if (hudLayoutBadge) {
+      const lay = live && live.matched_layout ? live.matched_layout : null;
+      if (!live || live.status !== "active" || !lay || !lay.mode || lay.mode === "unknown") {
+        hudLayoutBadge.classList.add("hidden");
+      } else {
+        hudLayoutBadge.classList.remove("hidden");
+        const modeText = lay.mode === "domination" ? "支配" : lay.mode === "battle" ? "战区" : "单点";
+        const scaleText = lay.scale_variant === "compact" ? "·城区" : lay.scale_variant === "large" ? "·大图" : "";
+        hudLayoutBadge.textContent = `${modeText}${scaleText}`;
+        hudLayoutBadge.title = lay.layout_name || lay.label || "";
+      }
+    }
+  }
+
+  function syncTelemetryHud(live) {
+    const tel = (live && live.telemetry) || {};
+    const lc = (live && live.lifecycle) || {};
+    const subMode = lc.sub_mode || "ground";
+    const isFlight = subMode === "heli" || subMode === "air";
+
+    if (hudSpeedLabel) {
+      hudSpeedLabel.textContent = subMode === "air" ? (typeof tel.ias_kmh === "number" ? "IAS" : "空速") : subMode === "heli" ? "空速" : "速度";
+    }
+    const displaySpd = subMode === "air" && typeof tel.ias_kmh === "number" ? tel.ias_kmh : tel.speed_kmh;
+    if (typeof displaySpd === "number" && !Number.isNaN(displaySpd)) {
+      hudSpeedValue.textContent = String(displaySpd);
+    } else {
+      hudSpeedValue.textContent = "--";
+    }
+
+    if (!isFlight && tel.gear !== null && tel.gear !== undefined && tel.gear !== "") {
+      hudGearBadge.textContent = `G${tel.gear}`;
+      hudGearBadge.classList.remove("hidden");
+    } else {
+      hudGearBadge.classList.add("hidden");
+    }
+
+    if (hudAltWrap && hudAltValue) {
+      const hasValidRadio =
+        typeof tel.radio_alt_m === "number" &&
+        Number.isFinite(tel.radio_alt_m) &&
+        tel.radio_alt_m >= 0 &&
+        tel.radio_alt_m <= 1550 &&
+        tel.radio_alt_valid !== false;
+      const altVal = hasValidRadio ? tel.radio_alt_m : tel.altitude_m;
+      if (isFlight && typeof altVal === "number") {
+        if (hudAltLabel) hudAltLabel.textContent = hasValidRadio ? "AGL" : "ALT";
+        hudAltValue.textContent = `${Math.round(altVal)}m`;
+        hudAltWrap.classList.remove("hidden");
+      } else {
+        hudAltWrap.classList.add("hidden");
+      }
+    }
+    if (hudClimbWrap && hudClimbValue) {
+      if (isFlight && typeof tel.climb_mps === "number") {
+        const sign = tel.climb_mps > 0 ? "+" : "";
+        hudClimbValue.textContent = `${sign}${tel.climb_mps.toFixed(1)}m/s`;
+        hudClimbWrap.classList.remove("hidden");
+      } else {
+        hudClimbWrap.classList.add("hidden");
+      }
+    }
+    if (hudThrottleWrap && hudThrottleValue) {
+      const val = subMode === "heli" && typeof tel.collective_pct === "number" ? tel.collective_pct : tel.throttle_pct;
+      if (isFlight && typeof val === "number") {
+        if (hudThrottleLabel) hudThrottleLabel.textContent = subMode === "heli" && typeof tel.collective_pct === "number" ? "总距" : "油门";
+        hudThrottleValue.textContent = `${Math.round(val)}%`;
+        hudThrottleWrap.classList.remove("hidden");
+      } else {
+        hudThrottleWrap.classList.add("hidden");
+      }
+    }
+
+    const objs = Array.isArray(live?.objects) ? live.objects : [];
+    const hasCaptureZone = objs.some((o) => o && o.role === "capture_zone");
+    const hasGroundSpawn = objs.some(
+      (o) =>
+        o &&
+        (o.role === "spawn_ally" || o.role === "spawn_enemy") &&
+        !/(fighter|bomber|assault|heli|airfield)/i.test(`${o.icon || ""} ${o.type || ""}`)
+    );
+    const isCasMode =
+      isFlight &&
+      (hasCaptureZone ||
+        hasGroundSpawn ||
+        (!tacticalCanvas.airModeActive && tacticalCanvas._lockedBattleMode === "ground"));
+    flightHud?.update(live, { isCasMode, hasCaptureZone });
+
+    if (live && live.status === "active" && isFlight && !lc.is_uav && spatialAudio) {
+      if (!tel.pullup_risk) {
+        spatialAudio.resetPullupRisk();
+      }
+      if (tel.pullup_risk || tel.stall_risk || tel.overspeed_risk) {
+        spatialAudio.triggerFlightAlert("flight_risk", tel, false);
+      } else if (tel.overheat_level === "critical" || tel.engine_overheat) {
+        spatialAudio.triggerFlightAlert("flight_overheat", tel, false);
+      } else if (tel.fuel_low) {
+        spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
+      }
+    } else if (spatialAudio) {
+      spatialAudio.resetPullupRisk();
+    }
+  }
 
   function updateUIWithState(live) {
     state.latestLive = live;
-    if (lanAccessUrls.length === 0 && live && live.network && (Array.isArray(live.network.lan_urls) || Array.isArray(live.network.lan_entries))) {
+    if (live && live.ui_state) {
+      uiStateSync?.handleRemoteState(live.ui_state);
+    }
+    overlayController?.onLiveState(live);
+    airLoadoutModal?.onLiveState(live);
+    if (spatialAudio) {
+      spatialAudio.setOverlayRunning(Boolean(live?.overlay?.running));
+      refreshAudioOutputStatus();
+    }
+    if (live && live.status === "active" && live.telemetry && live.telemetry.is_nuke) {
+      const mSeq = live.match && typeof live.match.seq === "number" ? live.match.seq : 0;
+      if (state.nukeNotifiedMatchSeq !== mSeq) {
+        state.nukeNotifiedMatchSeq = mSeq;
+        fetch("/api/overlay/achievement", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tier: "legendary",
+            title: "末日审判 · 战术核弹起飞",
+            subtitle: "检测到核载机升空 · 祝武运昌隆",
+            badge: "NUCLEAR",
+            duration_ms: 5000,
+          }),
+        }).catch(() => {});
+      }
+    }
+    syncProxyCheck(live);
+    if (isLocalClient && lanAccessUrls.length === 0 && live && live.network && (Array.isArray(live.network.lan_urls) || Array.isArray(live.network.lan_entries))) {
       renderStandbyLanBar(live.network.lan_urls, live.network.lan_entries);
     }
     consumeTargetControl(live);
@@ -1434,37 +2043,48 @@
       const d = live.ui_defaults;
       state.pollMs = Math.max(80, Math.round(1000 / (Number(d.poll_hz) || 8)));
       syncPollRateBadge();
-      chkShowAllies.checked = d.show_allies !== false;
-      chkShowEnemies.checked = d.show_enemies !== false;
-      chkShowCaps.checked = d.show_caps !== false;
-      chkShowSpawns.checked = d.show_spawns !== false;
-      tacticalCanvas.showAllies = chkShowAllies.checked;
-      tacticalCanvas.showEnemies = chkShowEnemies.checked;
-      tacticalCanvas.showCaps = chkShowCaps.checked;
-      tacticalCanvas.showSpawns = chkShowSpawns.checked;
+      if (!uiStateSync?.getState()) {
+        chkShowAllies.checked = d.show_allies !== false;
+        chkShowEnemies.checked = d.show_enemies !== false;
+        chkShowCaps.checked = d.show_caps !== false;
+        chkShowSpawns.checked = d.show_spawns !== false;
+        tacticalCanvas.showAllies = chkShowAllies.checked;
+        tacticalCanvas.showEnemies = chkShowEnemies.checked;
+        tacticalCanvas.showCaps = chkShowCaps.checked;
+        tacticalCanvas.showSpawns = chkShowSpawns.checked;
+      }
       tacticalCanvas.setTrailMaxLength(d.player_trail_length || 45);
       tacticalCanvas.markDirty();
     }
 
-    const isActive = live.status === "active";
+    const lc = live && live.lifecycle ? live.lifecycle : null;
+    if (lc && lc.ended_match && lc.ended_match.match_id && lc.ended_match.match_id !== lastSettledMatchId) {
+      if (matchStats.active && (!matchStats.matchId || matchStats.matchId === lc.ended_match.match_id)) {
+        lastSettledMatchId = lc.ended_match.match_id;
+        matchStats.selfDeaths = typeof lc.ended_match.self_deaths === "number" ? lc.ended_match.self_deaths : matchStats.selfDeaths;
+        matchStats.hudKills = typeof lc.ended_match.hud_kills === "number" ? lc.ended_match.hud_kills : 0;
+        matchStats.hudResult = lc.ended_match.hud_result || "";
+        matchStats.subModesUsed = Array.isArray(lc.ended_match.sub_modes_used) ? lc.ended_match.sub_modes_used : [];
+        settleCurrentMatch(false);
+      }
+    }
+
+    const isActive = live.status === "active" && live.in_match !== false;
 
     if (!isActive) {
-      const nowStandby = Date.now();
       let shouldClearMap = true;
       if (matchStats.active) {
-        if (!matchStats.standbySinceTs) {
-          matchStats.standbySinceTs = nowStandby;
-          matchStats.lastPos = null;
-          matchStats.lastPosTs = 0;
-        }
-        if (nowStandby - matchStats.standbySinceTs >= 8000) {
-          settleCurrentMatch(false);
-        } else {
-          // Brief 8111 flicker (e.g. UAV launch / shot-down camera switch): keep match session & map alive
+        if (lc && lc.state === "grace_period") {
           shouldClearMap = false;
+        } else {
+          // Backend has already settled/exited to standby (1.2s map_info invalid debounce): settle & clear immediately.
+          settleCurrentMatch(false);
         }
       }
       freshnessBadge.classList.add("hidden");
+      syncSourceAlert(live);
+      syncSubModeAndLayoutBadges(live);
+      syncTelemetryHud(live);
       hudStatusDot.className = "status-dot standby";
       hudMatchBadge.className = "badge badge-amber";
       hudMatchBadge.textContent = state.previewOffline ? "离线预览" : "待机";
@@ -1472,8 +2092,6 @@
       sidebarMatchState.textContent = "未在对局";
       btnBindCurrentMap.disabled = true;
       mapMetaInfo.textContent = "底图指纹: -- | 物理尺寸: --";
-      hudSpeedValue.textContent = "--";
-      hudGearBadge.classList.add("hidden");
 
       if (!state.previewOffline) {
         if (standbyOverlay.classList.contains("hidden")) {
@@ -1484,7 +2102,8 @@
           standbySubtitle.dataset.mode = "listening";
           standbySubtitle.innerHTML = "正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。";
         }
-        tacticalCanvas.setStandbyPaused(true);
+        const keepOverlayMinimapAlive = Boolean(overlayController && overlayController.isOverlayMode);
+        tacticalCanvas.setStandbyPaused(!keepOverlayMinimapAlive);
       } else {
         standbyOverlay.classList.add("hidden");
         tacticalCanvas.setStandbyPaused(false);
@@ -1493,10 +2112,13 @@
       }
 
       if (shouldClearMap) {
-        if (state.lastGeneration !== null || state.lastSignature) {
+        if (state.lastGeneration !== null || state.lastSignature || state.lastViewSignature) {
           state.lastGeneration = null;
           state.lastSignature = "";
+          state.lastViewSignature = "";
+          state.lastMapImgVersion = 0;
           tacticalCanvas.clearMapImage();
+          tacticalCanvas.resetViewportCaches();
           tacticalCanvas.clearPlayerTrail();
           tacticalCanvas.clearTargetLock();
           tacticalCanvas.resetBattleModeLock();
@@ -1507,13 +2129,15 @@
       return;
     }
 
-    // Active match!
+    // Active match (including 40s grace_period)!
     tacticalCanvas.setStandbyPaused(false);
     state.previewOffline = false;
     standbyOverlay.classList.add("hidden");
     hudStatusDot.className = live.mock_mode ? "status-dot mock" : "status-dot active";
 
     syncFreshnessBadge(live);
+    syncSourceAlert(live);
+    syncSubModeAndLayoutBadges(live);
 
     const sameSession = Boolean(
       matchStats.active &&
@@ -1523,7 +2147,6 @@
       matchStats.standbySinceTs = 0;
     }
 
-    // 换局检测：仅当非同一对局（地图切换/重新加载或已返回机库超时）时才结算上一局
     const matchSeq = live.match && typeof live.match.seq === "number" ? live.match.seq : null;
     const matchSeqChanged = matchSeq !== null && matchSeq !== state.lastMatchSeq;
     if (matchSeqChanged) {
@@ -1541,14 +2164,33 @@
       }
     }
 
+    // Sync normalized crop fallback [u0, v0, u1, v1] for air->ground transitions
+    if (!state.manualMapOverride) {
+      tacticalCanvas.setMapImageCrop(live.map_img_crop || [0, 0, 1, 1]);
+    } else {
+      tacticalCanvas.setMapImageCrop([0, 0, 1, 1]);
+    }
+
     const genChanged = live.map_generation !== state.lastGeneration;
     const sigChanged = Boolean(live.map_signature) && live.map_signature !== state.lastSignature;
+    const curViewSig = String(live.map_view_signature || "");
+    const curImgVer = typeof live.map_img_version === "number" ? live.map_img_version : 0;
+    const viewChanged = Boolean(curViewSig && state.lastViewSignature && curViewSig !== state.lastViewSignature);
+    const imgVerChanged = curImgVer > 0 && state.lastMapImgVersion > 0 && curImgVer !== state.lastMapImgVersion;
 
-    if ((genChanged || sigChanged) && matchStats.active && !sameSession) {
+    const sameLifecycleMatch = Boolean(
+      matchStats.active &&
+        matchStats.matchId &&
+        lc &&
+        lc.match_id &&
+        matchStats.matchId === lc.match_id
+    );
+    if ((genChanged || sigChanged) && matchStats.active && !sameSession && !sameLifecycleMatch) {
       settleCurrentMatch(false);
     }
 
-    const isNewMapReload = genChanged || sigChanged || (matchSeqChanged && !sameSession);
+    const isNewMapReload = !sameSession && (genChanged || sigChanged || matchSeqChanged);
+    const isViewportSwitch = sameSession && (viewChanged || imgVerChanged || sigChanged);
 
     if (isNewMapReload) {
       state.manualMapOverride = false;
@@ -1560,18 +2202,30 @@
       }
     }
 
-    // Reload live 8111 map image only on real map/match change (never mid-match on UAV/CAS switch)
-    if (isNewMapReload) {
+    // Reload live 8111 map image on new match OR viewport switch (air <-> ground scale), never splitting MatchID
+    if (isNewMapReload || isViewportSwitch || (!state.lastSignature && live.map_signature)) {
       state.lastGeneration = live.map_generation;
       state.lastSignature = live.map_signature || "";
-      tacticalCanvas.clearPlayerTrail();
-      tacticalCanvas.clearWaypoint();
-      tacticalCanvas.clearTargetLock();
-      tacticalCanvas.resetBattleModeLock();
+      if (isNewMapReload) {
+        tacticalCanvas.clearPlayerTrail();
+        tacticalCanvas.clearWaypoint();
+        tacticalCanvas.clearTargetLock();
+        tacticalCanvas.resetBattleModeLock();
+      } else if (isViewportSwitch) {
+        tacticalCanvas.resetViewportCaches();
+        matchStats.lastPos = null;
+        matchStats.lastPosTs = 0;
+        visualVerifySig = "";
+        if (!live.matched_map_id) {
+          state.manualMapOverride = false;
+        }
+      }
       if (!state.manualMapOverride) {
         loadLiveMapImage(live);
       }
     }
+    state.lastViewSignature = curViewSig;
+    state.lastMapImgVersion = curImgVer;
 
     if (
       !live.matched_map_id &&
@@ -1592,7 +2246,6 @@
         syncCanvasLayers();
         renderLayerLists();
       } else if (!targetId && !state.activeMapId) {
-        // Unrecognized map with no selection
         syncCanvasLayers();
       }
     }
@@ -1629,19 +2282,7 @@
     const sigText = live.map_signature ? `#${live.map_signature.slice(0, 10)}` : "--";
     mapMetaInfo.textContent = `底图指纹: ${sigText} | 尺寸: ${sizeText}`;
 
-    // Telemetry speed & gear
-    const tel = live.telemetry || {};
-    if (typeof tel.speed_kmh === "number" && !Number.isNaN(tel.speed_kmh)) {
-      hudSpeedValue.textContent = String(tel.speed_kmh);
-    } else {
-      hudSpeedValue.textContent = "--";
-    }
-    if (tel.gear !== null && tel.gear !== undefined && tel.gear !== "") {
-      hudGearBadge.textContent = `G${tel.gear}`;
-      hudGearBadge.classList.remove("hidden");
-    } else {
-      hudGearBadge.classList.add("hidden");
-    }
+    syncTelemetryHud(live);
 
     tacticalCanvas.updateLiveState(live);
     updateMatchStatsFromLive(live, entry);
@@ -1650,6 +2291,13 @@
 
   let pollTimer = null;
   let pollInFlight = false;
+  let lastAppliedStateSeq = 0;
+  let lastAppliedServerTs = 0;
+  let pendingLiveState = null;
+  let liveFlushRafId = 0;
+  let sseSource = null;
+  let sseConnected = false;
+  let sseReconnectTimer = null;
 
   function getAdaptivePollMs() {
     const mobile = isMobileClient();
@@ -1665,20 +2313,70 @@
 
   function syncPollRateBadge() {
     if (!pollRateBadge) return;
+    if (sseConnected) {
+      pollRateBadge.textContent = "SSE 实时";
+      return;
+    }
     const ms = getAdaptivePollMs();
     const hz = Math.max(1, Math.round(1000 / ms));
     pollRateBadge.textContent = `${hz} Hz`;
   }
 
+  function flushPendingLiveState() {
+    liveFlushRafId = 0;
+    const next = pendingLiveState;
+    pendingLiveState = null;
+    if (next) {
+      updateUIWithState(next);
+    }
+  }
+
+  function enqueueLiveState(live) {
+    if (!live || typeof live !== "object") return;
+    const seq = typeof live.state_seq === "number" ? live.state_seq : 0;
+    const srvTs = typeof live.server_ts_ms === "number" ? live.server_ts_ms : 0;
+    if (seq > 0) {
+      if (seq <= lastAppliedStateSeq) {
+        if (srvTs > lastAppliedServerTs + 1000 && seq < lastAppliedStateSeq) {
+          // Backend restarted and state_seq reset from 1; recover without page reload
+          lastAppliedStateSeq = seq;
+          lastAppliedServerTs = srvTs;
+        } else {
+          return; // Drop stale / out-of-order frame
+        }
+      } else {
+        lastAppliedStateSeq = seq;
+        if (srvTs > 0) {
+          lastAppliedServerTs = srvTs;
+        }
+      }
+    } else if (srvTs > 0) {
+      if (srvTs < lastAppliedServerTs) {
+        return;
+      }
+      lastAppliedServerTs = srvTs;
+    }
+    pendingLiveState = live;
+    if (!liveFlushRafId) {
+      liveFlushRafId = requestAnimationFrame(flushPendingLiveState);
+    }
+  }
+
+  function scheduleNextSerialPoll() {
+    clearTimeout(pollTimer);
+    if (sseConnected) return;
+    pollTimer = setTimeout(pollLoop, getAdaptivePollMs());
+  }
+
   async function pollLoop() {
-    if (pollInFlight) return;
+    if (pollInFlight || sseConnected) return;
     pollInFlight = true;
     clearTimeout(pollTimer);
     try {
       const resp = await fetch("/api/state", { cache: "no-store" });
       if (resp.ok) {
         const live = await resp.json();
-        updateUIWithState(live);
+        enqueueLiveState(live);
       } else {
         hudStatusDot.className = "status-dot offline";
         freshnessBadge.classList.add("hidden");
@@ -1693,15 +2391,71 @@
     } finally {
       pollInFlight = false;
       syncPollRateBadge();
-      pollTimer = setTimeout(pollLoop, getAdaptivePollMs());
+      scheduleNextSerialPoll();
+    }
+  }
+
+  function startStateStream() {
+    if (typeof window.EventSource !== "function") {
+      pollLoop();
+      return;
+    }
+    if (sseSource) {
+      try { sseSource.close(); } catch (_) {}
+      sseSource = null;
+    }
+    clearTimeout(sseReconnectTimer);
+    try {
+      const es = new EventSource("/api/stream");
+      sseSource = es;
+      es.addEventListener("open", () => {
+        sseConnected = true;
+        clearTimeout(pollTimer);
+        syncPollRateBadge();
+        uiStateSync?.fetchInitial();
+      });
+      es.addEventListener("ui_state", (evt) => {
+        if (!evt || !evt.data) return;
+        try {
+          const st = JSON.parse(evt.data);
+          uiStateSync?.handleRemoteState(st, { source: "sse" });
+        } catch (_) {
+          /* ignore malformed ui_state payload */
+        }
+      });
+      es.addEventListener("state", (evt) => {
+        if (!evt || !evt.data) return;
+        try {
+          const live = JSON.parse(evt.data);
+          enqueueLiveState(live);
+        } catch (_) {
+          /* ignore malformed SSE payload */
+        }
+      });
+      es.addEventListener("error", () => {
+        sseConnected = false;
+        syncPollRateBadge();
+        scheduleNextSerialPoll();
+        if (es.readyState === EventSource.CLOSED) {
+          try { es.close(); } catch (_) {}
+          sseSource = null;
+          clearTimeout(sseReconnectTimer);
+          sseReconnectTimer = setTimeout(startStateStream, 2000);
+        }
+      });
+    } catch (_) {
+      sseConnected = false;
+      pollLoop();
     }
   }
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       tacticalCanvas.markDirty();
-      clearTimeout(pollTimer);
-      pollLoop();
+      if (!sseConnected) {
+        clearTimeout(pollTimer);
+        pollLoop();
+      }
     } else {
       syncPollRateBadge();
     }
@@ -1818,6 +2572,17 @@
       syncHeadingUpHint();
       showToast("车头朝上需要跟随玩家，已自动关闭");
     }
+    if (uiStateSync) {
+      uiStateSync.patch({
+        follow_player: chkFollowPlayer.checked,
+        heading_up: chkHeadingUp.checked,
+      });
+    } else {
+      overlayController?.syncTacticalPrefs({
+        minimap_follow_player: chkFollowPlayer.checked,
+        minimap_heading_up: chkHeadingUp.checked,
+      });
+    }
     syncMobileQuickBar();
   });
 
@@ -1833,6 +2598,17 @@
       headingUpSuspended = false;
     }
     applyHeadingUp();
+    if (uiStateSync) {
+      uiStateSync.patch({
+        follow_player: chkFollowPlayer.checked,
+        heading_up: chkHeadingUp.checked,
+      });
+    } else {
+      overlayController?.syncTacticalPrefs({
+        minimap_follow_player: chkFollowPlayer.checked,
+        minimap_heading_up: chkHeadingUp.checked,
+      });
+    }
   });
 
   btnClearWaypoint.addEventListener("click", () => tacticalCanvas.clearWaypoint());
@@ -1844,7 +2620,8 @@
   function buildLiveMapUrl(live) {
     const gen = encodeURIComponent(live?.map_generation ?? 0);
     const sig = encodeURIComponent(live?.map_signature || "");
-    return sig ? `/api/map.img?gen=${gen}&sig=${sig}` : `/api/map.img?gen=${gen}&t=${Date.now()}`;
+    const ver = encodeURIComponent(live?.map_img_version ?? 0);
+    return sig ? `/api/map.img?gen=${gen}&sig=${sig}&v=${ver}` : `/api/map.img?gen=${gen}&v=${ver}&t=${Date.now()}`;
   }
 
   function loadLiveMapImage(live) {
@@ -1854,14 +2631,22 @@
   let visualVerifySig = "";
   let visualVerifyInFlight = false;
 
-  function computeCanvasVisualFP(img) {
+  function computeCanvasVisualFP(img, crop) {
     if (!img || !img.naturalWidth || !img.naturalHeight) return null;
     try {
+      const iw = img.naturalWidth;
+      const ih = img.naturalHeight;
+      const c = Array.isArray(crop) && crop.length === 4 ? crop : [0, 0, 1, 1];
+      const sx = c[0] * iw;
+      const sy = c[1] * ih;
+      const sw = Math.max(1, (c[2] - c[0]) * iw);
+      const sh = Math.max(1, (c[3] - c[1]) * ih);
+
       const c1 = document.createElement("canvas");
       c1.width = 9;
       c1.height = 8;
       const ctx1 = c1.getContext("2d", { willReadFrequently: true });
-      ctx1.drawImage(img, 0, 0, 9, 8);
+      ctx1.drawImage(img, sx, sy, sw, sh, 0, 0, 9, 8);
       const d1 = ctx1.getImageData(0, 0, 9, 8).data;
       const gray = [];
       for (let i = 0; i < d1.length; i += 4) {
@@ -1888,7 +2673,7 @@
       c2.width = 24;
       c2.height = 24;
       const ctx2 = c2.getContext("2d", { willReadFrequently: true });
-      ctx2.drawImage(img, 0, 0, 24, 24);
+      ctx2.drawImage(img, sx, sy, sw, sh, 0, 0, 24, 24);
       const d2 = ctx2.getImageData(0, 0, 24, 24).data;
       const hist = new Array(24).fill(0);
       const pxCount = 24 * 24;
@@ -1936,12 +2721,13 @@
 
   function scheduleVisualCandidateVerify(live) {
     const sig = String(live?.map_signature || "");
-    if (!sig || sig === visualVerifySig || visualVerifyInFlight) return;
+    const viewKey = `${sig}:${live?.map_view_signature || ""}:${live?.map_img_version || 0}`;
+    if (!sig || viewKey === visualVerifySig || visualVerifyInFlight) return;
     if (!tacticalCanvas.mapImgLoaded || !tacticalCanvas.mapImg) return;
-    const liveFP = computeCanvasVisualFP(tacticalCanvas.mapImg);
+    const liveFP = computeCanvasVisualFP(tacticalCanvas.mapImg, live?.map_img_crop);
     if (!liveFP) return;
 
-    visualVerifySig = sig;
+    visualVerifySig = viewKey;
     visualVerifyInFlight = true;
     const candidates = live.candidates.slice(0, 8);
 
@@ -2008,6 +2794,7 @@
       loadLiveMapImage(live);
       return;
     }
+    tacticalCanvas.setMapImageCrop([0, 0, 1, 1]);
     const presetUrl = `/api/preset_map_img?map_id=${encodeURIComponent(mapId)}&v=2`;
     const fallbackUrl = isLiveActive ? buildLiveMapUrl(live) : null;
     tacticalCanvas.loadMapImage(presetUrl, fallbackUrl);
@@ -2041,6 +2828,10 @@
     renderLayerLists();
     tacticalCanvas.armAutoFit();
     loadPresetMapImage(state.activeMapId);
+    uiStateSync?.patch({
+      active_map_id: state.activeMapId,
+      manual_map_override: state.manualMapOverride,
+    });
     if (isMobileClient() && !appShell.classList.contains("sidebar-hidden")) {
       toggleSidebarHidden();
     }
@@ -2108,14 +2899,36 @@
   });
 
   // Live unit toggles
-  chkShowAllies.addEventListener("change", () => { tacticalCanvas.showAllies = chkShowAllies.checked; tacticalCanvas.markDirty(); });
-  chkShowEnemies.addEventListener("change", () => { tacticalCanvas.showEnemies = chkShowEnemies.checked; tacticalCanvas.markDirty(); });
-  chkShowCaps.addEventListener("change", () => { tacticalCanvas.showCaps = chkShowCaps.checked; tacticalCanvas.markDirty(); });
-  chkShowSpawns.addEventListener("change", () => { tacticalCanvas.showSpawns = chkShowSpawns.checked; tacticalCanvas.markDirty(); });
-  chkShowTrail.addEventListener("change", () => { tacticalCanvas.showTrail = chkShowTrail.checked; tacticalCanvas.markDirty(); });
-  chkShowFrontline.addEventListener("change", () => { tacticalCanvas.setShowFrontline(chkShowFrontline.checked); });
+  chkShowAllies.addEventListener("change", () => {
+    tacticalCanvas.showAllies = chkShowAllies.checked;
+    tacticalCanvas.markDirty();
+    uiStateSync?.patch({ show_allies: chkShowAllies.checked });
+  });
+  chkShowEnemies.addEventListener("change", () => {
+    tacticalCanvas.showEnemies = chkShowEnemies.checked;
+    tacticalCanvas.markDirty();
+    uiStateSync?.patch({ show_enemies: chkShowEnemies.checked });
+  });
+  chkShowCaps.addEventListener("change", () => {
+    tacticalCanvas.showCaps = chkShowCaps.checked;
+    tacticalCanvas.markDirty();
+    uiStateSync?.patch({ show_caps: chkShowCaps.checked });
+  });
+  chkShowSpawns.addEventListener("change", () => {
+    tacticalCanvas.showSpawns = chkShowSpawns.checked;
+    tacticalCanvas.markDirty();
+    uiStateSync?.patch({ show_spawns: chkShowSpawns.checked });
+  });
+  chkShowTrail.addEventListener("change", () => {
+    tacticalCanvas.showTrail = chkShowTrail.checked;
+    tacticalCanvas.markDirty();
+    uiStateSync?.patch({ show_trail: chkShowTrail.checked });
+  });
+  chkShowFrontline.addEventListener("change", () => {
+    tacticalCanvas.setShowFrontline(chkShowFrontline.checked);
+    uiStateSync?.patch({ show_frontline: chkShowFrontline.checked });
+  });
 
-  const tierLabels = { off: "关闭", conservative: "保守", balanced: "平衡", aggressive: "激进" };
   strategySeg.querySelectorAll(".strategy-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const tier = btn.dataset.tier || "off";
@@ -2125,6 +2938,11 @@
       strategyStatusBadge.textContent = tierLabels[tier] || "关闭";
       strategyStatusBadge.className = tier === "off" ? "badge badge-muted" : "badge badge-green";
       tacticalCanvas.setStrategyTier(tier);
+      if (uiStateSync) {
+        uiStateSync.patch({ strategy_tier: tier });
+      } else {
+        overlayController?.syncTacticalPrefs({ strategy_tier: tier });
+      }
       syncMobileQuickBar();
     });
   });
@@ -2153,12 +2971,31 @@
   applyAirModePref(savedAirMode);
   if (airModeSeg) {
     airModeSeg.querySelectorAll("[data-air-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => applyAirModePref(btn.dataset.airMode || "auto"));
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.airMode || "auto";
+        applyAirModePref(nextMode);
+        uiStateSync?.patch({ air_mode: nextMode });
+      });
     });
   }
 
+  let dangerSyncTimer = null;
+  function syncDangerConfigToBackend(radiusM, mode) {
+    clearTimeout(dangerSyncTimer);
+    dangerSyncTimer = setTimeout(() => {
+      fetch("/api/danger_config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          radius_m: Number(radiusM) || 90,
+          mode: mode === "circle" ? "circle" : "intersect",
+        }),
+      }).catch(() => {});
+    }, 120);
+  }
+
   const DANGER_MODE_STORAGE_KEY = "wt_kimi_danger_zone_mode_v3";
-  function applyDangerZoneModePref(mode) {
+  function applyDangerZoneModePref(mode, skipBackendSync = false) {
     const valid = mode === "circle" ? "circle" : "intersect";
     if (dangerZoneModeSeg) {
       dangerZoneModeSeg.querySelectorAll("[data-danger-mode]").forEach((b) => {
@@ -2166,6 +3003,9 @@
       });
     }
     tacticalCanvas.setDangerZoneMode(valid);
+    if (!skipBackendSync) {
+      syncDangerConfigToBackend(tacticalCanvas.wreckDangerRadiusM, valid);
+    }
     try {
       localStorage.setItem(DANGER_MODE_STORAGE_KEY, valid);
     } catch (_) {
@@ -2178,10 +3018,18 @@
   } catch (_) {
     savedDangerMode = "intersect";
   }
-  applyDangerZoneModePref(savedDangerMode);
+  applyDangerZoneModePref(savedDangerMode, true);
   if (dangerZoneModeSeg) {
     dangerZoneModeSeg.querySelectorAll("[data-danger-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => applyDangerZoneModePref(btn.dataset.dangerMode || "intersect"));
+      btn.addEventListener("click", () => {
+        const nextMode = btn.dataset.dangerMode || "intersect";
+        applyDangerZoneModePref(nextMode, true);
+        if (uiStateSync) {
+          uiStateSync.patch({ danger_zone_mode: nextMode === "circle" ? "circle" : "intersect" });
+        } else {
+          syncDangerConfigToBackend(tacticalCanvas.wreckDangerRadiusM, nextMode);
+        }
+      });
     });
   }
 
@@ -2193,6 +3041,11 @@
     const val = Math.min(200, Math.max(40, Number(rangeWreckDangerRadius.value) || 90));
     lblWreckDangerRadius.textContent = `${val}m`;
     tacticalCanvas.setWreckDangerRadius(val);
+    if (uiStateSync) {
+      uiStateSync.patch({ wreck_danger_radius_m: val }, { immediate: false });
+    } else {
+      syncDangerConfigToBackend(val, tacticalCanvas.dangerZoneMode);
+    }
   });
 
   // Nearby ally loss alert prefs & controls
@@ -2207,6 +3060,7 @@
   chkAllyLossAlert.addEventListener("change", () => {
     tacticalCanvas.setAllyAlertEnabled(chkAllyLossAlert.checked);
     saveAllyAlertPrefs();
+    uiStateSync?.patch({ ally_loss_alert: chkAllyLossAlert.checked });
   });
 
   chkAllyLossSound.addEventListener("change", () => {
@@ -2214,18 +3068,183 @@
       ensureAudioContext();
     }
     saveAllyAlertPrefs();
+    spatialAudio?.applySettings({ ally_loss_sound: chkAllyLossSound.checked });
+    uiStateSync?.patch({ ally_loss_sound: chkAllyLossSound.checked });
   });
+
+  if (btnAudioMuteAll) {
+    btnAudioMuteAll.addEventListener("click", () => {
+      const nextMuted = !btnAudioMuteAll.classList.contains("is-muted-active");
+      btnAudioMuteAll.classList.toggle("is-muted-active", nextMuted);
+      btnAudioMuteAll.textContent = nextMuted ? "已静音" : "静音";
+      spatialAudio?.applySettings({ audio_muted: nextMuted });
+      refreshAudioOutputStatus();
+      uiStateSync?.patch({ audio_muted: nextMuted });
+    });
+  }
+
+  if (rangeAudioVolume) {
+    rangeAudioVolume.addEventListener("input", () => {
+      const vol = Math.min(100, Math.max(0, Number(rangeAudioVolume.value) || 0));
+      if (lblAudioVolume) lblAudioVolume.textContent = `${vol}%`;
+      spatialAudio?.applySettings({ audio_master_volume: vol });
+      refreshAudioOutputStatus();
+      uiStateSync?.patch({ audio_master_volume: vol }, { immediate: false });
+    });
+  }
+
+  if (chkDangerZoneSound) {
+    chkDangerZoneSound.addEventListener("change", () => {
+      if (chkDangerZoneSound.checked) ensureAudioContext();
+      spatialAudio?.applySettings({ danger_zone_sound: chkDangerZoneSound.checked });
+      uiStateSync?.patch({ danger_zone_sound: chkDangerZoneSound.checked });
+    });
+  }
+
+  if (chkFlightAlertSound) {
+    chkFlightAlertSound.addEventListener("change", () => {
+      if (chkFlightAlertSound.checked) ensureAudioContext();
+      spatialAudio?.applySettings({ flight_alert_sound: chkFlightAlertSound.checked });
+      uiStateSync?.patch({ flight_alert_sound: chkFlightAlertSound.checked });
+    });
+  }
+
+  if (chkShowAirEnvelopes) {
+    chkShowAirEnvelopes.addEventListener("change", () => {
+      tacticalCanvas.setShowAirEnvelopes(chkShowAirEnvelopes.checked);
+      uiStateSync?.patch({ show_air_envelopes: chkShowAirEnvelopes.checked });
+    });
+  }
+
+  if (chkShowNotchGuides) {
+    chkShowNotchGuides.addEventListener("change", () => {
+      tacticalCanvas.setShowNotchGuides(chkShowNotchGuides.checked);
+      uiStateSync?.patch({ show_notch_guides: chkShowNotchGuides.checked });
+    });
+  }
+
+  if (chkShowAirThreatBand) {
+    chkShowAirThreatBand.addEventListener("change", () => {
+      tacticalCanvas.setShowAirThreatBand(chkShowAirThreatBand.checked);
+      uiStateSync?.patch({ show_air_threat_band: chkShowAirThreatBand.checked });
+    });
+  }
+
+  if (chkShowCasCorridors) {
+    chkShowCasCorridors.addEventListener("change", () => {
+      tacticalCanvas.setShowCasCorridors(chkShowCasCorridors.checked);
+      uiStateSync?.patch({ show_cas_corridors: chkShowCasCorridors.checked });
+    });
+  }
+
+  function applyAirThreatBandTuning(widthPct, offsetPct, pushSync) {
+    const w = Math.min(30, Math.max(4, Math.round(widthPct)));
+    const o = Math.min(30, Math.max(-30, Math.round(offsetPct)));
+    if (rangeAirBandWidth) rangeAirBandWidth.value = String(w);
+    if (lblAirBandWidth) lblAirBandWidth.textContent = `${w}%`;
+    if (rangeAirBandOffset) rangeAirBandOffset.value = String(o);
+    if (lblAirBandOffset) lblAirBandOffset.textContent = `${o > 0 ? "+" : ""}${o}%`;
+    tacticalCanvas.setAirThreatBandWidth(w);
+    tacticalCanvas.setAirThreatBandOffset(o);
+    if (pushSync) {
+      uiStateSync?.patch({
+        air_threat_band_width_pct: w,
+        air_threat_band_offset_pct: o,
+      });
+    }
+  }
+
+  if (rangeAirBandWidth) {
+    rangeAirBandWidth.addEventListener("input", () => {
+      const w = Number(rangeAirBandWidth.value) || 12;
+      if (lblAirBandWidth) lblAirBandWidth.textContent = `${w}%`;
+      tacticalCanvas.setAirThreatBandWidth(w);
+    });
+    rangeAirBandWidth.addEventListener("change", () => {
+      const w = Math.min(30, Math.max(4, Math.round(Number(rangeAirBandWidth.value) || 12)));
+      uiStateSync?.patch({ air_threat_band_width_pct: w });
+    });
+  }
+
+  if (rangeAirBandOffset) {
+    rangeAirBandOffset.addEventListener("input", () => {
+      const o = Number(rangeAirBandOffset.value) || 0;
+      if (lblAirBandOffset) lblAirBandOffset.textContent = `${o > 0 ? "+" : ""}${o}%`;
+      tacticalCanvas.setAirThreatBandOffset(o);
+    });
+    rangeAirBandOffset.addEventListener("change", () => {
+      const o = Math.min(30, Math.max(-30, Math.round(Number(rangeAirBandOffset.value) || 0)));
+      uiStateSync?.patch({ air_threat_band_offset_pct: o });
+    });
+  }
+
+  if (btnResetAirBand) {
+    btnResetAirBand.addEventListener("click", () => {
+      applyAirThreatBandTuning(12, 0, true);
+      showToast("双黄线威胁带已归中（宽度 12% / 偏移 0%）");
+    });
+  }
+
+  if (chkVoiceAlert) {
+    chkVoiceAlert.addEventListener("change", () => {
+      spatialAudio?.applySettings({ voice_alert_enabled: chkVoiceAlert.checked });
+      uiStateSync?.patch({ voice_alert_enabled: chkVoiceAlert.checked });
+    });
+  }
+
+  if (selAudioOutputMode) {
+    selAudioOutputMode.addEventListener("change", () => {
+      const mode = selAudioOutputMode.value === "all" ? "all" : "auto_single";
+      spatialAudio?.applySettings({ audio_output_mode: mode });
+      refreshAudioOutputStatus();
+      uiStateSync?.patch({ audio_output_mode: mode });
+    });
+  }
+
+  if (selAudioLocalOverride && spatialAudio) {
+    selAudioLocalOverride.value = spatialAudio.localOverride;
+    selAudioLocalOverride.addEventListener("change", () => {
+      spatialAudio.setLocalOverride(selAudioLocalOverride.value);
+      refreshAudioOutputStatus();
+    });
+  }
+
+  const bindSpatialTest = (btn, dir, label) => {
+    btn?.addEventListener("click", () => {
+      try {
+        const ctx = ensureAudioContext();
+        if (!ctx) {
+          showToast("当前浏览器不支持 Web Audio API", true);
+          return;
+        }
+        const res = spatialAudio ? spatialAudio.testSpatial(dir) : { ok: playAllyAlertSound(true) };
+        if (res && typeof res === "object") {
+          if (res.ok) {
+            showToast(`已触发${label}试听`);
+          } else {
+            showToast(res.blockedReason ? `未出声（${res.blockedReason}）` : "音频引擎初始化失败，请重试", true);
+          }
+        } else {
+          showToast(res ? `已触发${label}试听` : "音频引擎初始化失败，请重试", !res);
+        }
+      } catch (err) {
+        console.warn("[WTSpatialAudio] test click failed:", err);
+        showToast(`试听失败: ${err?.message || "未知异常"}`, true);
+      }
+    });
+  };
+  bindSpatialTest(btnTestAudioLeft, "left", "左声道 (-90°)");
+  bindSpatialTest(btnTestAudioCenter, "center", "正前 (0°)");
+  bindSpatialTest(btnTestAudioRight, "right", "右声道 (+90°)");
+  bindSpatialTest(btnTestAudioBack, "back", "后方 (180°)");
+  bindSpatialTest(btnTestAudioFlight, "flight", "飞行告警（拉起，拉起）");
 
   rangeAllyAlertRadius.addEventListener("input", () => {
     const val = Math.min(300, Math.max(40, Number(rangeAllyAlertRadius.value) || 100));
     lblAllyAlertRadius.textContent = `${val}m`;
     tacticalCanvas.setAllyAlertRadius(val);
     saveAllyAlertPrefs();
-  });
-
-  btnTestAlertSound.addEventListener("click", () => {
-    const ok = playAllyAlertSound(true);
-    showToast(ok ? "已触发近距警示试听音" : "当前浏览器环境不支持 Web Audio", !ok);
+    uiStateSync?.patch({ ally_alert_radius_m: val }, { immediate: false });
   });
 
   // New vector layer
@@ -2409,7 +3428,9 @@
     const isKimi = theme === "kimi";
     currentTheme = isKimi ? "kimi" : "default";
     const brandName = getPanelBrandName(isKimi);
-    document.title = `${brandName} v2.0`;
+    if (!overlayController || !overlayController.overlayToken) {
+      document.title = `${brandName} v2.0`;
+    }
     if (brandAccentText) {
       brandAccentText.textContent = isKimi ? "基米" : "战雷";
     }
@@ -2866,9 +3887,13 @@
 
   const matchStats = {
     active: false,
+    matchId: "",
     startTs: 0,
     lastActiveTs: 0,
     matchSeq: 0,
+    hudKills: 0,
+    hudResult: "",
+    subModesUsed: [],
     mapName: "",
     mapSignature: "",
     mapGeneration: null,
@@ -2902,6 +3927,7 @@
   let historyCache = { records: [], summary: { count: 0 } };
   let isSettlingMatch = false;
   let lastSettledRecord = null;
+  let lastSettledMatchId = "";
   let historyScope = "all"; // "all" | "today" | "session"
   let historyView = "detail"; // "detail" | "maps" | "vehicles"
   let trendChartPoints = [];
@@ -3051,9 +4077,13 @@
 
   function resetMatchStats() {
     matchStats.active = false;
+    matchStats.matchId = "";
     matchStats.startTs = 0;
     matchStats.lastActiveTs = 0;
     matchStats.matchSeq = 0;
+    matchStats.hudKills = 0;
+    matchStats.hudResult = "";
+    matchStats.subModesUsed = [];
     matchStats.mapName = "";
     matchStats.mapSignature = "";
     matchStats.mapGeneration = null;
@@ -3082,10 +4112,30 @@
     matchStats.lastPosTs = 0;
     matchStats.droneControlActive = false;
     matchStats.droneGraceUntil = 0;
+    matchStats.everValidAlive = false;
   }
 
   function updateMatchStatsFromLive(live, entry) {
     const now = Date.now();
+    const tel = live.telemetry || {};
+    const objs = Array.isArray(live.objects) ? live.objects : [];
+    const player = objs.find((o) => o && o.role === "player");
+    const resolvedMapName = String(entry ? entry.name : (live.matched_map_id || "")).trim();
+    const hasValidMap = Boolean(
+      resolvedMapName && resolvedMapName !== "未知地图" && resolvedMapName.toLowerCase() !== "unknown"
+    );
+    const meta = window.WTVehicleMeta
+      ? window.WTVehicleMeta.resolvePlayerVehicle(tel.vehicle_type, player ? player.icon : "")
+      : null;
+    const rawVeh = String(tel.vehicle_type || "").trim();
+    const candidateVeh =
+      meta && !meta.isPlaceholder && meta.shortName
+        ? meta.shortName
+        : rawVeh && !window.WTVehicleMeta?.isPlaceholderVehicle?.(rawVeh)
+          ? rawVeh
+          : "";
+    const hasValidVehicle = Boolean(candidateVeh && candidateVeh.length >= 2);
+
     if (!matchStats.active) {
       matchStats.active = true;
       matchStats.startTs = now;
@@ -3112,12 +4162,30 @@
       matchStats.lastPosTs = 0;
       matchStats.droneControlActive = false;
       matchStats.droneGraceUntil = 0;
+      matchStats.everValidAlive = false;
     }
     const prevActiveTs = matchStats.lastActiveTs || now;
     const frameDtSec = Math.max(0.04, Math.min(1.5, (now - prevActiveTs) / 1000));
     matchStats.lastActiveTs = now;
     if (live.match && typeof live.match.seq === "number") {
       matchStats.matchSeq = live.match.seq;
+    }
+    if (live.lifecycle) {
+      if (live.lifecycle.match_id) {
+        matchStats.matchId = live.lifecycle.match_id;
+      }
+      if (typeof live.lifecycle.self_deaths === "number") {
+        matchStats.selfDeaths = live.lifecycle.self_deaths;
+      }
+      if (typeof live.lifecycle.hud_kills === "number") {
+        matchStats.hudKills = live.lifecycle.hud_kills;
+      }
+      if (live.lifecycle.hud_result) {
+        matchStats.hudResult = live.lifecycle.hud_result;
+      }
+      if (Array.isArray(live.lifecycle.sub_modes_used)) {
+        matchStats.subModesUsed = live.lifecycle.sub_modes_used;
+      }
     }
 
     matchStats.standbySinceTs = 0;
@@ -3126,10 +4194,11 @@
       matchStats.mapGeneration = live.map_generation;
     }
     matchStats.mapId = live.matched_map_id || matchStats.mapId;
-    matchStats.mapName = entry ? entry.name : (live.matched_map_id || "未知地图");
-    const tel = live.telemetry || {};
-    const objs = Array.isArray(live.objects) ? live.objects : [];
-    const player = objs.find((o) => o && o.role === "player");
+    if (hasValidMap) {
+      matchStats.mapName = resolvedMapName;
+    } else if (!matchStats.mapName) {
+      matchStats.mapName = "未知地图";
+    }
     const speedKmh = typeof tel.speed_kmh === "number" ? tel.speed_kmh : 0;
     const droneWindow =
       matchStats.droneControlActive ||
@@ -3171,6 +4240,14 @@
       }
       matchStats.lastPos = { x: player.x, y: player.y };
       matchStats.lastPosTs = now;
+    }
+
+    const telValid = tel.valid === true || tel.indicators_valid === true || tel.state_valid === true;
+    const hasRealVehicleNow =
+      hasValidVehicle ||
+      Boolean(matchStats.vehicle && !window.WTVehicleMeta?.isPlaceholderVehicle?.(matchStats.vehicle));
+    if (((playerValidOnMap && tel.valid !== false) || telValid) && hasRealVehicleNow) {
+      matchStats.everValidAlive = true;
     }
 
     if (droneWindow) {
@@ -3224,59 +4301,61 @@
       return;
     }
 
-    if (playerValidOnMap && tel.valid !== false) {
+    if ((playerValidOnMap && tel.valid !== false) || telValid) {
       matchStats.aliveSec += frameDtSec;
       matchStats.currentLifeSec += frameDtSec;
       if (matchStats.currentLifeSec > matchStats.maxLifeSec) {
         matchStats.maxLifeSec = matchStats.currentLifeSec;
       }
 
-      const mapW = matchStats.mapWidthM || 2048;
-      let minSpawnM = Infinity;
-      for (const o of objs) {
-        if (o && o.role === "spawn_ally" && typeof o.x === "number" && typeof o.y === "number") {
-          const dM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
-          if (dM < minSpawnM) minSpawnM = dM;
-        }
-      }
-      const inCombat = !Number.isFinite(minSpawnM) || tacticalCanvas.airModeActive || minSpawnM > 120;
-      if (inCombat) {
-        matchStats.combatZoneSec += frameDtSec;
-        if (speedKmh < 12) {
-          matchStats.holdZoneSec += frameDtSec;
-        }
-      }
-
-      let inDanger = now <= matchStats.recentAllyLossUntil;
-      if (!inDanger && typeof tacticalCanvas.getDangerZones === "function") {
-        for (const dz of tacticalCanvas.getDangerZones()) {
-          if (dz && Math.hypot(player.x - dz.x, player.y - dz.y) * mapW <= 150) {
-            inDanger = true;
-            break;
+      if (playerValidOnMap) {
+        const mapW = matchStats.mapWidthM || 2048;
+        let minSpawnM = Infinity;
+        for (const o of objs) {
+          if (o && o.role === "spawn_ally" && typeof o.x === "number" && typeof o.y === "number") {
+            const dM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+            if (dM < minSpawnM) minSpawnM = dM;
           }
         }
-      }
-      if (inDanger) {
-        matchStats.pressureSurviveSec += frameDtSec;
-      }
+        const inCombat = !Number.isFinite(minSpawnM) || tacticalCanvas.airModeActive || minSpawnM > 120;
+        if (inCombat) {
+          matchStats.combatZoneSec += frameDtSec;
+          if (speedKmh < 12) {
+            matchStats.holdZoneSec += frameDtSec;
+          }
+        }
 
-      let inCapZone = false;
-      for (const o of objs) {
-        if (!o || o.role !== "capture_zone" || typeof o.x !== "number" || typeof o.y !== "number") continue;
-        const dCapM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
-        if (dCapM <= 100) {
-          inCapZone = true;
+        let inDanger = now <= matchStats.recentAllyLossUntil;
+        if (!inDanger && typeof tacticalCanvas.getDangerZones === "function") {
+          for (const dz of tacticalCanvas.getDangerZones()) {
+            if (dz && Math.hypot(player.x - dz.x, player.y - dz.y) * mapW <= 150) {
+              inDanger = true;
+              break;
+            }
+          }
         }
-        const capKey = `${Math.round(o.x * 20)}_${Math.round(o.y * 20)}`;
-        const hostileNow = isHostileCapColor(o);
-        const wasHostile = matchStats.prevCapHostile[capKey];
-        if (wasHostile === true && hostileNow === false && dCapM <= 120) {
-          matchStats.capFlipNearby += 1;
+        if (inDanger) {
+          matchStats.pressureSurviveSec += frameDtSec;
         }
-        matchStats.prevCapHostile[capKey] = hostileNow;
-      }
-      if (inCapZone) {
-        matchStats.capPresenceSec += frameDtSec;
+
+        let inCapZone = false;
+        for (const o of objs) {
+          if (!o || o.role !== "capture_zone" || typeof o.x !== "number" || typeof o.y !== "number") continue;
+          const dCapM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
+          if (dCapM <= 100) {
+            inCapZone = true;
+          }
+          const capKey = `${Math.round(o.x * 20)}_${Math.round(o.y * 20)}`;
+          const hostileNow = isHostileCapColor(o);
+          const wasHostile = matchStats.prevCapHostile[capKey];
+          if (wasHostile === true && hostileNow === false && dCapM <= 120) {
+            matchStats.capFlipNearby += 1;
+          }
+          matchStats.prevCapHostile[capKey] = hostileNow;
+        }
+        if (inCapZone) {
+          matchStats.capPresenceSec += frameDtSec;
+        }
       }
     }
 
@@ -3315,6 +4394,7 @@
       map_name: matchStats.mapName || "未知地图",
       vehicle: matchStats.vehicle || "陆战载具",
       ground_class: matchStats.groundClass || "",
+      match_id: matchStats.matchId || "",
       match_seq: matchStats.matchSeq || 0,
       match_key: matchKey,
       started_at: startedAtSec,
@@ -3323,6 +4403,10 @@
       distance_m: Math.round(matchStats.distanceM),
       max_speed_kmh: matchStats.maxSpeed,
       self_deaths: matchStats.selfDeaths,
+      hud_kills: matchStats.hudKills || 0,
+      hud_deaths: matchStats.selfDeaths,
+      hud_result: matchStats.hudResult || "",
+      sub_modes_used: Array.isArray(matchStats.subModesUsed) ? matchStats.subModesUsed : [],
       nearby_ally_losses: matchStats.nearbyAllyLosses,
       alive_sec: Math.round(matchStats.aliveSec),
       max_life_sec: Math.round(matchStats.maxLifeSec),
@@ -3334,6 +4418,7 @@
       drone_sec: Math.round(matchStats.droneSec),
       drone_combat_sec: Math.round(matchStats.droneCombatSec),
       drone_distance_m: Math.round(matchStats.droneDistanceM),
+      ever_valid_alive: Boolean(matchStats.everValidAlive),
       strategy_tier: tacticalCanvas.strategyTier || "off",
     };
     const decision = window.WTTacticalEngine?.shouldRecordMatchSettlement
@@ -3366,6 +4451,9 @@
       });
       const data = await resp.json();
       if (resp.ok && data.ok) {
+        if (data.skipped) {
+          return;
+        }
         lastSettledRecord = {
           ts: Date.now(),
           map_name: payload.map_name,
@@ -3754,35 +4842,39 @@
     }
   }
 
-  async function loadHistoryAndAiConfig() {
+  async function loadHistoryAndAiConfig(opts) {
+    const notifyOnError = Boolean(opts && opts.notifyOnError);
     try {
-      const [hResp, aResp] = await Promise.all([
+      const [hResp] = await Promise.all([
         fetch("/api/history", { cache: "no-store" }),
-        fetch("/api/ai/config", { cache: "no-store" }),
+        aiHubModal ? aiHubModal.load({ notifyOnError: false }) : Promise.resolve(null),
       ]);
       if (hResp.ok) {
         historyCache = await hResp.json();
         renderHistoryModal();
+      } else if (notifyOnError) {
+        showToast(`加载对局评分记录失败 (HTTP ${hResp.status})`, true);
       }
-      if (aResp.ok) {
-        const cfg = await aResp.json();
-        chkAiEnabled.checked = Boolean(cfg.enabled);
-        inputAiBaseUrl.value = cfg.base_url || "";
-        inputAiModel.value = cfg.model || "";
-        inputAiApiKey.value = "";
-        aiKeyStatusText.textContent = cfg.has_api_key
-          ? `已保存密钥 (${cfg.api_key_masked})`
-          : "当前未配置 API Key（使用内置确定性规则打分）";
+    } catch (err) {
+      if (notifyOnError) {
+        showToast(`加载对局评分记录失败: ${err?.message || "网络异常"}`, true);
       }
-    } catch (_) {
-      /* ignore boot fetch error */
     }
   }
 
-  btnOpenHistory.addEventListener("click", () => {
+  btnOpenHistory?.addEventListener("click", () => {
+    if (!historyModal) {
+      showToast("未找到评分与走势弹窗节点", true);
+      return;
+    }
     historyModal.classList.remove("hidden");
-    renderHistoryModal();
-    loadHistoryAndAiConfig();
+    try {
+      renderHistoryModal();
+    } catch (err) {
+      console.warn("[HistoryModal] render failed:", err);
+      showToast(`渲染评分与走势面板失败: ${err?.message || "未知异常"}`, true);
+    }
+    loadHistoryAndAiConfig({ notifyOnError: true });
   });
   btnCloseHistoryModal.addEventListener("click", () => historyModal.classList.add("hidden"));
   historyModal.addEventListener("click", (e) => {
@@ -4033,34 +5125,6 @@
       showToast(`已导出 ${recs.length} 条记录 CSV`);
     });
   }
-
-  btnSaveAiConfig.addEventListener("click", async () => {
-    try {
-      const resp = await fetch("/api/ai/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          enabled: chkAiEnabled.checked,
-          base_url: inputAiBaseUrl.value.trim(),
-          api_key: inputAiApiKey.value.trim(),
-          model: inputAiModel.value.trim(),
-        }),
-      });
-      const data = await resp.json();
-      if (resp.ok && data.ok) {
-        const cfg = data.config || {};
-        inputAiApiKey.value = "";
-        aiKeyStatusText.textContent = cfg.has_api_key
-          ? `已保存密钥 (${cfg.api_key_masked})`
-          : "当前未配置 API Key（使用内置确定性规则打分）";
-        showToast("AI 接口配置已保存到本地");
-      } else {
-        showToast(data.error || "保存 AI 配置失败", true);
-      }
-    } catch (err) {
-      showToast(err?.message || "保存 AI 配置请求失败", true);
-    }
-  });
 
   // ---- 战术分享码 (WTMAP://) 导入 / 导出（零后端存储） ----
   let shareModalMode = "import"; // "import" | "export"
@@ -4321,6 +5385,22 @@
       e.preventDefault();
       chkHeadingUp.checked = !chkHeadingUp.checked;
       chkHeadingUp.dispatchEvent(new Event("change"));
+    } else if (e.shiftKey && !e.ctrlKey && !e.altKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
+      e.preventDefault();
+      const delta = e.code === "BracketRight" ? 2 : -2;
+      const nextOff = Math.min(30, Math.max(-30, (tacticalCanvas.airThreatBandOffsetPct || 0) + delta));
+      applyAirThreatBandTuning(tacticalCanvas.airThreatBandWidthPct || 12, nextOff, true);
+      showToast(`威胁带偏移：${nextOff > 0 ? "+" : ""}${nextOff}%`);
+    } else if (e.shiftKey && !e.ctrlKey && !e.altKey && (e.code === "Minus" || e.code === "Equal")) {
+      e.preventDefault();
+      const delta = e.code === "Equal" ? 2 : -2;
+      const nextW = Math.min(30, Math.max(4, (tacticalCanvas.airThreatBandWidthPct || 12) + delta));
+      applyAirThreatBandTuning(nextW, tacticalCanvas.airThreatBandOffsetPct || 0, true);
+      showToast(`威胁带宽度：${nextW}%`);
+    } else if (e.shiftKey && !e.ctrlKey && !e.altKey && e.code === "Backslash") {
+      e.preventDefault();
+      applyAirThreatBandTuning(12, 0, true);
+      showToast("双黄线威胁带已归中");
     } else if (e.key === "Tab") {
       e.preventDefault();
       executeTargetAction(e.shiftKey ? "prev" : "next", true);
@@ -4355,6 +5435,14 @@
         routeEditor.finishLine();
       }
     } else if (e.key === "Escape") {
+      if (aiHubModal && aiHubModal.els?.modal && !aiHubModal.els.modal.classList.contains("hidden")) {
+        aiHubModal.close();
+        return;
+      }
+      if (airLoadoutModal && airLoadoutModal.isOpen()) {
+        airLoadoutModal.close();
+        return;
+      }
       if (!historyModal.classList.contains("hidden")) {
         historyModal.classList.add("hidden");
         return;
@@ -4545,10 +5633,11 @@
     btnMobileSaveRoutes.addEventListener("click", saveCurrentMapRoutes);
   }
 
-  // Boot: parallelize routes & state polling; defer non-critical history on mobile
+  // Boot: parallelize routes, shared ui_state & SSE real-time push stream; defer non-critical history on mobile
   syncMobileQuickBar();
+  uiStateSync?.fetchInitial();
   loadRoutes().catch((err) => showToast(err.message || "初始化路由配置失败", true));
-  pollLoop();
+  startStateStream();
   if (isMobileClient()) {
     setTimeout(() => loadHistoryAndAiConfig(), 1800);
   } else {

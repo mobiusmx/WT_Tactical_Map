@@ -481,11 +481,16 @@ func loadRouteInfo() (map[string]bool, string) {
 	selected := ""
 	var routes []defaultRoute
 	if runtime.GOOS == "windows" {
-		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-		out, err := exec.CommandContext(ctx, "route", "print", "-4").Output()
-		cancel()
-		if err == nil {
-			routes = parseWindowsDefaultRoutes(string(out))
+		// v2.1: native routing table first (no child process, no AV heuristic
+		// trigger). route.exe is only a fallback when iphlpapi fails.
+		routes = windowsDefaultRoutes()
+		if len(routes) == 0 {
+			ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			out, err := exec.CommandContext(ctx, "route", "print", "-4").Output()
+			cancel()
+			if err == nil {
+				routes = parseWindowsDefaultRoutes(string(out))
+			}
 		}
 	} else if data, err := os.ReadFile("/proc/net/route"); err == nil {
 		routes = parseLinuxDefaultRoutes(string(data))
@@ -496,8 +501,9 @@ func loadRouteInfo() (map[string]bool, string) {
 	}
 	if best, ok := pickDefaultRoute(routes); ok {
 		selected = best.key
-		if runtime.GOOS != "windows" {
-			selected = linuxInterfaceIPv4(best.key)
+		if net.ParseIP(selected) == nil {
+			// key is an interface name (native route table / Linux)
+			selected = linuxInterfaceIPv4(selected)
 		}
 	}
 
@@ -623,11 +629,16 @@ func hotspotPeerCount() int {
 
 	count := 0
 	if runtime.GOOS == "windows" {
-		ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-		out, err := exec.CommandContext(ctx, "arp", "-a").Output()
-		cancel()
-		if err == nil {
-			count = countArpNeighbors(string(out), icsSubnetPrefix)
+		// v2.1: native ARP table first; arp.exe only when iphlpapi fails.
+		if n, ok := windowsHotspotPeers(); ok {
+			count = n
+		} else {
+			ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
+			out, err := exec.CommandContext(ctx, "arp", "-a").Output()
+			cancel()
+			if err == nil {
+				count = countArpNeighbors(string(out), icsSubnetPrefix)
+			}
 		}
 	} else if data, err := os.ReadFile("/proc/net/arp"); err == nil {
 		count = countArpNeighbors(string(data), icsSubnetPrefix)
@@ -693,30 +704,27 @@ var mediaCache struct {
 	at     time.Time
 }
 
+// mediaConnected reports whether an adapter is operationally up.
+// v2.1: on Windows this comes from GetAdaptersAddresses (net.Interfaces
+// FlagUp) instead of spawning netsh.exe, whose child-process network probing is
+// a common antivirus heuristic.
 func mediaConnected(ifaceName string) bool {
-	if runtime.GOOS != "windows" {
-		if data, err := os.ReadFile("/sys/class/net/" + ifaceName + "/operstate"); err == nil {
-			return strings.TrimSpace(string(data)) == "up"
-		}
+	if runtime.GOOS == "windows" {
+		return windowsMediaState(ifaceName)
+	}
+	if data, err := os.ReadFile("/sys/class/net/" + ifaceName + "/operstate"); err == nil {
+		return strings.TrimSpace(string(data)) == "up"
+	}
+	return false
+}
+
+// isHotspotPeerIP reports whether ip belongs to the ICS subnet and is not the
+// host/gateway address itself.
+func isHotspotPeerIP(ip string) bool {
+	if !strings.HasPrefix(ip, icsSubnetPrefix) || ip == icsSubnetPrefix+"1" {
 		return false
 	}
-
-	mediaCache.Lock()
-	defer mediaCache.Unlock()
-	if mediaCache.states != nil && time.Since(mediaCache.at) < 5*time.Second {
-		return mediaCache.states[ifaceName]
-	}
-
-	states := map[string]bool{}
-	ctx, cancel := context.WithTimeout(context.Background(), 1200*time.Millisecond)
-	out, err := exec.CommandContext(ctx, "netsh", "interface", "ipv4", "show", "interfaces").Output()
-	cancel()
-	if err == nil {
-		states = parseNetshMedia(string(out))
-	}
-	mediaCache.states = states
-	mediaCache.at = time.Now()
-	return states[ifaceName]
+	return net.ParseIP(ip) != nil
 }
 
 // parseNetshMedia understands the numeric "idx metric mtu state name" table in

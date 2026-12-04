@@ -1,0 +1,3601 @@
+{
+  "missile_id": "us_aim9l_sidewinder_default_bol_pod",
+  "name_en": "AIM-9L",
+  "name_zh": "AIM-9L​“响​尾​蛇”",
+  "guidance_type": "IR",
+  "all_aspect": true,
+  "has_irccm": false,
+  "irccm_type": null,
+  "has_dl": false,
+  "has_iog": false,
+  "loft_enabled": false,
+  "load_factor_max_g": 30.0,
+  "angle_convention": "0=head_on, 90=right_beam, 180=tail_chase, 270=left_beam (deg)",
+  "raw_params": {
+    "missile_id": "us_aim9l_sidewinder_default_bol_pod",
+    "blk_path": "gamedata/weapons/rocketguns/us_aim9l_sidewinder_default_bol_pod.blk",
+    "name_en": "AIM-9L",
+    "name_zh": "AIM-9L​“响​尾​蛇”",
+    "guidance_type": "IR",
+    "all_aspect": true,
+    "has_irccm": false,
+    "irccm_type": null,
+    "has_dl": false,
+    "has_iog": false,
+    "loft_enabled": false,
+    "mass_kg": 84.46,
+    "mass_end_kg": 57.06,
+    "mass_end1_kg": 57.06,
+    "force0_n": 10800.0,
+    "time_fire0_s": 5.3,
+    "force1_n": 0.0,
+    "time_fire1_s": 0.0,
+    "fire_delay_s": 0.0,
+    "caliber_m": 0.127,
+    "length_m": 2.85,
+    "cx_k": 3.4,
+    "drag_cx": 0.018,
+    "wing_area_mult": 1.4,
+    "fins_aoa_hor": 0.25,
+    "cy_max_aoa": 1.3,
+    "load_factor_max_g": 30.0,
+    "req_accel_max_g": 30.0,
+    "time_life_s": 60.0,
+    "end_speed_mps": 2000.0,
+    "mach_max": 2.5,
+    "distance_max_m": 18000.0,
+    "range_max_card_m": 18000.0,
+    "arm_distance_m": 0.0,
+    "fuse_delay_dist_m": 0.4,
+    "control_delay_s": 0.4,
+    "seeker_lock_rear_m": 11000.0,
+    "seeker_lock_all_aspect_m": 3000.0,
+    "seeker_lock_ab_m": 11000.0,
+    "seeker_max_range_m": 11000.0,
+    "fov_deg": 3.6,
+    "gimbal_limit_deg": 40.0,
+    "track_rate_deg_s": 22.0
+  },
+  "envelopes": [
+    {
+      "alt_m": 0,
+      "launch_mach": 0.85,
+      "sound_speed_mps": 340.29,
+      "rho_kg_m3": 1.225,
+      "mach_peak": 2.28,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3083.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2737.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.5
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2432.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4012.8,
+          "r_nez_m": 2183.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 3428.7,
+          "r_nez_m": 1998.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 3054.1,
+          "r_nez_m": 1877.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 2848.8,
+          "r_nez_m": 1811.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 2760.8,
+          "r_nez_m": 1785.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 2786.2,
+          "r_nez_m": 1781.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.3
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 2760.8,
+          "r_nez_m": 1785.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 2848.8,
+          "r_nez_m": 1811.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 3054.1,
+          "r_nez_m": 1877.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 3428.7,
+          "r_nez_m": 1998.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4012.8,
+          "r_nez_m": 2183.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2432.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2737.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.5
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3083.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        }
+      ]
+    },
+    {
+      "alt_m": 0,
+      "launch_mach": 0.9,
+      "sound_speed_mps": 340.29,
+      "rho_kg_m3": 1.225,
+      "mach_peak": 2.31,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3056.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2690.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.4
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2367.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 3925.8,
+          "r_nez_m": 2103.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 3317.9,
+          "r_nez_m": 1907.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 2935.0,
+          "r_nez_m": 1779.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 2727.7,
+          "r_nez_m": 1708.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 2635.0,
+          "r_nez_m": 1682.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.2
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 2669.6,
+          "r_nez_m": 1678.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.0
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 2635.0,
+          "r_nez_m": 1682.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.2
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 2727.7,
+          "r_nez_m": 1708.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.3
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 2935.0,
+          "r_nez_m": 1779.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 3317.9,
+          "r_nez_m": 1907.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 3925.8,
+          "r_nez_m": 2103.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.4
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2367.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2690.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.4
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3056.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        }
+      ]
+    },
+    {
+      "alt_m": 0,
+      "launch_mach": 1.1,
+      "sound_speed_mps": 340.29,
+      "rho_kg_m3": 1.225,
+      "mach_peak": 2.4,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.8
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3012.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2564.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2170.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.2
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 3507.6,
+          "r_nez_m": 1848.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 2871.7,
+          "r_nez_m": 1608.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.2
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 2500.4,
+          "r_nez_m": 1451.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.9
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 2309.6,
+          "r_nez_m": 1365.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.8
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 2240.2,
+          "r_nez_m": 1332.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.2
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 2277.8,
+          "r_nez_m": 1327.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.0
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 2240.2,
+          "r_nez_m": 1332.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.2
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 2309.6,
+          "r_nez_m": 1365.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.8
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 2500.4,
+          "r_nez_m": 1451.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.9
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 2871.7,
+          "r_nez_m": 1608.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.2
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 3507.6,
+          "r_nez_m": 1848.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2170.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.2
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2564.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3012.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.8
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        }
+      ]
+    },
+    {
+      "alt_m": 0,
+      "launch_mach": 1.15,
+      "sound_speed_mps": 340.29,
+      "rho_kg_m3": 1.225,
+      "mach_peak": 2.43,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.5,
+          "tof_max_s": 4.2
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3014.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2547.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2134.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.3
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 3412.1,
+          "r_nez_m": 1797.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.4
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 2778.0,
+          "r_nez_m": 1547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.9
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 2410.6,
+          "r_nez_m": 1382.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.6
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 2223.8,
+          "r_nez_m": 1293.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.6
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 2158.2,
+          "r_nez_m": 1258.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.0
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 2196.8,
+          "r_nez_m": 1253.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.8
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 2158.2,
+          "r_nez_m": 1258.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.0
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 2223.8,
+          "r_nez_m": 1293.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.6
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 2410.6,
+          "r_nez_m": 1382.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.6
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 2778.0,
+          "r_nez_m": 1547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 10.9
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 3412.1,
+          "r_nez_m": 1797.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.4
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2134.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.3
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2547.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3014.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        }
+      ]
+    },
+    {
+      "alt_m": 3000,
+      "launch_mach": 0.85,
+      "sound_speed_mps": 328.58,
+      "rho_kg_m3": 0.90912,
+      "mach_peak": 2.58,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.2
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3297.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.9
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3056.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.8
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 4928.0,
+          "r_nez_m": 2878.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 4425.9,
+          "r_nez_m": 2760.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 4146.0,
+          "r_nez_m": 2696.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 4019.8,
+          "r_nez_m": 2672.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.3
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 4055.6,
+          "r_nez_m": 2668.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.8
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 4019.8,
+          "r_nez_m": 2672.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.3
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 4146.0,
+          "r_nez_m": 2696.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 4425.9,
+          "r_nez_m": 2760.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 4928.0,
+          "r_nez_m": 2878.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.3
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3056.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.8
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3297.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.9
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.2
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        }
+      ]
+    },
+    {
+      "alt_m": 3000,
+      "launch_mach": 0.9,
+      "sound_speed_mps": 328.58,
+      "rho_kg_m3": 0.90912,
+      "mach_peak": 2.61,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.8
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3209.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.8
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2954.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.0
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 4802.2,
+          "r_nez_m": 2765.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.4
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 4285.8,
+          "r_nez_m": 2641.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.4
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 3998.9,
+          "r_nez_m": 2573.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.1
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 3871.0,
+          "r_nez_m": 2547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.7
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 3910.9,
+          "r_nez_m": 2543.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.3
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 3871.0,
+          "r_nez_m": 2547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.7
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 3998.9,
+          "r_nez_m": 2573.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.1
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 4285.8,
+          "r_nez_m": 2641.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.4
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 4802.2,
+          "r_nez_m": 2765.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.4
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2954.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.0
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3209.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.8
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        }
+      ]
+    },
+    {
+      "alt_m": 3000,
+      "launch_mach": 1.1,
+      "sound_speed_mps": 328.58,
+      "rho_kg_m3": 0.90912,
+      "mach_peak": 2.73,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.3
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3309.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2928.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.7
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2617.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.1
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 4278.9,
+          "r_nez_m": 2386.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.9
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 3763.9,
+          "r_nez_m": 2234.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.4
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 3492.3,
+          "r_nez_m": 2151.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.2
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 3387.7,
+          "r_nez_m": 2119.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.3
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 3434.3,
+          "r_nez_m": 2115.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 3387.7,
+          "r_nez_m": 2119.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.3
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 3492.3,
+          "r_nez_m": 2151.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.2
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 3763.9,
+          "r_nez_m": 2234.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.4
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 4278.9,
+          "r_nez_m": 2386.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.9
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2617.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.1
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2928.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.7
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3309.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.2
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        }
+      ]
+    },
+    {
+      "alt_m": 3000,
+      "launch_mach": 1.15,
+      "sound_speed_mps": 328.58,
+      "rho_kg_m3": 0.90912,
+      "mach_peak": 2.76,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.2
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.3
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3270.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2872.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.7
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.8
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 4165.9,
+          "r_nez_m": 2305.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.5
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 3653.5,
+          "r_nez_m": 2146.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.1
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 3385.2,
+          "r_nez_m": 2060.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.9
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 3283.4,
+          "r_nez_m": 2027.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 3330.6,
+          "r_nez_m": 2022.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 12.7
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 3283.4,
+          "r_nez_m": 2027.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 3385.2,
+          "r_nez_m": 2060.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.9
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 3653.5,
+          "r_nez_m": 2146.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.1
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 4165.9,
+          "r_nez_m": 2305.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 14.5
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 2547.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.8
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 2872.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.7
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3270.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.7
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.3
+        }
+      ]
+    },
+    {
+      "alt_m": 6000,
+      "launch_mach": 0.85,
+      "sound_speed_mps": 316.43,
+      "rho_kg_m3": 0.6597,
+      "mach_peak": 2.86,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.7
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.4
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 4201.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.5
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 6441.0,
+          "r_nez_m": 4088.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.5
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 6063.4,
+          "r_nez_m": 4027.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.5
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 5903.4,
+          "r_nez_m": 4003.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.7
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 5956.7,
+          "r_nez_m": 4000.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.1
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 5903.4,
+          "r_nez_m": 4003.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.7
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 6063.4,
+          "r_nez_m": 4027.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.5
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 6441.0,
+          "r_nez_m": 4088.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.5
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 4201.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.5
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.4
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.7
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        }
+      ]
+    },
+    {
+      "alt_m": 6000,
+      "launch_mach": 0.9,
+      "sound_speed_mps": 316.43,
+      "rho_kg_m3": 0.6597,
+      "mach_peak": 2.89,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.8
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.3
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 4051.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.0
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 6276.9,
+          "r_nez_m": 3931.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.6
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 5890.1,
+          "r_nez_m": 3866.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.6
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 5715.0,
+          "r_nez_m": 3841.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 5773.1,
+          "r_nez_m": 3837.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.5
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 5715.0,
+          "r_nez_m": 3841.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 5890.1,
+          "r_nez_m": 3866.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.6
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 6276.9,
+          "r_nez_m": 3931.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.6
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 4051.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.0
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.3
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        }
+      ]
+    },
+    {
+      "alt_m": 6000,
+      "launch_mach": 1.1,
+      "sound_speed_mps": 316.43,
+      "rho_kg_m3": 0.6597,
+      "mach_peak": 3.03,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.3
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3758.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6339.5,
+          "r_nez_m": 3535.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.7
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 5619.5,
+          "r_nez_m": 3389.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.8
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 5233.8,
+          "r_nez_m": 3309.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.4
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 5078.1,
+          "r_nez_m": 3279.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 18.0
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 5141.0,
+          "r_nez_m": 3274.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.6
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 5078.1,
+          "r_nez_m": 3279.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 18.0
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 5233.8,
+          "r_nez_m": 3309.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.4
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 5619.5,
+          "r_nez_m": 3389.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.8
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6339.5,
+          "r_nez_m": 3535.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.7
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3758.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.3
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        }
+      ]
+    },
+    {
+      "alt_m": 6000,
+      "launch_mach": 1.15,
+      "sound_speed_mps": 316.43,
+      "rho_kg_m3": 0.6597,
+      "mach_peak": 3.06,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.2
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.2
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3657.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6192.4,
+          "r_nez_m": 3424.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 5474.2,
+          "r_nez_m": 3271.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.3
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 5091.3,
+          "r_nez_m": 3187.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.0
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 4943.0,
+          "r_nez_m": 3156.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.7
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 5002.9,
+          "r_nez_m": 3151.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.2
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 4943.0,
+          "r_nez_m": 3156.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 17.7
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 5091.3,
+          "r_nez_m": 3187.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.0
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 5474.2,
+          "r_nez_m": 3271.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.3
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6192.4,
+          "r_nez_m": 3424.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 3657.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.2
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        }
+      ]
+    },
+    {
+      "alt_m": 9000,
+      "launch_mach": 0.85,
+      "sound_speed_mps": 303.79,
+      "rho_kg_m3": 0.46635,
+      "mach_peak": 3.12,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.1
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6135.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.6
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 8978.2,
+          "r_nez_m": 6076.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.1
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 8797.1,
+          "r_nez_m": 6054.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.1
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 8881.2,
+          "r_nez_m": 6050.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 28.4
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 8797.1,
+          "r_nez_m": 6054.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.1
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 8978.2,
+          "r_nez_m": 6076.8,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.1
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6135.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 19.6
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.1
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.1
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.5
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        }
+      ]
+    },
+    {
+      "alt_m": 9000,
+      "launch_mach": 0.9,
+      "sound_speed_mps": 303.79,
+      "rho_kg_m3": 0.46635,
+      "mach_peak": 3.15,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.8
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.0
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.1
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5923.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 8771.3,
+          "r_nez_m": 5860.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.3
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 8545.4,
+          "r_nez_m": 5836.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 28.1
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 8633.1,
+          "r_nez_m": 5833.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 27.5
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 8545.4,
+          "r_nez_m": 5836.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 28.1
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 8771.3,
+          "r_nez_m": 5860.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 29.3
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5923.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.0
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.0
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.1
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 7.0
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        }
+      ]
+    },
+    {
+      "alt_m": 9000,
+      "launch_mach": 1.1,
+      "sound_speed_mps": 303.79,
+      "rho_kg_m3": 0.46635,
+      "mach_peak": 3.31,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.8
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5323.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.2
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5182.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 22.8
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 7922.3,
+          "r_nez_m": 5105.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 27.4
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 7695.3,
+          "r_nez_m": 5076.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 25.5
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 7783.2,
+          "r_nez_m": 5072.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.9
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 7695.3,
+          "r_nez_m": 5076.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 25.5
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 7922.3,
+          "r_nez_m": 5105.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 27.4
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5182.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 22.8
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5323.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.2
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 9.0
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.8
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.6
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        }
+      ]
+    },
+    {
+      "alt_m": 9000,
+      "launch_mach": 1.15,
+      "sound_speed_mps": 303.79,
+      "rho_kg_m3": 0.46635,
+      "mach_peak": 3.35,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.3
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.8
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.9
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5165.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.3
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5018.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.4
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 7729.8,
+          "r_nez_m": 4938.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 26.9
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 7508.3,
+          "r_nez_m": 4907.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 25.0
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 7597.6,
+          "r_nez_m": 4903.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.4
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 7508.3,
+          "r_nez_m": 4907.9,
+          "r_min_m": 250.0,
+          "tof_max_s": 25.0
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 7729.8,
+          "r_nez_m": 4938.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 26.9
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 5018.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.4
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5165.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 13.3
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.9
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.8
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.1
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        }
+      ]
+    },
+    {
+      "alt_m": 12000,
+      "launch_mach": 0.85,
+      "sound_speed_mps": 295.07,
+      "rho_kg_m3": 0.31083,
+      "mach_peak": 3.32,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.7
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.8
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.8
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 9651.2,
+          "r_nez_m": 8164.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.2
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 10647.8,
+          "r_nez_m": 8142.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.8
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 11000.0,
+          "r_nez_m": 8139.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.5
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 10647.8,
+          "r_nez_m": 8142.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.8
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 9651.2,
+          "r_nez_m": 8164.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.2
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.8
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.8
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.7
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.4
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.9
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.3
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        }
+      ]
+    },
+    {
+      "alt_m": 12000,
+      "launch_mach": 0.9,
+      "sound_speed_mps": 295.07,
+      "rho_kg_m3": 0.31083,
+      "mach_peak": 3.36,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.3
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.6
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.9
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 9651.2,
+          "r_nez_m": 7938.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.4
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 10647.8,
+          "r_nez_m": 7915.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.2
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 11000.0,
+          "r_nez_m": 7912.0,
+          "r_min_m": 250.0,
+          "tof_max_s": 25.0
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 10647.8,
+          "r_nez_m": 7915.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 24.2
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 9651.2,
+          "r_nez_m": 7938.7,
+          "r_min_m": 250.0,
+          "tof_max_s": 20.4
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 15.9
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.6
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.9
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.3
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.8
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.9
+        }
+      ]
+    },
+    {
+      "alt_m": 12000,
+      "launch_mach": 1.1,
+      "sound_speed_mps": 295.07,
+      "rho_kg_m3": 0.31083,
+      "mach_peak": 3.54,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.7
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.5
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.1
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 9651.2,
+          "r_nez_m": 7121.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.4
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 10151.6,
+          "r_nez_m": 7092.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.9
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 10281.3,
+          "r_nez_m": 7088.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.9
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 10151.6,
+          "r_nez_m": 7092.6,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.9
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 9651.2,
+          "r_nez_m": 7121.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.4
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.1
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.5
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.7
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.5
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.1
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.7
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.5
+        }
+      ]
+    },
+    {
+      "alt_m": 12000,
+      "launch_mach": 1.15,
+      "sound_speed_mps": 295.07,
+      "rho_kg_m3": 0.31083,
+      "mach_peak": 3.58,
+      "sectors": [
+        {
+          "angle_deg": 0,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.3
+        },
+        {
+          "angle_deg": 15,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        },
+        {
+          "angle_deg": 30,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 45,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 60,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 75,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 90,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 105,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.4
+        },
+        {
+          "angle_deg": 120,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 135,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.2
+        },
+        {
+          "angle_deg": 150,
+          "r_max_m": 9651.2,
+          "r_nez_m": 6936.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.7
+        },
+        {
+          "angle_deg": 165,
+          "r_max_m": 9946.9,
+          "r_nez_m": 6906.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.5
+        },
+        {
+          "angle_deg": 180,
+          "r_max_m": 10075.7,
+          "r_nez_m": 6902.2,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.5
+        },
+        {
+          "angle_deg": 195,
+          "r_max_m": 9946.9,
+          "r_nez_m": 6906.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 23.5
+        },
+        {
+          "angle_deg": 210,
+          "r_max_m": 9651.2,
+          "r_nez_m": 6936.3,
+          "r_min_m": 250.0,
+          "tof_max_s": 21.7
+        },
+        {
+          "angle_deg": 225,
+          "r_max_m": 8182.5,
+          "r_nez_m": 6955.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 16.2
+        },
+        {
+          "angle_deg": 240,
+          "r_max_m": 6507.2,
+          "r_nez_m": 5531.1,
+          "r_min_m": 250.0,
+          "tof_max_s": 11.7
+        },
+        {
+          "angle_deg": 255,
+          "r_max_m": 4965.1,
+          "r_nez_m": 4220.4,
+          "r_min_m": 250.0,
+          "tof_max_s": 8.4
+        },
+        {
+          "angle_deg": 270,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.6
+        },
+        {
+          "angle_deg": 285,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 6.0
+        },
+        {
+          "angle_deg": 300,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.4
+        },
+        {
+          "angle_deg": 315,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 5.0
+        },
+        {
+          "angle_deg": 330,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.6
+        },
+        {
+          "angle_deg": 345,
+          "r_max_m": 4050.0,
+          "r_nez_m": 3442.5,
+          "r_min_m": 250.0,
+          "tof_max_s": 4.4
+        }
+      ]
+    }
+  ]
+}

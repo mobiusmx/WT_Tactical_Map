@@ -29,8 +29,8 @@ type Candidate struct {
 }
 
 type MatchResult struct {
-	MatchedID *string     `json:"matched_id"`
-	MatchType string      `json:"match_type"`
+	MatchedID  *string     `json:"matched_id"`
+	MatchType  string      `json:"match_type"`
 	Candidates []Candidate `json:"candidates"`
 }
 
@@ -253,15 +253,28 @@ func pairEqual(a, b any) bool {
 	return pa[0] == pb[0] && pa[1] == pb[1]
 }
 
+func pairApproxEqual(a, b any, tol float64) bool {
+	pa, okA := safeFloatPair(a)
+	pb, okB := safeFloatPair(b)
+	if !okA || !okB {
+		return false
+	}
+	return math.Abs(pa[0]-pb[0]) <= tol && math.Abs(pa[1]-pb[1]) <= tol
+}
+
 func physicalSimilarity(curHint, savedHint map[string]any) int {
 	if len(curHint) == 0 || len(savedHint) == 0 {
 		return 0
 	}
 	score := 0
-	for _, k := range []string{"map_min", "map_max", "grid_steps", "grid_size"} {
+	for _, k := range []string{"map_min", "map_max", "grid_steps", "grid_size", "grid_zero"} {
 		if curVal, ok1 := curHint[k]; ok1 {
-			if savedVal, ok2 := savedHint[k]; ok2 && pairEqual(curVal, savedVal) {
-				score++
+			if savedVal, ok2 := savedHint[k]; ok2 {
+				if pairEqual(curVal, savedVal) {
+					score += 2
+				} else if pairApproxEqual(curVal, savedVal, 5.0) {
+					score += 1
+				}
 			}
 		}
 	}
@@ -584,7 +597,73 @@ func (rs *RouteStore) Load() map[string]any {
 	return rs.loadLocked()
 }
 
+// SafeMapID reports whether a map id may be used as a single file-name
+// segment. Map ids come from the UI / HTTP API, so anything carrying a path
+// separator, a drive or stream marker, a parent reference or a Windows device
+// name is rejected before it can reach the filesystem (map images, map cache,
+// backup names). This is the single gate used by every writer and reader.
+func SafeMapID(id string) bool {
+	id = strings.TrimSpace(id)
+	if id == "" || len(id) > 128 || id == "." || id == ".." {
+		return false
+	}
+	if strings.ContainsAny(id, `/:\*?"<>|`) {
+		return false
+	}
+	if filepath.Base(id) != id || filepath.VolumeName(id) != "" {
+		return false
+	}
+	for _, r := range id {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	switch strings.ToUpper(id) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return false
+	}
+	return true
+}
+
+// SafeJoinWithin joins name below root and reports whether the result is still
+// confined to root. It rejects absolute/UNC/drive-qualified names, ".."
+// traversal and sibling-prefix confusion ("<root>_evil"); use it for any path
+// built from an HTTP parameter.
+func SafeJoinWithin(root, name string) (string, bool) {
+	rootAbs, err := filepath.Abs(root)
+	if err != nil {
+		return "", false
+	}
+	name = strings.TrimSpace(name)
+	// Reject absolute / volume-qualified names outright: even when a lexical
+	// Join would keep them inside root, they signal a caller that never
+	// validated its input.
+	if name == "" || filepath.IsAbs(name) || filepath.VolumeName(name) != "" ||
+		strings.HasPrefix(name, "/") || strings.HasPrefix(name, `\`) {
+		return "", false
+	}
+	name = filepath.FromSlash(name)
+	joined := filepath.Join(rootAbs, name)
+	targetAbs, err := filepath.Abs(joined)
+	if err != nil {
+		return "", false
+	}
+	rel, err := filepath.Rel(rootAbs, targetAbs)
+	if err != nil || rel == "." || rel == ".." || filepath.IsAbs(rel) {
+		return "", false
+	}
+	if strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return targetAbs, true
+}
+
 func (rs *RouteStore) SaveMapLayers(mapID string, vectorLayers []any, pngLayers []any, mapName string) (map[string]any, error) {
+	if !SafeMapID(mapID) {
+		return nil, fmt.Errorf("invalid map_id")
+	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
@@ -627,6 +706,9 @@ func (rs *RouteStore) BindSignature(mapID, signature string, physicalHint map[st
 }
 
 func (rs *RouteStore) BindSignatureWithVisual(mapID, signature, visualHash string, physicalHint map[string]any, mapName string) (map[string]any, error) {
+	if !SafeMapID(mapID) {
+		return nil, fmt.Errorf("invalid map_id")
+	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 
@@ -712,6 +794,9 @@ func (rs *RouteStore) BindSignatureWithVisual(mapID, signature, visualHash strin
 }
 
 func (rs *RouteStore) CreateMap(mapID, name, signature string, physicalHint map[string]any) (map[string]any, error) {
+	if !SafeMapID(mapID) {
+		return nil, fmt.Errorf("invalid map_id")
+	}
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
 

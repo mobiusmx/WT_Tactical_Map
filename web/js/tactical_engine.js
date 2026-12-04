@@ -432,6 +432,9 @@
   }
 
   function isDroneVehicle(vehicleType, obj) {
+    if (obj && typeof obj === "object" && obj.is_uav === true) {
+      return true;
+    }
     const parts = [vehicleType];
     if (obj && typeof obj === "object") {
       parts.push(obj.type, obj.icon, obj.name, obj.shortName);
@@ -498,6 +501,26 @@
     return /(fighter|bomber|assault|attacker|interceptor|heli|plane|aircraft)/.test(iconLow);
   }
 
+  function isBomberUnit(obj) {
+    if (!obj || typeof obj !== "object") return false;
+    const role = String(obj.role || "").toLowerCase();
+    if (
+      role === "player" ||
+      role === "spawn_ally" ||
+      role === "spawn_enemy" ||
+      role === "airfield" ||
+      role === "capture_zone" ||
+      role === "bombing_point" ||
+      role === "defending_point"
+    ) {
+      return false;
+    }
+    if (!isAirUnit(obj)) return false;
+    const typeLow = String(obj.type || "").toLowerCase();
+    const iconLow = String(obj.icon || "").toLowerCase();
+    return typeLow === "bomber" || /\bbomber\b|bomber/i.test(iconLow);
+  }
+
   function detectAirBattle(state) {
     if (!state || state.status !== "active") return false;
     const tel = state.telemetry || {};
@@ -537,13 +560,12 @@
   function classifyInitialSpawnMode(state) {
     if (!state || state.status !== "active") return null;
     const tel = state.telemetry || {};
+    const lc = state.lifecycle || {};
     const objs = Array.isArray(state.objects) ? state.objects : [];
 
-    // Ground/naval allies or ground spawns definitively indicate a ground battle
-    const hasGroundAlly = objs.some(
-      (o) => o && o.role === "ally" && !isAirUnit(o) && !isDroneVehicle("", o)
-    );
-    if (hasGroundAlly) return "ground";
+    // 1. Ground capture zones or ground spawns definitively indicate a ground battle
+    const hasCaptureZone = objs.some((o) => o && o.role === "capture_zone");
+    if (hasCaptureZone) return "ground";
 
     const hasGroundSpawn = objs.some((o) => {
       if (!o) return false;
@@ -566,12 +588,30 @@
         player.y <= 1
     );
     const hasTelVehicle = tel.valid !== false && Boolean(tel.vehicle_type || tel.army);
+    const army = String(tel.army || "").toLowerCase();
+
+    // 2. If no ground cap/spawn exists and player is an aircraft/heli (e.g. Air RB / Test Flight with airfield AAA), classify as "air"
+    if (
+      (playerOnMap || hasTelVehicle) &&
+      !isDroneVehicle(tel.vehicle_type, player) &&
+      (lc.sub_mode === "air" ||
+        lc.sub_mode === "heli" ||
+        /(air|heli)/.test(army) ||
+        (player && isAirUnit(player)))
+    ) {
+      return "air";
+    }
+
+    // 3. Fallback: ground/naval allies indicate a ground battle
+    const hasGroundAlly = objs.some(
+      (o) => o && o.role === "ally" && !isAirUnit(o) && !isDroneVehicle("", o)
+    );
+    if (hasGroundAlly) return "ground";
+
     if (!playerOnMap && !hasTelVehicle) return null;
     if (isDroneVehicle(tel.vehicle_type, player)) return null;
 
-    const army = String(tel.army || "").toLowerCase();
     if (/(tank|ground|ship|navy|fleet|boat)/.test(army)) return "ground";
-    if (/(air|heli)/.test(army) || (player && isAirUnit(player))) return "air";
     if (typeof tel.speed_kmh === "number" && tel.speed_kmh >= 170) return "air";
     return "ground";
   }
@@ -596,15 +636,32 @@
     const vLow = vehicle.toLowerCase();
 
     const isPlaceholderVehicle =
-      !vLow || vLow === "未知载具" || vLow === "unknown" || vLow === "tankmodel" || vLow === "载具";
-    const isUnknownMap = !mapName || mapName === "未知地图" || mapName.toLowerCase() === "unknown";
+      !vLow ||
+      /^[a-z0-9]$/i.test(vLow) ||
+      vLow === "未知载具" ||
+      vLow === "unknown" ||
+      vLow === "tankmodel" ||
+      vLow === "tankmodels" ||
+      vLow === "dummy_plane" ||
+      vLow === "载具" ||
+      vLow === "陆战载具" ||
+      /\(未知\)$/.test(vehicle);
+    const aliveSec = typeof payload.alive_sec === "number" ? Math.max(0, payload.alive_sec) : durSec;
+    const hudKills = Math.max(0, Number(payload.hud_kills) || 0);
+    const capSec = Math.max(0, Number(payload.cap_presence_sec) || 0);
+    const capFlip = Math.max(0, Number(payload.cap_flip_nearby) || 0);
+    const hasCombatEvent = deaths > 0 || hudKills > 0 || capSec >= 5 || capFlip > 0;
+    const everValidAlive =
+      payload.ever_valid_alive !== undefined
+        ? Boolean(payload.ever_valid_alive)
+        : !isPlaceholderVehicle && aliveSec > 0;
+    const isManual = Boolean(options && options.forceManual);
 
-    if (deaths === 0) {
-      if (distM < 15 && durSec < 30) {
-        return { accept: false, reason: "empty_zero_move" };
-      }
-      if ((isPlaceholderVehicle || isUnknownMap) && distM < 15 && allyLosses === 0) {
-        return { accept: false, reason: "placeholder_empty" };
+    if (!isManual) {
+      // 精准空壳幽灵过滤：仅同时满足有效存活 < 15s AND 位移 < 50m AND（从未进入有效载具存活态 或 占位载具 或 无任何击杀/占点/阵亡事件）才丢弃。
+      // 只要在有效载具中游玩 >= 15s（无论地图名是否为“未知地图”），一律正常保留并结算。
+      if (aliveSec < 15 && distM < 50 && (!everValidAlive || isPlaceholderVehicle || !hasCombatEvent)) {
+        return { accept: false, reason: "ghost_empty_session" };
       }
     }
 
@@ -644,6 +701,13 @@
    */
   function shouldContinueSameMatch(session, live, nowMs) {
     if (!session || !session.active) return false;
+    const lc = live && live.lifecycle ? live.lifecycle : null;
+    if (session.matchId && lc && lc.match_id) {
+      return session.matchId === lc.match_id;
+    }
+    if (lc && lc.state === "grace_period" && session.matchId && lc.match_id === session.matchId) {
+      return true;
+    }
     const now = Number(nowMs) || Date.now();
     const standbyElapsed = session.standbySinceTs
       ? Math.max(0, now - session.standbySinceTs)
@@ -692,6 +756,7 @@
 
     for (const o of list) {
       if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+      if (isDroneVehicle("", o)) continue;
       const typeLow = String(o.type || "").toLowerCase();
       const iconLow = String(o.icon || "").toLowerCase();
       const isAir = isAirUnit(o);
@@ -704,9 +769,9 @@
         } else if (o.role === "capture_zone") {
           caps.push(o);
         } else if (o.role === "enemy") {
-          if (isAir) enemies.push(o);
+          if (isAir && !isBomberUnit(o)) enemies.push(o);
         } else if (o.role === "ally" || o.role === "player") {
-          if (o.role === "ally" && !isAir) continue;
+          if (o.role === "ally" && (!isAir || isBomberUnit(o))) continue;
           allies.push({ x: o.x, y: o.y, w: 1.0 });
         }
         continue;
@@ -717,7 +782,7 @@
       } else if (o.role === "enemy") {
         if (!isAir) enemies.push(o);
       } else if (o.role === "ally" || o.role === "player") {
-        if (isAir || isDroneVehicle("", o)) continue;
+        if (isAir) continue;
         if (o.role === "player") playerObj = o;
         if (o.role === "player" && excludePlayer) continue;
         let w = 1.0;
@@ -969,7 +1034,12 @@
    */
   function resolveAllyLossQueue(pending, tracks, now, opts) {
     const o = opts || {};
-    const confirmMs = Number.isFinite(o.confirmMs) ? o.confirmMs : 3000;
+    const confirmMs = Number.isFinite(o.confirmMs) ? o.confirmMs : 1500;
+    const hasHudList = Array.isArray(o.hudAllyDeaths);
+    const hudAllyDeaths = hasHudList ? o.hudAllyDeaths : [];
+    const hudCrossWindowMs = Number.isFinite(o.hudCrossWindowMs) ? o.hudCrossWindowMs : 2500;
+    const fallbackConfirmMs = Number.isFinite(o.fallbackConfirmMs) ? o.fallbackConfirmMs : Math.max(confirmMs, 3500);
+    const matchEnding = Boolean(o.matchEnding);
     const collectiveWindowMs = Number.isFinite(o.collectiveWindowMs) ? o.collectiveWindowMs : 1500;
     const collectiveMin = Number.isFinite(o.collectiveMin) ? o.collectiveMin : 3;
     const adjacentM = Number.isFinite(o.adjacentM) ? o.adjacentM : 80;
@@ -1045,8 +1115,22 @@
         bestTrack.seenFrames = Math.max(bestTrack.seenFrames || 0, p.seenFrames || 0);
         revoked.push({ entry: p, reason: bestReason, trackId: bestTrack.id });
       } else if (now - pLast >= confirmMs) {
-        // 3. Timeout confirmed
-        confirmed.push(p);
+        const hudHit = hasHudList
+          ? hudAllyDeaths.some(
+              (ev) => ev && typeof ev.ts_ms === "number" && Math.abs(ev.ts_ms - pLast) <= hudCrossWindowMs
+            )
+          : false;
+        if (hudHit) {
+          confirmed.push({ ...p, confidence: "high", verifiedBy: "hudmsg" });
+        } else if (!hasHudList) {
+          confirmed.push({ ...p, confidence: "low", verifiedBy: "timeout" });
+        } else if (matchEnding) {
+          revoked.push({ entry: p, reason: "match_ending" });
+        } else if (now - pLast >= fallbackConfirmMs) {
+          confirmed.push({ ...p, confidence: "low", verifiedBy: "timeout" });
+        } else {
+          nextPending.push(p);
+        }
       } else {
         nextPending.push(p);
       }
@@ -1375,6 +1459,7 @@
 
     for (const o of objects || []) {
       if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+      if (isDroneVehicle("", o)) continue;
       const typeLow = String(o.type || "").toLowerCase();
       const iconLow = String(o.icon || "").toLowerCase();
       const isAir = isAirUnit(o);
@@ -1388,7 +1473,7 @@
           if (isAirSpawn || o.role === "airfield") enemySpawns.push(o);
         } else if (o.role === "capture_zone") {
           caps.push(o);
-        } else if (o.role === "ally" && isAir) {
+        } else if (o.role === "ally" && isAir && !isBomberUnit(o)) {
           allies.push(o);
         }
       } else {
@@ -2232,12 +2317,846 @@
     };
   }
 
+  function scoreLayerForLayout(layer, matchedLayout, objects) {
+    if (!layer || !matchedLayout) return 0;
+    const text = `${layer.id || ""} ${layer.name || ""} ${layer.file || ""}`.toLowerCase();
+    let score = 0;
+    const mode = matchedLayout.mode || "unknown";
+    if (mode === "domination" && /(dom|三点|支配)/.test(text)) score += 6;
+    else if (mode === "battle" && /(bttl|battle|双基地|战区)/.test(text)) score += 6;
+    else if (mode === "conquest" && /(conq|单点)/.test(text)) score += 6;
+
+    const scale = matchedLayout.scale_variant || "";
+    if (scale === "compact" && /(城区|小图|compact)/.test(text)) score += 4;
+    else if (scale === "large" && /(大图|大东欧|欧洲省|province|large)/.test(text)) score += 4;
+
+    if (Array.isArray(layer.elements) && layer.elements.length > 0 && Array.isArray(objects)) {
+      const caps = objects.filter((o) => o && o.role === "capture_zone" && typeof o.x === "number" && typeof o.y === "number");
+      if (caps.length > 0) {
+        let nearCount = 0;
+        for (const el of layer.elements) {
+          const pts = Array.isArray(el?.points) ? el.points : el?.point ? [el.point] : [];
+          for (const pt of pts) {
+            if (!Array.isArray(pt) || pt.length < 2) continue;
+            if (caps.some((c) => Math.hypot(pt[0] - c.x, pt[1] - c.y) <= 0.14)) {
+              nearCount++;
+              break;
+            }
+          }
+        }
+        if (nearCount > 0) score += Math.min(5, nearCount);
+      }
+    }
+    return score;
+  }
+
+  function clipLineToBox(cx, cy, dx, dy, minV, maxV) {
+    if (Math.abs(dx) < 1e-8 && Math.abs(dy) < 1e-8) return null;
+    let tMin = -Infinity;
+    let tMax = Infinity;
+    if (Math.abs(dx) >= 1e-8) {
+      const tx1 = (minV - cx) / dx;
+      const tx2 = (maxV - cx) / dx;
+      tMin = Math.max(tMin, Math.min(tx1, tx2));
+      tMax = Math.min(tMax, Math.max(tx1, tx2));
+    } else if (cx < minV || cx > maxV) {
+      return null;
+    }
+    if (Math.abs(dy) >= 1e-8) {
+      const ty1 = (minV - cy) / dy;
+      const ty2 = (maxV - cy) / dy;
+      tMin = Math.max(tMin, Math.min(ty1, ty2));
+      tMax = Math.min(tMax, Math.max(ty1, ty2));
+    } else if (cy < minV || cy > maxV) {
+      return null;
+    }
+    if (!Number.isFinite(tMin) || !Number.isFinite(tMax) || tMax <= tMin) return null;
+    return [
+      [cx + dx * tMin, cy + dy * tMin],
+      [cx + dx * tMax, cy + dy * tMax],
+    ];
+  }
+
+  /**
+   * Unified two-phase Air Combat Frontline & Double Yellow Threat Band:
+   * - Phase 1 ("static"): before main non-bomber forces enter the band (or solo test flight / scouts),
+   *   both frontlinePoints and the double yellow lines stay strictly straight along the opposing spawn midline.
+   * - Phase 2 ("dynamic"): once main fighter/attacker forces enter the band (with enter/exit hysteresis)
+   *   or air combat events occur, smoothly blends into a curved dynamic frontline and expands symmetrically
+   *   along each node's unit normal by +/- halfW.
+   */
+  function computeAirThreatBand(objects, prevState, options) {
+    const list = Array.isArray(objects) ? objects : [];
+    const opts = options || {};
+    const nowMs = Number.isFinite(opts.nowMs) ? opts.nowMs : Date.now();
+    const widthPct = clamp(Number.isFinite(opts.widthPct) ? opts.widthPct : 12, 4, 30);
+    const offsetPct = clamp(Number.isFinite(opts.offsetPct) ? opts.offsetPct : 0, -30, 30);
+    const hudCombatActive = Boolean(opts.hudCombatActive);
+
+    const allyAnchors = [];
+    const enemyAnchors = [];
+    const allyFighters = [];
+    const enemyFighters = [];
+
+    for (const o of list) {
+      if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+      if (isDroneVehicle("", o)) continue;
+      const typeLow = String(o.type || "").toLowerCase();
+      const iconLow = String(o.icon || "").toLowerCase();
+      const isAirSpawn = /fighter|bomber|assault|heli|airfield/.test(`${typeLow} ${iconLow}`);
+
+      if (o.role === "spawn_ally" || (o.role === "airfield" && !isHostileHex(o.color))) {
+        if (isAirSpawn || o.role === "airfield") allyAnchors.push(o);
+      } else if (o.role === "spawn_enemy" || (o.role === "airfield" && isHostileHex(o.color))) {
+        if (isAirSpawn || o.role === "airfield") enemyAnchors.push(o);
+      } else if (o.role === "ally" || o.role === "player") {
+        if (isAirUnit(o) && !isBomberUnit(o)) allyFighters.push(o);
+      } else if (o.role === "enemy") {
+        if (isAirUnit(o) && !isBomberUnit(o)) enemyFighters.push(o);
+      }
+    }
+
+    const meanPts = (arr) => ({
+      x: arr.reduce((s, p) => s + p.x, 0) / arr.length,
+      y: arr.reduce((s, p) => s + p.y, 0) / arr.length,
+    });
+
+    let aCenter = allyAnchors.length > 0 ? meanPts(allyAnchors) : null;
+    let eCenter = enemyAnchors.length > 0 ? meanPts(enemyAnchors) : null;
+    if (!aCenter && eCenter) {
+      aCenter = { x: clamp(1 - eCenter.x, 0.05, 0.95), y: clamp(1 - eCenter.y, 0.05, 0.95) };
+    } else if (aCenter && !eCenter) {
+      eCenter = { x: clamp(1 - aCenter.x, 0.05, 0.95), y: clamp(1 - aCenter.y, 0.05, 0.95) };
+    } else if (!aCenter && !eCenter) {
+      if (allyFighters.length === 0 || enemyFighters.length === 0) return null;
+      aCenter = meanPts(allyFighters);
+      eCenter = meanPts(enemyFighters);
+    }
+
+    const dx = eCenter.x - aCenter.x;
+    const dy = eCenter.y - aCenter.y;
+    const span = Math.hypot(dx, dy);
+    if (!Number.isFinite(span) || span < 0.06) return null;
+
+    const axX = dx / span;
+    const axY = dy / span;
+    const latX = -axY;
+    const latY = axX;
+    const midX = (aCenter.x + eCenter.x) / 2;
+    const midY = (aCenter.y + eCenter.y) / 2;
+
+    const projFwd = (p) => (p.x - midX) * axX + (p.y - midY) * axY;
+    const projLat = (p) => (p.x - midX) * latX + (p.y - midY) * latY;
+
+    const midClip = clipLineToBox(midX, midY, latX, latY, 0.03, 0.97);
+    if (!midClip) return null;
+    const latA = (midClip[0][0] - midX) * latX + (midClip[0][1] - midY) * latY;
+    const latB = (midClip[1][0] - midX) * latX + (midClip[1][1] - midY) * latY;
+    const latMin = Math.min(latA, latB);
+    const latMax = Math.max(latA, latB);
+
+    const nodeCount = 15;
+    const staticCurve = [];
+    const latCoords = [];
+    for (let i = 0; i < nodeCount; i++) {
+      const t = i / (nodeCount - 1);
+      const l = latMin + (latMax - latMin) * t;
+      latCoords.push(l);
+      staticCurve.push([clamp(midX + latX * l, 0.02, 0.98), clamp(midY + latY * l, 0.02, 0.98)]);
+    }
+
+    // Two-phase state machine with non-bomber main force detection and hysteresis
+    const initHalfW = Math.max(0.025, (widthPct / 100) * Math.max(0.55, span) * 0.5);
+    const entryHalfW = Math.max(initHalfW * 1.15, span * 0.14);
+    const holdHalfW = entryHalfW * 1.35;
+
+    const allyInBand = allyFighters.filter((a) => projFwd(a) >= -entryHalfW).length;
+    const enemyInBand = enemyFighters.filter((e) => projFwd(e) <= entryHalfW).length;
+    const allyMainIn =
+      allyFighters.length >= 2 && (allyInBand >= 2 || allyInBand / allyFighters.length >= 0.4);
+    const enemyMainIn =
+      enemyFighters.length >= 2 && (enemyInBand >= 2 || enemyInBand / enemyFighters.length >= 0.4);
+    const bothMainEntered = allyMainIn && enemyMainIn;
+
+    const contactThresh = Math.max(0.11, span * 0.24);
+    const closePairs = [];
+    const closeAllySet = new Set();
+    const closeEnemySet = new Set();
+    for (let ai = 0; ai < allyFighters.length; ai++) {
+      const a = allyFighters[ai];
+      for (let ei = 0; ei < enemyFighters.length; ei++) {
+        const e = enemyFighters[ei];
+        const d = Math.hypot(a.x - e.x, a.y - e.y);
+        if (d <= contactThresh) {
+          closePairs.push({ d, a, e });
+          closeAllySet.add(ai);
+          closeEnemySet.add(ei);
+        }
+      }
+    }
+    closePairs.sort((p, q) => p.d - q.d);
+    const multiDogfight = closeAllySet.size >= 2 && closeEnemySet.size >= 2;
+    const hasAirCombatEvent = hudCombatActive && allyFighters.length >= 1 && enemyFighters.length >= 1;
+
+    const rawEnter = bothMainEntered || multiDogfight || hasAirCombatEvent;
+    const allyInHold = allyFighters.filter((a) => projFwd(a) >= -holdHalfW).length;
+    const enemyInHold = enemyFighters.filter((e) => projFwd(e) <= holdHalfW).length;
+    const rawHold = (allyInHold >= 1 && enemyInHold >= 1) || closePairs.length >= 1 || hasAirCombatEvent;
+
+    const prevEngaged = Boolean(prevState && prevState.engaged);
+    let enterHoldSince = prevState && Number.isFinite(prevState.enterHoldSince) ? prevState.enterHoldSince : 0;
+    let lastContactAt = prevState && Number.isFinite(prevState.lastContactAt) ? prevState.lastContactAt : 0;
+    let engaged = prevEngaged;
+
+    if (!prevEngaged) {
+      if (hasAirCombatEvent) {
+        engaged = true;
+        enterHoldSince = enterHoldSince || nowMs;
+        lastContactAt = nowMs;
+      } else if (rawEnter) {
+        if (!enterHoldSince) enterHoldSince = nowMs;
+        if (nowMs - enterHoldSince >= 1500) {
+          engaged = true;
+          lastContactAt = nowMs;
+        }
+      } else {
+        enterHoldSince = 0;
+      }
+    } else {
+      if (rawHold) {
+        lastContactAt = nowMs;
+      } else if (nowMs - lastContactAt >= 12000) {
+        engaged = false;
+        enterHoldSince = 0;
+      }
+    }
+
+    const targetBlend = engaged ? 1 : 0;
+    let blend = targetBlend;
+    if (prevState && Number.isFinite(prevState.blend)) {
+      blend = prevState.blend + (targetBlend - prevState.blend) * 0.16;
+      if (Math.abs(blend - targetBlend) < 0.01) {
+        blend = targetBlend;
+      }
+    }
+
+    // Dynamic curved frontline along the 15 lateral slices (used in Phase 2 / transition)
+    const allyLocals = allyFighters.map((u) => ({ lat: projLat(u), fwd: projFwd(u) }));
+    const enemyLocals = enemyFighters.map((u) => ({ lat: projLat(u), fwd: projFwd(u) }));
+
+    let globalFwd = 0;
+    if (closePairs.length > 0) {
+      const topPairs = closePairs.slice(0, 4);
+      globalFwd = topPairs.reduce((s, p) => s + 0.5 * (projFwd(p.a) + projFwd(p.e)), 0) / topPairs.length;
+    } else if (allyLocals.length > 0 && enemyLocals.length > 0) {
+      const topA = allyLocals.map((u) => u.fwd).sort((a, b) => b - a).slice(0, 3);
+      const topE = enemyLocals.map((u) => u.fwd).sort((a, b) => a - b).slice(0, 3);
+      globalFwd =
+        (topA.reduce((s, v) => s + v, 0) / topA.length + topE.reduce((s, v) => s + v, 0) / topE.length) * 0.5;
+    }
+    globalFwd = clamp(globalFwd, -span * 0.32, span * 0.32);
+
+    const sliceW = Math.max(0.06, (latMax - latMin) * 0.16);
+    const rawSliceFwds = new Array(nodeCount).fill(null);
+    for (let i = 0; i < nodeCount; i++) {
+      const lTarget = latCoords[i];
+      const aSlice = allyLocals.filter((u) => Math.abs(u.lat - lTarget) <= sliceW).map((u) => u.fwd).sort((a, b) => b - a);
+      const eSlice = enemyLocals.filter((u) => Math.abs(u.lat - lTarget) <= sliceW).map((u) => u.fwd).sort((a, b) => a - b);
+      if (aSlice.length > 0 && eSlice.length > 0) {
+        const aTop = aSlice.slice(0, 2);
+        const eTop = eSlice.slice(0, 2);
+        const aV = aTop.reduce((s, v) => s + v, 0) / aTop.length;
+        const eV = eTop.reduce((s, v) => s + v, 0) / eTop.length;
+        rawSliceFwds[i] = (aV + eV) * 0.5;
+      } else if (aSlice.length > 0) {
+        rawSliceFwds[i] = (aSlice[0] + globalFwd) * 0.5;
+      } else if (eSlice.length > 0) {
+        rawSliceFwds[i] = (eSlice[0] + globalFwd) * 0.5;
+      }
+    }
+
+    const filledFwds = new Array(nodeCount);
+    for (let i = 0; i < nodeCount; i++) {
+      if (rawSliceFwds[i] !== null) {
+        filledFwds[i] = rawSliceFwds[i];
+      } else {
+        let lIdx = -1;
+        let rIdx = -1;
+        for (let k = i - 1; k >= 0; k--) {
+          if (rawSliceFwds[k] !== null) {
+            lIdx = k;
+            break;
+          }
+        }
+        for (let k = i + 1; k < nodeCount; k++) {
+          if (rawSliceFwds[k] !== null) {
+            rIdx = k;
+            break;
+          }
+        }
+        if (lIdx >= 0 && rIdx >= 0) {
+          const t = (i - lIdx) / (rIdx - lIdx);
+          filledFwds[i] = rawSliceFwds[lIdx] + (rawSliceFwds[rIdx] - rawSliceFwds[lIdx]) * t;
+        } else if (lIdx >= 0) {
+          filledFwds[i] = rawSliceFwds[lIdx] * 0.65 + globalFwd * 0.35;
+        } else if (rIdx >= 0) {
+          filledFwds[i] = rawSliceFwds[rIdx] * 0.65 + globalFwd * 0.35;
+        } else {
+          filledFwds[i] = globalFwd;
+        }
+      }
+      filledFwds[i] = clamp(filledFwds[i], -span * 0.38, span * 0.38);
+    }
+
+    // Two passes of 3-point spatial smoothing
+    let smoothFwds = filledFwds;
+    for (let pass = 0; pass < 2; pass++) {
+      const next = new Array(nodeCount);
+      for (let i = 0; i < nodeCount; i++) {
+        const p = smoothFwds[Math.max(0, i - 1)];
+        const c = smoothFwds[i];
+        const n = smoothFwds[Math.min(nodeCount - 1, i + 1)];
+        next[i] = clamp(0.25 * p + 0.5 * c + 0.25 * n, -span * 0.38, span * 0.38);
+      }
+      smoothFwds = next;
+    }
+
+    const rawDynamicCurve = [];
+    for (let i = 0; i < nodeCount; i++) {
+      const l = latCoords[i];
+      const f = smoothFwds[i];
+      rawDynamicCurve.push([
+        clamp(midX + latX * l + axX * f, 0.02, 0.98),
+        clamp(midY + latY * l + axY * f, 0.02, 0.98),
+      ]);
+    }
+
+    let smoothedDynamicCurve = rawDynamicCurve;
+    if (
+      prevState &&
+      Array.isArray(prevState.smoothedDynamicCurve) &&
+      prevState.smoothedDynamicCurve.length === nodeCount
+    ) {
+      const emaAlpha = 0.18;
+      smoothedDynamicCurve = rawDynamicCurve.map((pt, idx) => [
+        prevState.smoothedDynamicCurve[idx][0] + (pt[0] - prevState.smoothedDynamicCurve[idx][0]) * emaAlpha,
+        prevState.smoothedDynamicCurve[idx][1] + (pt[1] - prevState.smoothedDynamicCurve[idx][1]) * emaAlpha,
+      ]);
+    }
+
+    // Unified frontline points: static midline in Phase 1, smoothly blended to curved frontline in Phase 2
+    const frontlinePoints = staticCurve.map((stPt, i) => {
+      if (blend <= 0) return [stPt[0], stPt[1]];
+      if (blend >= 1) return [smoothedDynamicCurve[i][0], smoothedDynamicCurve[i][1]];
+      return [
+        stPt[0] + (smoothedDynamicCurve[i][0] - stPt[0]) * blend,
+        stPt[1] + (smoothedDynamicCurve[i][1] - stPt[1]) * blend,
+      ];
+    });
+
+    // Expand double yellow lines symmetrically along each frontline node's unit normal
+    const manualOff = (offsetPct / 100) * span;
+    const halfW = initHalfW;
+    const centerCurve = [];
+    const nearCurve = [];
+    const farCurve = [];
+
+    for (let i = 0; i < frontlinePoints.length; i++) {
+      const pPrev = frontlinePoints[Math.max(0, i - 1)];
+      const pNext = frontlinePoints[Math.min(frontlinePoints.length - 1, i + 1)];
+      const tx = pNext[0] - pPrev[0];
+      const ty = pNext[1] - pPrev[1];
+      const tLen = Math.hypot(tx, ty);
+      let nx = axX;
+      let ny = axY;
+      if (tLen > 1e-6) {
+        nx = -ty / tLen;
+        ny = tx / tLen;
+        if (nx * axX + ny * axY < 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+      }
+      const cx = clamp(frontlinePoints[i][0] + nx * manualOff, 0.01, 0.99);
+      const cy = clamp(frontlinePoints[i][1] + ny * manualOff, 0.01, 0.99);
+      centerCurve.push([cx, cy]);
+      nearCurve.push([clamp(cx - nx * halfW, 0.01, 0.99), clamp(cy - ny * halfW, 0.01, 0.99)]);
+      farCurve.push([clamp(cx + nx * halfW, 0.01, 0.99), clamp(cy + ny * halfW, 0.01, 0.99)]);
+    }
+
+    return {
+      phase: engaged ? "dynamic" : "static",
+      engaged,
+      blend,
+      modeLabel: engaged ? "动态交战威胁带" : "静态警戒带",
+      frontlinePoints,
+      centerCurve,
+      nearCurve,
+      farCurve,
+      nearLine: [nearCurve[0], nearCurve[nearCurve.length - 1]],
+      farLine: [farCurve[0], farCurve[farCurve.length - 1]],
+      centerPoint: centerCurve[Math.floor(centerCurve.length / 2)],
+      widthPct,
+      offsetPct,
+      enterHoldSince,
+      lastContactAt,
+      smoothedDynamicCurve,
+      fighterContactCount: closePairs.length,
+      allyInBand,
+      enemyInBand,
+    };
+  }
+
+  /**
+   * Compute CAS extended flank ingress/attack-run/egress lanes for Ground RB (Air / Heli CAS).
+   * Builds a C1-smooth lateral approach -> straight 800m-1200m attack run -> wide-radius (600m-900m)
+   * safe pull-out arc away from enemy ground spawn AA and friendly concentrations.
+   */
+  function computeCasCorridors(objects, dangerZones, player, options) {
+    const list = Array.isArray(objects) ? objects : [];
+    const caps = [];
+    const groundAllies = [];
+    const allyAirfields = [];
+    for (const o of list) {
+      if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+      if (isDroneVehicle("", o)) continue;
+      if (o.role === "capture_zone") {
+        caps.push(o);
+      } else if (o.role === "ally" && !isAirUnit(o)) {
+        groundAllies.push(o);
+      } else if (
+        (o.role === "airfield" && !isHostileHex(o.color)) ||
+        (o.role === "spawn_ally" && isAirUnit(o))
+      ) {
+        allyAirfields.push(o);
+      }
+    }
+
+    const groundSp = extractGroundSpawns(list, caps, groundAllies, null);
+    const allySpawns = groundSp.allySpawns;
+    const enemySpawns = groundSp.enemySpawns;
+    const activeDanger = (Array.isArray(dangerZones) ? dangerZones : []).filter(
+      (d) => d && typeof d.x === "number" && typeof d.y === "number" && (d.alpha ?? 1) > 0.15
+    );
+
+    const anchors = [...caps, ...allySpawns, ...enemySpawns, ...activeDanger];
+    if (anchors.length < 2) return null;
+
+    let minX = 1;
+    let maxX = 0;
+    let minY = 1;
+    let maxY = 0;
+    for (const a of anchors) {
+      if (a.x < minX) minX = a.x;
+      if (a.x > maxX) maxX = a.x;
+      if (a.y < minY) minY = a.y;
+      if (a.y > maxY) maxY = a.y;
+    }
+    const battleC = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+    const gSpan = Math.max(0.06, Math.hypot(maxX - minX, maxY - minY));
+
+    const meanPts = (arr) => ({
+      x: arr.reduce((s, p) => s + p.x, 0) / arr.length,
+      y: arr.reduce((s, p) => s + p.y, 0) / arr.length,
+    });
+
+    let axX = 0;
+    let axY = -1;
+    if (allySpawns.length > 0 && enemySpawns.length > 0) {
+      const aM = meanPts(allySpawns);
+      const eM = meanPts(enemySpawns);
+      const len = Math.hypot(eM.x - aM.x, eM.y - aM.y);
+      if (len > 0.03) {
+        axX = (eM.x - aM.x) / len;
+        axY = (eM.y - aM.y) / len;
+      }
+    } else if (player && typeof player.x === "number" && typeof player.y === "number") {
+      const len = Math.hypot(battleC.x - player.x, battleC.y - player.y);
+      if (len > 0.03) {
+        axX = (battleC.x - player.x) / len;
+        axY = (battleC.y - player.y) / len;
+      }
+    }
+    const latX = -axY;
+    const latY = axX;
+
+    let halfLat = gSpan * 0.35;
+    for (const a of [...caps, ...allySpawns, ...enemySpawns]) {
+      const l = Math.abs((a.x - battleC.x) * latX + (a.y - battleC.y) * latY);
+      if (l > halfLat) halfLat = l;
+    }
+
+    let target = battleC;
+    if (activeDanger.length > 0) {
+      const topDz = [...activeDanger].sort((a, b) => (b.count || 0) - (a.count || 0))[0];
+      if (topDz) target = topDz;
+    } else if (caps.length > 0) {
+      const hostileCap = caps.find((c) => isHostileHex(c.color));
+      target = hostileCap || caps[0];
+    }
+
+    const isWideScale = Boolean(options && !options.isGroundScale);
+    let mapSizeM = 0;
+    const mapInfo = options && options.mapInfo;
+    if (mapInfo && Array.isArray(mapInfo.map_min) && Array.isArray(mapInfo.map_max) && mapInfo.map_min.length >= 2 && mapInfo.map_max.length >= 2) {
+      const w = Math.abs(Number(mapInfo.map_max[0]) - Number(mapInfo.map_min[0]));
+      const h = Math.abs(Number(mapInfo.map_max[1]) - Number(mapInfo.map_min[1]));
+      if (w > 100 && h > 100) mapSizeM = (w + h) * 0.5;
+    }
+    if (mapSizeM <= 100 && mapInfo && Array.isArray(mapInfo.grid_size) && mapInfo.grid_size.length >= 2) {
+      const w = Math.abs(Number(mapInfo.grid_size[0]));
+      const h = Math.abs(Number(mapInfo.grid_size[1]));
+      if (w > 100 && h > 100) mapSizeM = (w + h) * 0.5;
+    }
+    if (mapSizeM <= 100) {
+      mapSizeM = clamp(
+        (isWideScale ? 2200 : 1800) / Math.max(gSpan, 0.06),
+        isWideScale ? 8000 : 1600,
+        32768
+      );
+    }
+    const metersToNorm = 1 / mapSizeM;
+
+    const SAFE_MIN = 0.04;
+    const SAFE_MAX = 0.96;
+    const ARC_MIN = 0.05;
+    const ARC_MAX = 0.95;
+    const ATK_MIN = 0.07;
+    const ATK_MAX = 0.93;
+
+    const atkLenDesiredM = clamp(gSpan * mapSizeM * 0.52, 800, 1200);
+    const atkLenNorm = clamp(atkLenDesiredM * metersToNorm, 0.025, 0.42);
+    const turnRadiusMinM = 600;
+    const turnRadiusMinNorm = turnRadiusMinM * metersToNorm;
+    const turnRadiusDesiredM = clamp(gSpan * mapSizeM * 0.38, 700, 900);
+    const turnRadiusDesiredNorm = Math.max(
+      turnRadiusDesiredM * metersToNorm,
+      isWideScale ? gSpan * 0.24 : 0
+    );
+
+    const rayBoxMaxT = (px, py, ux, uy, minB, maxB) => {
+      let maxT = Infinity;
+      if (ux > 1e-6) maxT = Math.min(maxT, (maxB - px) / ux);
+      else if (ux < -1e-6) maxT = Math.min(maxT, (minB - px) / ux);
+      if (uy > 1e-6) maxT = Math.min(maxT, (maxB - py) / uy);
+      else if (uy < -1e-6) maxT = Math.min(maxT, (minB - py) / uy);
+      return Math.max(0, maxT);
+    };
+
+    const maxArcRadiusInBox = (px, py, ux, uy, nx, ny, sweepRad, minB, maxB) => {
+      if (px < minB || px > maxB || py < minB || py > maxB) return 0;
+      let maxR = Infinity;
+      const samples = 16;
+      for (let i = 1; i <= samples; i++) {
+        const phi = (sweepRad * i) / samples;
+        const dx = nx * (1 - Math.cos(phi)) + ux * Math.sin(phi);
+        const dy = ny * (1 - Math.cos(phi)) + uy * Math.sin(phi);
+        const rHere = rayBoxMaxT(px, py, dx, dy, minB, maxB);
+        if (rHere < maxR) maxR = rHere;
+      }
+      return Math.max(0, maxR);
+    };
+
+    const sampleCircularArc = (px, py, ux, uy, nx, ny, radius, sweepRad, steps) => {
+      const pts = [];
+      for (let i = 0; i <= steps; i++) {
+        const phi = (sweepRad * i) / steps;
+        const x = px + radius * (nx * (1 - Math.cos(phi)) + ux * Math.sin(phi));
+        const y = py + radius * (ny * (1 - Math.cos(phi)) + uy * Math.sin(phi));
+        pts.push([x, y]);
+      }
+      return pts;
+    };
+
+    const pointToSegDist = (px, py, ax, ay, bx, by) => {
+      const vx = bx - ax;
+      const vy = by - ay;
+      const lenSq = vx * vx + vy * vy;
+      if (lenSq <= 1e-12) return Math.hypot(px - ax, py - ay);
+      const t = clamp(((px - ax) * vx + (py - ay) * vy) / lenSq, 0, 1);
+      return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+    };
+
+    const rotateVec = (vx, vy, rad) => {
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      return [vx * c - vy * s, vx * s + vy * c];
+    };
+
+    let safeRefX = -axX;
+    let safeRefY = -axY;
+    if (enemySpawns.length > 0) {
+      const eMean = meanPts(enemySpawns);
+      const toEx = eMean.x - target.x;
+      const toEy = eMean.y - target.y;
+      if (toEx * safeRefX + toEy * safeRefY > 0) {
+        safeRefX = -safeRefX;
+        safeRefY = -safeRefY;
+      }
+    }
+
+    const targetLat = (target.x - battleC.x) * latX + (target.y - battleC.y) * latY;
+    const playerLat =
+      player && typeof player.x === "number" && typeof player.y === "number"
+        ? (player.x - battleC.x) * latX + (player.y - battleC.y) * latY
+        : 0;
+    const safeAaDist = Math.max(0.04, 650 * metersToNorm);
+
+    const buildCandidate = (side, tiltDeg, latOffset) => {
+      // Base attack vector runs laterally across the flank so we never charge head-on into enemy spawn AA.
+      const baseX = -side * latX;
+      const baseY = -side * latY;
+      let nX = -baseY;
+      let nY = baseX;
+      if (nX * safeRefX + nY * safeRefY < 0) {
+        nX = -nX;
+        nY = -nY;
+      }
+      const crossZ = baseX * nY - baseY * nX;
+      const tiltRad = ((tiltDeg * Math.PI) / 180) * (crossZ >= 0 ? 1 : -1);
+      const [uAtkX, uAtkY] = rotateVec(baseX, baseY, tiltRad);
+      let nSafeX = -uAtkY;
+      let nSafeY = uAtkX;
+      if (nSafeX * safeRefX + nSafeY * safeRefY < 0) {
+        nSafeX = -nSafeX;
+        nSafeY = -nSafeY;
+      }
+
+      const cx = clamp(target.x + nSafeX * latOffset, ATK_MIN, ATK_MAX);
+      const cy = clamp(target.y + nSafeY * latOffset, ATK_MIN, ATK_MAX);
+
+      const maxFwd = rayBoxMaxT(cx, cy, uAtkX, uAtkY, ATK_MIN, ATK_MAX);
+      const maxBack = rayBoxMaxT(cx, cy, -uAtkX, -uAtkY, ATK_MIN, ATK_MAX);
+      const actualAtkLen = Math.min(atkLenNorm, maxFwd + maxBack);
+      if (actualAtkLen < 0.015) return null;
+
+      let fwdLen = Math.min(actualAtkLen * 0.44, maxFwd);
+      let backLen = actualAtkLen - fwdLen;
+      if (backLen > maxBack) {
+        backLen = maxBack;
+        fwdLen = Math.min(actualAtkLen - backLen, maxFwd);
+      }
+
+      const attackRunStart = [cx - uAtkX * backLen, cy - uAtkY * backLen];
+      const attackRunEnd = [cx + uAtkX * fwdLen, cy + uAtkY * fwdLen];
+
+      // Determine desired pull-out sweep angle toward safe flank / friendly airfield
+      let sweepOut = (64 * Math.PI) / 180;
+      let nearestAf = null;
+      let bestAfDist = Infinity;
+      for (const af of allyAirfields) {
+        const d = Math.hypot(af.x - attackRunEnd[0], af.y - attackRunEnd[1]);
+        if (d < bestAfDist) {
+          bestAfDist = d;
+          nearestAf = af;
+        }
+      }
+      if (nearestAf && bestAfDist > 0.03) {
+        const toAfX = (nearestAf.x - attackRunEnd[0]) / bestAfDist;
+        const toAfY = (nearestAf.y - attackRunEnd[1]) / bestAfDist;
+        if (toAfX * nSafeX + toAfY * nSafeY > 0.15) {
+          const cosA = clamp(toAfX * uAtkX + toAfY * uAtkY, -1, 1);
+          const ang = Math.acos(cosA);
+          sweepOut = clamp(ang, (52 * Math.PI) / 180, (128 * Math.PI) / 180);
+        }
+      }
+
+      let rMaxOut = maxArcRadiusInBox(
+        attackRunEnd[0],
+        attackRunEnd[1],
+        uAtkX,
+        uAtkY,
+        nSafeX,
+        nSafeY,
+        sweepOut,
+        ARC_MIN,
+        ARC_MAX
+      );
+      if (rMaxOut < turnRadiusMinNorm) {
+        let bestSweep = sweepOut;
+        let bestR = rMaxOut;
+        for (const deg of [55, 70, 85, 100, 115]) {
+          const rad = (deg * Math.PI) / 180;
+          const rCand = maxArcRadiusInBox(
+            attackRunEnd[0],
+            attackRunEnd[1],
+            uAtkX,
+            uAtkY,
+            nSafeX,
+            nSafeY,
+            rad,
+            ARC_MIN,
+            ARC_MAX
+          );
+          if (rCand > bestR) {
+            bestR = rCand;
+            bestSweep = rad;
+          }
+        }
+        sweepOut = bestSweep;
+        rMaxOut = bestR;
+      }
+
+      const radiusOut = Math.min(turnRadiusDesiredNorm, rMaxOut);
+      if (radiusOut < 0.01) return null;
+
+      const turnArcPoints = sampleCircularArc(
+        attackRunEnd[0],
+        attackRunEnd[1],
+        uAtkX,
+        uAtkY,
+        nSafeX,
+        nSafeY,
+        radiusOut,
+        sweepOut,
+        18
+      );
+      const arcEnd = turnArcPoints[turnArcPoints.length - 1];
+      const uOutX = uAtkX * Math.cos(sweepOut) + nSafeX * Math.sin(sweepOut);
+      const uOutY = uAtkY * Math.cos(sweepOut) + nSafeY * Math.sin(sweepOut);
+
+      const egressMaxT = rayBoxMaxT(arcEnd[0], arcEnd[1], uOutX, uOutY, SAFE_MIN, SAFE_MAX);
+      let egressDesiredLen = Math.max(gSpan * 0.48, isWideScale ? 0.08 : 0.14);
+      if (nearestAf) {
+        const projAf = (nearestAf.x - arcEnd[0]) * uOutX + (nearestAf.y - arcEnd[1]) * uOutY;
+        if (projAf > 0.04) egressDesiredLen = Math.min(Math.max(egressDesiredLen, projAf * 0.7), 0.42);
+      }
+      const egressLen = Math.min(egressMaxT, egressDesiredLen);
+      const egressEnd = [arcEnd[0] + uOutX * egressLen, arcEnd[1] + uOutY * egressLen];
+      const egressPoints = egressLen > 0.006 ? [...turnArcPoints, egressEnd] : turnArcPoints;
+
+      // Smooth lateral ingress arc leading tangentially into attackRunStart
+      const sweepIn = (52 * Math.PI) / 180;
+      const rMaxIn = maxArcRadiusInBox(
+        attackRunStart[0],
+        attackRunStart[1],
+        -uAtkX,
+        -uAtkY,
+        nSafeX,
+        nSafeY,
+        sweepIn,
+        ARC_MIN,
+        ARC_MAX
+      );
+      let ingressPoints;
+      if (rMaxIn >= 0.015) {
+        const radiusIn = Math.min(turnRadiusDesiredNorm * 0.9, rMaxIn);
+        const revArc = sampleCircularArc(
+          attackRunStart[0],
+          attackRunStart[1],
+          -uAtkX,
+          -uAtkY,
+          nSafeX,
+          nSafeY,
+          radiusIn,
+          sweepIn,
+          14
+        );
+        const arcStart = revArc[revArc.length - 1];
+        const uInRevX = -uAtkX * Math.cos(sweepIn) + nSafeX * Math.sin(sweepIn);
+        const uInRevY = -uAtkY * Math.cos(sweepIn) + nSafeY * Math.sin(sweepIn);
+        const inExtMax = rayBoxMaxT(arcStart[0], arcStart[1], uInRevX, uInRevY, SAFE_MIN, SAFE_MAX);
+        const inExtDesired = Math.max(gSpan * 0.55, isWideScale ? 0.09 : 0.15);
+        const inExt = Math.min(inExtMax, inExtDesired);
+        const entryStart = [arcStart[0] + uInRevX * inExt, arcStart[1] + uInRevY * inExt];
+        const fwdArc = revArc.slice().reverse();
+        ingressPoints = inExt > 0.006 ? [entryStart, ...fwdArc] : fwdArc;
+      } else {
+        const inExtMax = rayBoxMaxT(attackRunStart[0], attackRunStart[1], -uAtkX, -uAtkY, SAFE_MIN, SAFE_MAX);
+        const inExt = Math.min(inExtMax, Math.max(gSpan * 0.75, isWideScale ? 0.11 : 0.18));
+        const entryStart = [attackRunStart[0] - uAtkX * inExt, attackRunStart[1] - uAtkY * inExt];
+        ingressPoints = [entryStart, attackRunStart];
+      }
+
+      const fullPts = [...ingressPoints, attackRunEnd, ...egressPoints.slice(1)];
+      let minAaDist = 1;
+      for (const sp of enemySpawns) {
+        for (let i = 0; i < fullPts.length - 1; i++) {
+          const d = pointToSegDist(sp.x, sp.y, fullPts[i][0], fullPts[i][1], fullPts[i + 1][0], fullPts[i + 1][1]);
+          if (d < minAaDist) minAaDist = d;
+        }
+      }
+
+      let allyOverlapPenalty = 0;
+      for (const al of groundAllies) {
+        const d = pointToSegDist(al.x, al.y, attackRunStart[0], attackRunStart[1], attackRunEnd[0], attackRunEnd[1]);
+        if (d < 0.03) allyOverlapPenalty += (0.03 - d) * 6;
+      }
+
+      const radiusRatio = clamp(radiusOut / Math.max(turnRadiusDesiredNorm, 1e-4), 0, 1);
+      const aaPenalty = minAaDist < safeAaDist ? (safeAaDist - minAaDist) * 18 : 0;
+      const distToTarget = pointToSegDist(target.x, target.y, attackRunStart[0], attackRunStart[1], attackRunEnd[0], attackRunEnd[1]);
+      const score =
+        minAaDist * 1.4 -
+        aaPenalty -
+        allyOverlapPenalty +
+        radiusRatio * 0.55 -
+        distToTarget * 2.0 -
+        Math.abs(tiltDeg) * 0.005;
+
+      return {
+        side,
+        ingress: ingressPoints[0],
+        turnIn: attackRunEnd,
+        egress: egressPoints[egressPoints.length - 1],
+        ingressPoints,
+        attackRunPoints: [attackRunStart, attackRunEnd],
+        turnArcPoints,
+        egressPoints,
+        attackRunMeters: Math.round(actualAtkLen * mapSizeM),
+        turnRadiusMeters: Math.round(radiusOut * mapSizeM),
+        turnAngleDeg: Math.round((sweepOut * 180) / Math.PI),
+        entryExitAngleDeg: Math.round(180 - (sweepOut * 180) / Math.PI),
+        score,
+        primary: false,
+        label: "",
+      };
+    };
+
+    const corridors = [-1, 1]
+      .map((side) => {
+        let best = null;
+        for (const tiltDeg of [0, 10, 18, -8]) {
+          for (const latOffset of [0, 0.012, -0.012]) {
+            const cand = buildCandidate(side, tiltDeg, latOffset);
+            if (cand && (!best || cand.score > best.score)) {
+              best = cand;
+            }
+          }
+        }
+        if (!best) return null;
+        const sameTargetSide = side * targetLat > 0 ? 0.15 : 0;
+        const samePlayerSide = side * playerLat > 0 ? 0.08 : 0;
+        best.score += sameTargetSide + samePlayerSide;
+        return best;
+      })
+      .filter(Boolean);
+
+    if (corridors.length === 0) return null;
+
+    corridors.sort((a, b) => b.score - a.score);
+    corridors[0].primary = true;
+    corridors[0].label = "CAS 主进入通道";
+    if (corridors[1]) {
+      corridors[1].primary = false;
+      corridors[1].label = "备用侧翼通道";
+    }
+
+    return {
+      corridors,
+      aaAvoidPoints: enemySpawns.map((s) => ({ x: s.x, y: s.y })),
+      targetPoint: { x: target.x, y: target.y },
+      gSpan,
+    };
+  }
+
   global.WTTacticalEngine = {
     sampleCurve,
     isDroneVehicle,
     isKinematicDroneFlight,
     classifyGroundStep,
     isAirUnit,
+    isBomberUnit,
     detectAirBattle,
     classifyInitialSpawnMode,
     shouldRecordMatchSettlement,
@@ -2245,10 +3164,13 @@
     computeDangerFade,
     computeDangerZones,
     computeFrontline,
+    computeAirThreatBand,
+    computeCasCorridors,
     resolveAllyLossQueue,
     extractGroundSpawns,
     createMomentumState,
     evaluateTacticalState,
     recommendRoutes,
+    scoreLayerForLayout,
   };
 })(window);

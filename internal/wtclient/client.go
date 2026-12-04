@@ -1,13 +1,18 @@
 package wtclient
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +43,10 @@ type AppConfig struct {
 	DefaultShowCaps           bool    `json:"default_show_caps"`
 	DefaultShowSpawns         bool    `json:"default_show_spawns"`
 	PlayerTrailLength         int     `json:"player_trail_length"`
+	// DisableGlobalHotkeys turns off the Win32 numpad listener (config switch);
+	// the -no-hotkeys command line flag does the same per run.
+	DisableGlobalHotkeys bool   `json:"disable_global_hotkeys"`
+	PlayerName           string `json:"player_name,omitempty"`
 }
 
 func DefaultAppConfig() AppConfig {
@@ -45,13 +54,13 @@ func DefaultAppConfig() AppConfig {
 		WTHost:                    "http://localhost:8111",
 		ServerHost:                "0.0.0.0",
 		ServerPort:                8123,
-		PollHz:                    8,
-		MapInfoHz:                 1,
-		IndicatorsHz:              2,
-		RequestTimeoutSec:         0.5,
+		PollHz:                    15,
+		MapInfoHz:                 2,
+		IndicatorsHz:              5,
+		RequestTimeoutSec:         0.7,
 		HostProbeTimeoutSec:       1.5,
-		StaleAfterSec:             2.0,
-		StandbyGraceSec:           3.0,
+		StaleAfterSec:             1.5,
+		StandbyGraceSec:           25.0,
 		IndicatorsSpeedMultiplier: 3.6,
 		GroundSpeedMultiplier:     1.0,
 		DefaultShowAllies:         true,
@@ -226,6 +235,16 @@ func classifyObject(obj map[string]any) map[string]any {
 		}
 	case typeLow == "airfield":
 		role = "airfield"
+		if !hasXY {
+			sx, okSX := toFloat(obj["sx"])
+			sy, okSY := toFloat(obj["sy"])
+			ex, okEX := toFloat(obj["ex"])
+			ey, okEY := toFloat(obj["ey"])
+			if okSX && okSY && okEX && okEY {
+				enriched["x"] = (sx + ex) / 2.0
+				enriched["y"] = (sy + ey) / 2.0
+			}
+		}
 	case typeLow == "bombing_point" || typeLow == "defending_point":
 		role = "other"
 	case containsAny(typeLow, []string{"scout", "spotted", "tracked_enemy"}) || containsAny(iconLow, []string{"scout", "spotted", "tracked_enemy"}):
@@ -266,21 +285,141 @@ func classifyObject(obj map[string]any) map[string]any {
 	if gc := inferGroundClass(iconLow, typeLow); gc != "" {
 		enriched["ground_class"] = gc
 	}
+	if IsUAVObject(enriched) {
+		enriched["is_uav"] = true
+	}
 	enriched["role"] = role
 	return enriched
 }
 
 func emptyTelemetry() map[string]any {
 	return map[string]any{
-		"valid":          false,
-		"speed_kmh":      nil,
-		"speed_raw":      nil,
-		"speed_raw_unit": nil,
-		"speed_factor":   nil,
-		"gear":           nil,
-		"army":           nil,
-		"vehicle_type":   nil,
+		"valid":            false,
+		"indicators_valid": false,
+		"state_valid":      false,
+		"speed_kmh":        nil,
+		"speed_raw":        nil,
+		"speed_raw_unit":   nil,
+		"speed_factor":     nil,
+		"gear":             nil,
+		"army":             nil,
+		"vehicle_type":     nil,
+		"altitude_m":       nil,
+		"climb_mps":        nil,
+		"ias_kmh":          nil,
+		"tas_kmh":          nil,
+		"mach":             nil,
+		"throttle_pct":     nil,
+		"collective_pct":   nil,
+		"rpm":              nil,
+		"heading_deg":      nil,
+		"fuel_kg":          nil,
+		"fuel_max_kg":      nil,
+		"fuel_pct":         nil,
+		"fuel_low":         false,
+		"water_temp_c":     nil,
+		"oil_temp_c":       nil,
+		"engine_temp_c":    nil,
+		"engine_overheat":  false,
+		"radio_alt_m":      nil,
+		"radio_alt_valid":  false,
+		"alt_source":       "alt",
+		"aoa_deg":          nil,
+		"g_load":           nil,
+		"wep_active":       false,
+		"afterburner":      false,
+		"fuel_rem_sec":     nil,
+		"fuel_burn_kgps":   nil,
+		"overheat_sec":     0,
+		"overheat_level":   "none",
+		"stall_risk":       false,
+		"overspeed_risk":   false,
+		"pullup_risk":      false,
+		"flight_warnings":  []string{},
+		"nearest_airfield": nil,
+		"is_nuke":          false,
+		"is_uav":           false,
 	}
+}
+
+// errEmptyBody marks a 2xx response whose body is empty after trimming
+// whitespace. Steam++ (Watt Toolkit) and accelerator "system proxy" modes
+// answer loopback requests with an empty 200 instead of failing, so this case
+// must stay silent and reuse the previous frame.
+var errEmptyBody = errors.New("empty body")
+
+// errBrokenJSON marks a truncated / unparsable JSON frame (e.g. a proxy that
+// closes the connection mid-body). Also a silent, cache-reusing case.
+var errBrokenJSON = errors.New("broken json")
+
+// lanIPv4Addrs lists this host's real non-loopback IPv4 addresses, private
+// ranges first. Used as last-resort 8111 candidates: some Steam++ builds only
+// let non-loopback traffic through to the game's local server.
+func lanIPv4Addrs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, 4)
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := iface.Addrs()
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipnet.IP.To4()
+			if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() ||
+				ip4.IsMulticast() || ip4.IsUnspecified() {
+				continue
+			}
+			s := ip4.String()
+			if seen[s] {
+				continue
+			}
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	// Stable order: RFC1918 (10/8, 172.16/12, 192.168/16) first, then others.
+	sort.SliceStable(out, func(i, j int) bool {
+		return lanIPRank(out[i]) < lanIPRank(out[j])
+	})
+	return out
+}
+
+func lanIPRank(ip string) int {
+	parsed := net.ParseIP(ip)
+	if parsed == nil {
+		return 9
+	}
+	switch {
+	case parsed.IsPrivate() && ip != "" && strings.HasPrefix(ip, "192.168."):
+		return 0
+	case parsed.IsPrivate() && strings.HasPrefix(ip, "10."):
+		return 1
+	case parsed.IsPrivate():
+		return 2
+	default:
+		return 5
+	}
+}
+
+// isLoopbackBase reports whether the candidate URL points at this host.
+func isLoopbackBase(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "127.0.0.1", "localhost", "::1", "[::1]":
+		return true
+	}
+	return false
 }
 
 func hostCandidates(rawHost string) []string {
@@ -299,23 +438,42 @@ func hostCandidates(rawHost string) []string {
 	}
 	path := u.Path
 	if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-		return []string{
+		out := []string{
 			fmt.Sprintf("http://127.0.0.1:%s%s", port, path),
 			fmt.Sprintf("http://localhost:%s%s", port, path),
 		}
+		for _, ip := range lanIPv4Addrs() {
+			out = append(out, fmt.Sprintf("http://%s:%s%s", ip, port, path))
+		}
+		return out
 	}
 	return []string{raw}
 }
 
+// newNoProxyTransport builds the 8111 HTTP transport. Proxy is set explicitly
+// to nil so a system-wide proxy (Steam++ / Watt Toolkit / accelerator) can never
+// hijack the local game endpoint through HTTP_PROXY / HTTPS_PROXY env vars.
+func newNoProxyTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 600 * time.Millisecond, KeepAlive: 30 * time.Second}).DialContext,
+		MaxIdleConns:          32,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       60 * time.Second,
+		TLSHandshakeTimeout:   5 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+}
+
 type Client struct {
-	cfg           AppConfig
-	routeStore    *store.RouteStore
-	mockMode      bool
-	mock          *mock.Provider
-	candidates    []string
-	baseURL       string
-	httpClient    *http.Client
-	probeClient   *http.Client
+	cfg         AppConfig
+	routeStore  *store.RouteStore
+	mockMode    bool
+	mock        *mock.Provider
+	candidates  []string
+	baseURL     string
+	httpClient  *http.Client
+	probeClient *http.Client
 
 	pollInterval       time.Duration
 	mapInfoInterval    time.Duration
@@ -323,32 +481,73 @@ type Client struct {
 	staleAfterMs       int64
 	standbyGrace       time.Duration
 
-	mu              sync.Mutex
-	stopCh          chan struct{}
-	wg              sync.WaitGroup
-	nextMapInfoAt   time.Time
+	mu               sync.Mutex
+	stopCh           chan struct{}
+	wg               sync.WaitGroup
+	nextMapInfoAt    time.Time
 	nextIndicatorsAt time.Time
-	nextProbeAt     time.Time
-	nextImgRetryAt  time.Time
-	hostOkAt        time.Time
+	nextHudMsgAt     time.Time
+	nextProbeAt      time.Time
+	nextImgRetryAt   time.Time
+	hostOkAt         time.Time
+	lastAnyOkAt      time.Time
+
+	// 8111 link health: consecutive frame failures and when the streak began.
+	// After ~2 s (≈16 frames at 8 Hz) the frontend is told the port is blocked.
+	frameFailSince time.Time
+	frameFailCount int
+	proxyErrStreak int
+	proxyMu        sync.RWMutex
+	proxyCheck     ProxyCheckStatus
 
 	cachedMapInfo    map[string]any
 	cachedRawObjects []map[string]any
 	cachedTelemetry  map[string]any
+	cachedIndicators map[string]any
+	cachedStateData  map[string]any
+	telLastHttpOK    bool
+	indLastHttpOK    bool
+	stLastHttpOK     bool
+	mapObjLastHttpOK bool
 
-	lastOkWall map[string]*float64
-	lastError  map[string]*string
-	hostError  string
-	lastLogAt  map[string]time.Time
+	mapObjFrozenSig     string
+	mapObjFrozenSince   time.Time
+	nextMissionAt       time.Time
+	cachedMissionHttpOK bool
+	cachedMissionEmpty  bool
+	cachedMissionStatus string
+
+	lastOkWall       map[string]*float64
+	lastError        map[string]*string
+	hostError        string
+	hostOffline      bool
+	hostOfflineSince time.Time
+	lastLogAt        map[string]time.Time
 
 	cachedGeneration any
 	cachedImgBytes   []byte
 	cachedImgType    string
 	cachedSignature  string
 	cachedInfoKey    string
+	cachedMatchKey   string
+	cachedMatchRes   store.MatchResult
 	imgFetchedAt     time.Time
 	imgPath          string
 
+	lastViewSig   string
+	mapImgVersion int
+	airBounds     *MapBounds
+	airImgSig     string
+	mapImgCrop    [4]float64
+
+	fsm            *MatchLifecycleFSM
+	danger         *DangerTracker
+	flight         *FlightTracker
+	hub            *StateHub
+	stateSeq       uint64
+	stateJSON      []byte
+	extraStateFn   func() map[string]any
+	airEnvelopeFn  func(model string, ias, tas, mach float64) any
 	matchSeq       int
 	matchStartedTs *float64
 	matchGen       any
@@ -358,9 +557,9 @@ type Client struct {
 
 func NewClient(cfg AppConfig, rs *store.RouteStore, mockMode bool) *Client {
 	cands := hostCandidates(cfg.WTHost)
-	timeout := time.Duration(math.Max(0.3, cfg.RequestTimeoutSec) * float64(time.Second))
+	timeout := time.Duration(math.Max(0.15, cfg.RequestTimeoutSec) * float64(time.Second))
 	probeTimeout := time.Duration(math.Max(0.5, cfg.HostProbeTimeoutSec) * float64(time.Second))
-	noProxyTransport := &http.Transport{Proxy: nil}
+	noProxyTransport := newNoProxyTransport()
 
 	c := &Client{
 		cfg:                cfg,
@@ -377,20 +576,130 @@ func NewClient(cfg AppConfig, rs *store.RouteStore, mockMode bool) *Client {
 		standbyGrace:       time.Duration(math.Max(math.Max(0.5, cfg.StaleAfterSec), cfg.StandbyGraceSec) * float64(time.Second)),
 		stopCh:             make(chan struct{}),
 		cachedTelemetry:    emptyTelemetry(),
+		telLastHttpOK:      true,
 		lastOkWall:         map[string]*float64{},
 		lastError:          map[string]*string{},
 		lastLogAt:          map[string]time.Time{},
 		cachedImgType:      "image/jpeg",
 		imgPath:            imgPaths[0],
+		mapImgCrop:         FullMapCrop,
+		fsm:                NewMatchLifecycleFSM(),
+		danger:             NewDangerTracker(),
+		flight:             NewFlightTracker(),
+		hub:                NewStateHub(),
+		proxyCheck: ProxyCheckStatus{
+			Status:    "ok",
+			Target:    cands[0],
+			CheckedAt: float64(time.Now().UnixNano()) / 1e9,
+		},
 	}
 	if mockMode {
 		c.mock = mock.NewProvider()
 	}
+	c.mu.Lock()
 	c.state = c.standbyState()
+	c.publishStateLocked()
+	c.mu.Unlock()
 	return c
 }
 
+func (c *Client) Hub() *StateHub {
+	return c.hub
+}
+
+func (c *Client) SetExtraStateProvider(fn func() map[string]any) {
+	c.mu.Lock()
+	c.extraStateFn = fn
+	c.publishStateLocked()
+	c.mu.Unlock()
+}
+
+func (c *Client) SetAirEnvelopeResolver(fn func(model string, ias, tas, mach float64) any) {
+	c.mu.Lock()
+	c.airEnvelopeFn = fn
+	c.mu.Unlock()
+}
+
+func (c *Client) NotifyExtraStateChanged() {
+	c.mu.Lock()
+	if c.state != nil && c.state["status"] == "active" && c.airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV {
+		if tel, ok := c.state["telemetry"].(map[string]any); ok {
+			veh, _ := tel["vehicle_type"].(string)
+			ias, _ := toFloat(tel["ias_kmh"])
+			tas, _ := toFloat(tel["tas_kmh"])
+			mach, _ := toFloat(tel["mach"])
+			c.state["air_envelope"] = c.airEnvelopeFn(veh, ias, tas, mach)
+		}
+	}
+	c.publishStateLocked()
+	c.mu.Unlock()
+}
+
+func (c *Client) SetDangerConfig(radiusM int, mode string) {
+	c.danger.SetConfig(radiusM, mode)
+	c.mu.Lock()
+	if c.state != nil {
+		c.state["tactical_danger"] = c.danger.Snapshot(time.Now())
+		c.publishStateLocked()
+	}
+	c.mu.Unlock()
+}
+
+func (c *Client) publishStateLocked() {
+	if c.state == nil {
+		return
+	}
+	c.stateSeq++
+	c.state["state_seq"] = c.stateSeq
+	c.state["server_ts_ms"] = time.Now().UnixMilli()
+	if c.extraStateFn != nil {
+		for k, v := range c.extraStateFn() {
+			c.state[k] = v
+		}
+	}
+	raw, err := json.Marshal(c.state)
+	if err == nil {
+		c.stateJSON = raw
+		if c.hub != nil {
+			c.hub.Publish(StateFrame{Seq: c.stateSeq, JSON: raw})
+		}
+	}
+}
+
+func (c *Client) RunProxySelfCheck() ProxyCheckStatus {
+	if c.mockMode {
+		st := ProxyCheckStatus{
+			Status:         "ok",
+			ProxySuspected: false,
+			Target:         c.baseURL,
+			CheckedAt:      float64(time.Now().UnixNano()) / 1e9,
+		}
+		c.proxyMu.Lock()
+		c.proxyCheck = st
+		c.proxyMu.Unlock()
+		return st
+	}
+	target := c.baseURL
+	if target == "" && len(c.candidates) > 0 {
+		target = c.candidates[0]
+	}
+	st := Probe8111ProxyHealth(target)
+	c.proxyMu.Lock()
+	c.proxyCheck = st
+	c.proxyMu.Unlock()
+	return st
+}
+
+func (c *Client) GetProxyCheck() ProxyCheckStatus {
+	c.proxyMu.RLock()
+	defer c.proxyMu.RUnlock()
+	return c.proxyCheck
+}
+
 func (c *Client) Start() {
+	if !c.mockMode {
+		c.RunProxySelfCheck()
+	}
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
@@ -403,10 +712,25 @@ func (c *Client) Stop() {
 	c.wg.Wait()
 }
 
+func (c *Client) GetStateJSON() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.stateJSON) == 0 {
+		raw, _ := json.Marshal(c.state)
+		return raw
+	}
+	cp := make([]byte, len(c.stateJSON))
+	copy(cp, c.stateJSON)
+	return cp
+}
+
 func (c *Client) GetState() map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	raw, _ := json.Marshal(c.state)
+	raw := c.stateJSON
+	if len(raw) == 0 {
+		raw, _ = json.Marshal(c.state)
+	}
 	var out map[string]any
 	_ = json.Unmarshal(raw, &out)
 	return out
@@ -444,6 +768,7 @@ func (c *Client) RefreshMatch() {
 	c.state["matched_map_id"] = mr.MatchedID
 	c.state["match_type"] = mr.MatchType
 	c.state["candidates"] = mr.Candidates
+	c.publishStateLocked()
 	c.mu.Unlock()
 }
 
@@ -461,12 +786,52 @@ func (c *Client) markOK(name string) {
 	ts := float64(time.Now().UnixNano()) / 1e9
 	c.lastOkWall[name] = &ts
 	c.lastError[name] = nil
+	if name == "map_info" || name == "map_obj" {
+		c.proxyErrStreak = 0
+		c.proxyMu.Lock()
+		if c.proxyCheck.ProxySuspected {
+			c.proxyCheck = ProxyCheckStatus{
+				Status:    "ok",
+				Target:    c.baseURL,
+				CheckedAt: ts,
+			}
+		}
+		c.proxyMu.Unlock()
+	}
 	if hadErr {
 		c.logThrottled(name+":ok", fmt.Sprintf("[WT-8111] %s 已恢复正常", name), 5*time.Second)
 	}
 }
 
 func (c *Client) markError(name string, err error, page string) {
+	if errors.Is(err, errEmptyBody) || errors.Is(err, errBrokenJSON) {
+		// Steam++ / proxy noise: never reach stderr, never spam the console.
+		msg := "空响应，已静默跳过该帧（复用上一帧缓存）"
+		reason := "empty_body"
+		status := "empty_response"
+		if errors.Is(err, errBrokenJSON) {
+			msg = "残缺 JSON，已静默跳过该帧（复用上一帧缓存）"
+			reason = "broken_json"
+			status = "proxy_suspected"
+		}
+		c.lastError[name] = &msg
+		if name == "map_info" || name == "map_obj" {
+			c.proxyErrStreak++
+			if c.proxyErrStreak >= 3 {
+				c.proxyMu.Lock()
+				c.proxyCheck = ProxyCheckStatus{
+					Status:         status,
+					ProxySuspected: true,
+					Reason:         reason,
+					Message:        proxyWarnMessage,
+					Target:         c.baseURL,
+					CheckedAt:      float64(time.Now().UnixNano()) / 1e9,
+				}
+				c.proxyMu.Unlock()
+			}
+		}
+		return
+	}
 	msg := err.Error()
 	if len(msg) > 300 {
 		msg = msg[:300]
@@ -475,7 +840,72 @@ func (c *Client) markError(name string, err error, page string) {
 		msg = fmt.Sprintf("GET %s -> %s", page, msg)
 	}
 	c.lastError[name] = &msg
+	if c.hostOffline || isHostOfflineErr(err) {
+		return
+	}
 	c.logThrottled(name+":err", fmt.Sprintf("[WT-8111] %s 请求失败: %s", name, msg), 5*time.Second)
+}
+
+func isHostOfflineErr(err error) bool {
+	if err == nil || errors.Is(err, errEmptyBody) || errors.Is(err, errBrokenJSON) {
+		return false
+	}
+	var se httpStatusError
+	if errors.As(err, &se) {
+		return false
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "connection refused") ||
+		strings.Contains(low, "connectex") ||
+		strings.Contains(low, "no connection could be made") ||
+		strings.Contains(low, "actively refused")
+}
+
+func (c *Client) markHostOffline(now time.Time) {
+	if !c.hostOffline {
+		c.hostOffline = true
+		c.hostOfflineSince = now
+		fmt.Fprintf(os.Stderr, "[WT-8111] 8111 端口离线（游戏未运行或已退出），静默等待重新连接...\n")
+	}
+}
+
+func (c *Client) markHostOnline(base string, elapsedMs int64) {
+	if c.hostOffline {
+		c.hostOffline = false
+		c.hostOfflineSince = time.Time{}
+		fmt.Printf("[WT-8111] 8111 端口已恢复连接: %s (%d ms)\n", base, elapsedMs)
+	}
+}
+
+// sourceFailHint is the exact wording the frontend status bar shows once the
+// 8111 link has been dead long enough to look like a proxy/Steam++ block.
+const sourceFailHint = "8111 端口无数据或被拦截（若开 Steam++ / 代理请关闭系统代理模式或绕过 127.0.0.1）"
+
+// noteFrameFailure counts one dead 8111 polling frame.
+func (c *Client) noteFrameFailure() {
+	if c.frameFailSince.IsZero() {
+		c.frameFailSince = time.Now()
+	}
+	c.frameFailCount++
+}
+
+// noteFrameOK resets the dead-link streak as soon as one frame arrives.
+func (c *Client) noteFrameOK() {
+	c.frameFailSince = time.Time{}
+	c.frameFailCount = 0
+}
+
+// sourceAlert returns the operator-facing warning, or nil while data flows.
+// Threshold: more than 2 s of continuous failure (≈16 dead frames at the
+// default 8 Hz poll rate; standby polls slower, so also accept >=2 frames).
+func (c *Client) sourceAlert() any {
+	if c.frameFailSince.IsZero() || c.frameFailCount < 2 {
+		return nil
+	}
+	if time.Since(c.frameFailSince) <= 2*time.Second {
+		return nil
+	}
+	return sourceFailHint
 }
 
 func (c *Client) ageSec(name string) (float64, bool) {
@@ -544,9 +974,13 @@ func (c *Client) noteGeneration(gen any) {
 }
 
 func (c *Client) standbyState() map[string]any {
+	now := time.Now()
 	return map[string]any{
-		"status":         "standby",
-		"mock_mode":      c.mockMode,
+		"status":          "standby",
+		"in_match":        false,
+		"overlay_standby": true,
+		"mock_mode":       c.mockMode,
+		"game_offline":   c.hostOffline,
 		"map_generation": nil,
 		"map_signature":  "",
 		"map_info":       nil,
@@ -556,27 +990,79 @@ func (c *Client) standbyState() map[string]any {
 		"candidates":     []any{},
 		"objects":        []any{},
 		"telemetry":      emptyTelemetry(),
-		"timestamp":      float64(time.Now().UnixNano()) / 1e9,
+		"timestamp":      float64(now.UnixNano()) / 1e9,
 		"freshness":      c.freshness(),
 		"match":          c.matchInfo(),
 		"source_host":    c.baseURL,
+		"source_alert":   c.sourceAlert(),
+		"lifecycle":      c.fsm.Snapshot(now),
+		"hud_events": map[string]any{
+			"recent_ally_deaths": c.fsm.RecentAllyDeaths,
+			"hud_kills":          c.fsm.HudKills,
+			"hud_result":         c.fsm.HudResult,
+		},
+		"matched_layout":     store.MatchedLayout{Mode: "unknown", Label: "未知布局"},
+		"proxy_check":        c.GetProxyCheck(),
+		"map_view_signature": "",
+		"map_img_version":    c.mapImgVersion,
+		"map_img_crop":       []float64{0, 0, 1, 1},
+		"is_ground_scale":    false,
+		"tactical_danger":    c.danger.Snapshot(now),
+		"air_envelope":       nil,
 	}
+}
+
+func (c *Client) evaluateViewportCrop(curBounds MapBounds, hasBounds bool, sig string) {
+	if !hasBounds || sig == "" {
+		c.mapImgCrop = FullMapCrop
+		return
+	}
+	if c.airBounds == nil || curBounds.Width() > c.airBounds.Width()*1.25 {
+		b := curBounds
+		c.airBounds = &b
+		c.airImgSig = sig
+		c.mapImgCrop = FullMapCrop
+		return
+	}
+	if c.airBounds != nil && c.airImgSig != "" && sig == c.airImgSig && curBounds.Width() < c.airBounds.Width()*0.85 {
+		if crop, ok := ComputeNormalizedCrop(*c.airBounds, curBounds); ok {
+			c.mapImgCrop = crop
+			return
+		}
+	}
+	c.mapImgCrop = FullMapCrop
 }
 
 func (c *Client) setStandby() {
 	c.cachedMapInfo = nil
 	c.cachedRawObjects = nil
 	c.cachedTelemetry = emptyTelemetry()
+	c.telLastHttpOK = true
+	c.indLastHttpOK = false
+	c.stLastHttpOK = false
+	c.mapObjLastHttpOK = false
 	c.nextIndicatorsAt = time.Time{}
+
+	c.danger.Reset()
+	if c.flight != nil {
+		c.flight.Reset()
+	}
 
 	c.mu.Lock()
 	c.cachedGeneration = nil
 	c.cachedImgBytes = nil
 	c.cachedSignature = ""
 	c.cachedInfoKey = ""
+	c.cachedMatchKey = ""
+	c.cachedMatchRes = store.MatchResult{}
 	c.imgFetchedAt = time.Time{}
 	c.nextImgRetryAt = time.Time{}
+	c.lastViewSig = ""
+	c.airBounds = nil
+	c.airImgSig = ""
+	c.mapImgCrop = FullMapCrop
 	c.state = c.standbyState()
+	c.publishStateLocked()
 	c.mu.Unlock()
 }
 
@@ -596,15 +1082,43 @@ func (c *Client) pickHost() (string, error) {
 	errs := []string{}
 	for _, base := range c.candidates {
 		started := time.Now()
-		req, _ := http.NewRequest("GET", base+"/map_info.json", nil)
+		// LAN fallbacks get a tighter deadline: a firewalled peer that silently
+		// drops 8111 must never stall the polling loop for seconds.
+		ctx := context.Background()
+		cancel := func() {}
+		if !isLoopbackBase(base) {
+			ctx, cancel = context.WithTimeout(ctx, 600*time.Millisecond)
+		}
+		req, _ := http.NewRequestWithContext(ctx, "GET", base+"/map_info.json", nil)
 		req.Header.Set("Accept", "application/json")
 		resp, err := c.probeClient.Do(req)
 		if err != nil {
+			cancel()
 			errs = append(errs, fmt.Sprintf("%s -> %v", base, err))
 			continue
 		}
-		_, _ = io.CopyN(io.Discard, resp.Body, 2048)
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 16384))
 		_ = resp.Body.Close()
+		cancel() // only after the body is fully read
+		if readErr != nil {
+			errs = append(errs, fmt.Sprintf("%s -> %v", base, readErr))
+			continue
+		}
+		if resp.StatusCode >= 400 {
+			errs = append(errs, fmt.Sprintf("%s -> HTTP %d", base, resp.StatusCode))
+			continue
+		}
+		// A 200 with an empty or non-JSON body is what Steam++ / accelerator
+		// local reverse proxies return: treat it as "not this address".
+		trimmed := bytes.TrimSpace(body)
+		if len(trimmed) == 0 {
+			errs = append(errs, fmt.Sprintf("%s -> 空响应（疑似被代理拦截）", base))
+			continue
+		}
+		if !json.Valid(trimmed) {
+			errs = append(errs, fmt.Sprintf("%s -> 非 JSON 响应（疑似被代理拦截）", base))
+			continue
+		}
 
 		elapsedMs := time.Since(started).Milliseconds()
 		if base != c.baseURL {
@@ -613,7 +1127,7 @@ func (c *Client) pickHost() (string, error) {
 		c.baseURL = base
 		c.hostOkAt = time.Now()
 		c.hostError = ""
-		c.logThrottled("host:ok", fmt.Sprintf("[WT-8111] 8111 已连接: %s (%d ms)", base, elapsedMs), 5*time.Second)
+		c.markHostOnline(base, elapsedMs)
 		return base, nil
 	}
 
@@ -623,7 +1137,7 @@ func (c *Client) pickHost() (string, error) {
 	}
 	c.hostError = msg
 	c.nextProbeAt = time.Now().Add(2 * time.Second)
-	c.logThrottled("host:fail", "[WT-8111] "+msg, 2*time.Second)
+	c.markHostOffline(time.Now())
 	return "", fmt.Errorf("%s", msg)
 }
 
@@ -636,26 +1150,59 @@ func (e httpStatusError) Error() string {
 	return fmt.Sprintf("HTTP %d on %s", e.code, e.path)
 }
 
-func (c *Client) fetchBytes(path string) ([]byte, error) {
-	base, err := c.pickHost()
-	if err != nil {
-		return nil, err
-	}
+func (c *Client) fetchBytesFrom(base, path string) ([]byte, error) {
 	req, _ := http.NewRequest("GET", base+path, nil)
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Cache-Control", "no-cache")
 	req.Header.Set("Pragma", "no-cache")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		c.hostOkAt = time.Time{}
 		return nil, err
 	}
 	defer resp.Body.Close()
-	c.hostOkAt = time.Now()
 	if resp.StatusCode >= 400 {
 		return nil, httpStatusError{code: resp.StatusCode, path: path}
 	}
 	return io.ReadAll(resp.Body)
+}
+
+func (c *Client) fetchJSONFrom(base, path string, target any) error {
+	raw, err := c.fetchBytesFrom(base, path)
+	if err != nil {
+		return err
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return errEmptyBody
+	}
+	if err := json.Unmarshal(trimmed, target); err != nil {
+		return fmt.Errorf("%w: %v", errBrokenJSON, err)
+	}
+	return nil
+}
+
+func (c *Client) fetchBytes(path string) ([]byte, error) {
+	base, err := c.pickHost()
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.fetchBytesFrom(base, path)
+	if err != nil {
+		var se httpStatusError
+		if !errors.As(err, &se) {
+			c.hostOkAt = time.Time{}
+			if isHostOfflineErr(err) {
+				c.markHostOffline(time.Now())
+			}
+		} else {
+			c.hostOkAt = time.Now()
+			c.markHostOnline(base, 0)
+		}
+		return nil, err
+	}
+	c.hostOkAt = time.Now()
+	c.markHostOnline(base, 0)
+	return data, nil
 }
 
 func (c *Client) fetchJSON(path string, target any) error {
@@ -663,7 +1210,14 @@ func (c *Client) fetchJSON(path string, target any) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(raw, target)
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return errEmptyBody
+	}
+	if err := json.Unmarshal(trimmed, target); err != nil {
+		return fmt.Errorf("%w: %v", errBrokenJSON, err)
+	}
+	return nil
 }
 
 func (c *Client) speedFactor(army string) float64 {
@@ -677,25 +1231,121 @@ func (c *Client) speedFactor(army string) float64 {
 	return c.cfg.GroundSpeedMultiplier
 }
 
+func (c *Client) fetchHudMsg() (*HudMsgResponse, bool) {
+	if c.mock != nil {
+		return &HudMsgResponse{}, true
+	}
+	path := fmt.Sprintf("/hudmsg?lastEvt=%d&lastDmg=%d", c.fsm.LastEvtID, c.fsm.LastDmgID)
+	var resp HudMsgResponse
+	if err := c.fetchJSON(path, &resp); err != nil {
+		return nil, false
+	}
+	return &resp, true
+}
+
 func (c *Client) extractTelemetry() map[string]any {
+	var indicators map[string]any
+	var st map[string]any
+	if c.mock != nil {
+		indicators = c.mock.GetIndicators()
+		c.indLastHttpOK = true
+		c.stLastHttpOK = false
+		c.telLastHttpOK = true
+	} else {
+		indErr := c.fetchJSON("/indicators", &indicators)
+		if indErr != nil {
+			c.markError("indicators", indErr, "/indicators")
+		}
+		stErr := c.fetchJSON("/state", &st)
+		c.indLastHttpOK = indErr == nil
+		c.stLastHttpOK = stErr == nil
+		c.telLastHttpOK = c.indLastHttpOK || c.stLastHttpOK
+	}
+	c.cachedIndicators = indicators
+	c.cachedStateData = st
+	return c.buildTelemetry(indicators, st)
+}
+
+func computeMapObjFreezeSignature(objs []map[string]any) string {
+	parts := make([]string, 0, len(objs))
+	for _, o := range objs {
+		if o == nil {
+			continue
+		}
+		typ, _ := o["type"].(string)
+		icon, _ := o["icon"].(string)
+		r, g, b, _ := parseRGB(o)
+		x, _ := toFloat(o["x"])
+		y, _ := toFloat(o["y"])
+		dx, _ := toFloat(o["dx"])
+		dy, _ := toFloat(o["dy"])
+		sx, _ := toFloat(o["sx"])
+		sy, _ := toFloat(o["sy"])
+		ex, _ := toFloat(o["ex"])
+		ey, _ := toFloat(o["ey"])
+		parts = append(parts, fmt.Sprintf("%s|%s|%d,%d,%d|%.4f,%.4f|%.4f,%.4f|%.4f,%.4f|%.4f,%.4f",
+			typ, icon, r, g, b, x, y, dx, dy, sx, sy, ex, ey))
+	}
+	sort.Strings(parts)
+	return fmt.Sprintf("n=%d|%s", len(parts), strings.Join(parts, ";"))
+}
+
+func (c *Client) pollMissionStatus(base string, now time.Time) {
+	if base == "" || now.Before(c.nextMissionAt) {
+		return
+	}
+	c.nextMissionAt = now.Add(1 * time.Second)
+	raw, err := c.fetchBytesFrom(base, "/mission.json")
+	if err != nil {
+		c.cachedMissionHttpOK = false
+		return
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("{}")) || bytes.Equal(trimmed, []byte("null")) {
+		c.cachedMissionHttpOK = true
+		c.cachedMissionEmpty = true
+		c.cachedMissionStatus = ""
+		return
+	}
+	var m map[string]any
+	if err := json.Unmarshal(trimmed, &m); err != nil {
+		c.cachedMissionHttpOK = false
+		return
+	}
+	if len(m) == 0 {
+		c.cachedMissionHttpOK = true
+		c.cachedMissionEmpty = true
+		c.cachedMissionStatus = ""
+		return
+	}
+	topStatus, _ := m["status"].(string)
+	c.cachedMissionHttpOK = true
+	c.cachedMissionEmpty = false
+	c.cachedMissionStatus = strings.ToLower(strings.TrimSpace(topStatus))
+}
+
+func (c *Client) buildTelemetry(indicators, st map[string]any) map[string]any {
 	var speedKmh any
 	var gear any
 	var army any
 	var vehicleType any
 	var rawUsed any
 	var factorUsed any
+	var altitudeM any
+	var climbMps any
+	var iasKmh any
+	var tasKmh any
+	var mach any
+	var throttlePct any
+	var collectivePct any
+	var rpm any
+	var headingDeg any
+	indicatorsValid := false
+	stateValid := false
 	valid := false
 
-	var indicators map[string]any
-	if c.mock != nil {
-		indicators = c.mock.GetIndicators()
-	} else {
-		if err := c.fetchJSON("/indicators", &indicators); err != nil {
-			c.markError("indicators", err, "/indicators")
-		}
-	}
-
 	if v, ok := indicators["valid"].(bool); ok && v {
+		indicatorsValid = true
 		valid = true
 		army = indicators["army"]
 		gear = indicators["gear"]
@@ -707,25 +1357,75 @@ func (c *Client) extractTelemetry() map[string]any {
 			rawUsed = math.Abs(rawSpd)
 			factorUsed = factor
 		}
+		if alt, ok := toFloat(indicators["altitude_hour"]); ok {
+			altitudeM = math.Round(alt)
+		} else if alt2, ok := toFloat(indicators["radio_altitude"]); ok && alt2 >= 0 && alt2 <= maxValidRadioAltM {
+			altitudeM = math.Round(alt2)
+		}
+		if cl, ok := toFloat(indicators["vario"]); ok {
+			climbMps = math.Round(cl*10) / 10
+		}
+		if cp, ok := toFloat(indicators["compass"]); ok {
+			headingDeg = math.Round(cp)
+		}
+		if r, ok := toFloat(indicators["rpm"]); ok {
+			rpm = math.Round(r)
+		}
+		if col, ok := toFloat(indicators["collective"]); ok {
+			collectivePct = math.Round(col)
+		} else if col2, ok := toFloat(indicators["prop_pitch"]); ok {
+			collectivePct = math.Round(col2)
+		}
+		if thr, ok := toFloat(indicators["throttle"]); ok {
+			if thr <= 1.5 {
+				throttlePct = math.Round(thr * 100)
+			} else {
+				throttlePct = math.Round(thr)
+			}
+		}
 	}
 
-	if speedKmh == nil && c.mock == nil {
-		var st map[string]any
-		if err := c.fetchJSON("/state", &st); err == nil {
-			if v, ok := st["valid"].(bool); ok && v {
-				armyStr, _ := army.(string)
-				for _, k := range []string{"IAS, km/h", "TAS, km/h", "speed"} {
-					if val, ok := toFloat(st[k]); ok {
-						factor := 1.0
-						if k == "speed" {
-							factor = c.speedFactor(armyStr)
-						}
-						speedKmh = int(math.Round(math.Abs(val) * factor))
-						rawUsed = math.Abs(val)
-						factorUsed = factor
-						valid = true
-						break
+	if v, ok := st["valid"].(bool); ok && v {
+		stateValid = true
+		valid = true
+	}
+
+	if stateValid && st != nil {
+		if alt, ok := toFloat(st["H, m"]); ok {
+			altitudeM = math.Round(alt)
+		}
+		if cl, ok := toFloat(st["Vy, m/s"]); ok {
+			climbMps = math.Round(cl*10) / 10
+		}
+		if v, ok := toFloat(st["IAS, km/h"]); ok {
+			iasKmh = int(math.Round(math.Abs(v)))
+		}
+		if v, ok := toFloat(st["TAS, km/h"]); ok {
+			tasKmh = int(math.Round(math.Abs(v)))
+		}
+		if m, ok := toFloat(st["M"]); ok {
+			mach = math.Round(m*100) / 100
+		}
+		if thr, ok := toFloat(st["throttle 1, %"]); ok {
+			throttlePct = math.Round(thr)
+		} else if thr2, ok := toFloat(st["throttle, %"]); ok {
+			throttlePct = math.Round(thr2)
+		}
+		if r, ok := toFloat(st["RPM 1"]); ok && rpm == nil {
+			rpm = math.Round(r)
+		}
+		if speedKmh == nil {
+			armyStr, _ := army.(string)
+			for _, k := range []string{"IAS, km/h", "TAS, km/h", "speed"} {
+				if val, ok := toFloat(st[k]); ok {
+					factor := 1.0
+					if k == "speed" {
+						factor = c.speedFactor(armyStr)
 					}
+					speedKmh = int(math.Round(math.Abs(val) * factor))
+					rawUsed = math.Abs(val)
+					factorUsed = factor
+					break
 				}
 			}
 		}
@@ -746,16 +1446,149 @@ func (c *Client) extractTelemetry() map[string]any {
 		}
 	}
 
-	return map[string]any{
-		"valid":          valid,
-		"speed_kmh":      speedKmh,
-		"speed_raw":      rawUsed,
-		"speed_raw_unit": rawUnit,
-		"speed_factor":   factorUsed,
-		"gear":           gear,
-		"army":           army,
-		"vehicle_type":   vehicleType,
+	tel := map[string]any{
+		"valid":            valid,
+		"indicators_valid": indicatorsValid,
+		"state_valid":      stateValid,
+		"speed_kmh":        speedKmh,
+		"speed_raw":        rawUsed,
+		"speed_raw_unit":   rawUnit,
+		"speed_factor":     factorUsed,
+		"gear":             gear,
+		"army":             army,
+		"vehicle_type":     vehicleType,
+		"altitude_m":       altitudeM,
+		"climb_mps":        climbMps,
+		"ias_kmh":          iasKmh,
+		"tas_kmh":          tasKmh,
+		"mach":             mach,
+		"throttle_pct":     throttlePct,
+		"collective_pct":   collectivePct,
+		"rpm":              rpm,
+		"heading_deg":      headingDeg,
 	}
+	applyFuelAndTempTelemetry(tel, indicators, st)
+	_, isNuke, isUAV := DetectVehicleSubMode(indicators, st, nil, tel)
+	tel["is_nuke"] = isNuke
+	tel["is_uav"] = isUAV
+	return tel
+}
+
+func maxFloatFromKeys(src map[string]any, keys []string) (float64, bool) {
+	if src == nil {
+		return 0, false
+	}
+	found := false
+	maxVal := 0.0
+	for _, k := range keys {
+		if v, ok := toFloat(src[k]); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+			if !found || v > maxVal {
+				maxVal = v
+				found = true
+			}
+		}
+	}
+	return maxVal, found
+}
+
+func applyFuelAndTempTelemetry(tel, indicators, st map[string]any) {
+	var fuelKg, fuelMaxKg, fuelPct any
+	fuelLow := false
+
+	var curFuel, maxFuel float64
+	hasCurFuel := false
+	hasMaxFuel := false
+
+	if st != nil {
+		if v, ok := toFloat(st["Mfuel, kg"]); ok {
+			curFuel = v
+			hasCurFuel = true
+		}
+		if v, ok := toFloat(st["Mfuel0, kg"]); ok {
+			maxFuel = v
+			hasMaxFuel = true
+		}
+	}
+	if !hasCurFuel && indicators != nil {
+		if v, ok := toFloat(indicators["fuel"]); ok {
+			curFuel = v
+			hasCurFuel = true
+		}
+	}
+	if !hasMaxFuel && indicators != nil {
+		if v, ok := toFloat(indicators["fuel1"]); ok {
+			maxFuel = v
+			hasMaxFuel = true
+		}
+	}
+
+	if hasCurFuel {
+		fuelKg = math.Round(curFuel*10) / 10
+	}
+	if hasMaxFuel {
+		fuelMaxKg = math.Round(maxFuel*10) / 10
+	}
+	if hasCurFuel && hasMaxFuel && maxFuel > 0 {
+		pct := (curFuel / maxFuel) * 100.0
+		if pct < 0 {
+			pct = 0
+		} else if pct > 100 {
+			pct = 100
+		}
+		pctRounded := math.Round(pct*10) / 10
+		fuelPct = pctRounded
+		fuelLow = pctRounded <= 15.0
+	}
+
+	waterKeys := []string{"water temp, C", "water temp 1, C", "water temp 2, C", "water temp 3, C", "water temp 4, C"}
+	oilKeys := []string{"oil temp, C", "oil temp 1, C", "oil temp 2, C", "oil temp 3, C", "oil temp 4, C"}
+	engKeys := []string{"engine temp, C", "engine temp 1, C", "engine temp 2, C", "engine temp 3, C", "engine temp 4, C"}
+
+	waterVal, hasWater := maxFloatFromKeys(st, waterKeys)
+	if !hasWater {
+		waterVal, hasWater = maxFloatFromKeys(indicators, []string{"water_temperature"})
+	}
+	oilVal, hasOil := maxFloatFromKeys(st, oilKeys)
+	if !hasOil {
+		oilVal, hasOil = maxFloatFromKeys(indicators, []string{"oil_temperature"})
+	}
+	engVal, hasEng := maxFloatFromKeys(st, engKeys)
+	if !hasEng {
+		engVal, hasEng = maxFloatFromKeys(indicators, []string{"head_temperature"})
+	}
+
+	var waterTempC, oilTempC, engineTempC any
+	if hasWater {
+		waterTempC = math.Round(waterVal*10) / 10
+	}
+	if hasOil {
+		oilTempC = math.Round(oilVal*10) / 10
+	}
+	if hasEng {
+		engineTempC = math.Round(engVal*10) / 10
+	}
+
+	overheat := false
+	if hasWater && waterVal >= 108.0 {
+		overheat = true
+	}
+	if hasOil && oilVal >= 110.0 {
+		overheat = true
+	}
+	if hasEng {
+		if (!hasWater && engVal >= 860.0) || (hasWater && engVal >= 250.0) {
+			overheat = true
+		}
+	}
+
+	tel["fuel_kg"] = fuelKg
+	tel["fuel_max_kg"] = fuelMaxKg
+	tel["fuel_pct"] = fuelPct
+	tel["fuel_low"] = fuelLow
+	tel["water_temp_c"] = waterTempC
+	tel["oil_temp_c"] = oilTempC
+	tel["engine_temp_c"] = engineTempC
+	tel["engine_overheat"] = overheat
 }
 
 func mapInfoFingerprint(mi map[string]any) string {
@@ -841,82 +1674,272 @@ func (c *Client) loadImage(gen any, infoKey string) string {
 func (c *Client) pollOnce() bool {
 	now := time.Now()
 
+	needMapInfo := !now.Before(c.nextMapInfoAt)
+	needTel := !now.Before(c.nextIndicatorsAt)
+	needHud := !now.Before(c.nextHudMsgAt)
+
+	var (
+		base    string
+		hostErr error
+	)
+	if c.mock == nil {
+		base, hostErr = c.pickHost()
+	}
+
+	wasActiveHint := false
+	if c.cachedMapInfo != nil {
+		if v, _ := c.cachedMapInfo["valid"].(bool); v {
+			wasActiveHint = true
+		}
+	} else if c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod {
+		wasActiveHint = true
+	}
+
+	var (
+		miRes     map[string]any
+		miErr     error
+		miRan     bool
+		objsRes   []map[string]any
+		objsErr   error
+		objsRan   bool
+		indRes    map[string]any
+		indErr    error
+		stRes     map[string]any
+		stErr     error
+		telRan    bool
+		hudRes    *HudMsgResponse
+		hudPolled bool
+		hudErr    error
+		hudRan    bool
+	)
+
 	if c.mock != nil {
 		c.cachedMapInfo = c.mock.GetMapInfo()
+		c.lastAnyOkAt = now
 		c.markOK("map_info")
-	} else if !now.Before(c.nextMapInfoAt) {
-		c.nextMapInfoAt = now.Add(c.mapInfoInterval)
-		var mi map[string]any
-		if err := c.fetchJSON("/map_info.json", &mi); err != nil {
-			c.markError("map_info", err, "/map_info.json")
+		c.noteFrameOK()
+	} else if hostErr != nil {
+		if needMapInfo {
+			c.nextMapInfoAt = now.Add(c.mapInfoInterval)
+			c.markError("map_info", hostErr, "/map_info.json")
+			c.noteFrameFailure()
+		}
+	} else {
+		var wg sync.WaitGroup
+		if needMapInfo {
+			c.nextMapInfoAt = now.Add(c.mapInfoInterval)
+			miRan = true
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				miErr = c.fetchJSONFrom(base, "/map_info.json", &miRes)
+			}()
+		}
+		if wasActiveHint {
+			objsRan = true
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				objsErr = c.fetchJSONFrom(base, "/map_obj.json", &objsRes)
+			}()
+			if needTel {
+				c.nextIndicatorsAt = now.Add(c.indicatorsInterval)
+				telRan = true
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					indErr = c.fetchJSONFrom(base, "/indicators", &indRes)
+				}()
+				go func() {
+					defer wg.Done()
+					stErr = c.fetchJSONFrom(base, "/state", &stRes)
+				}()
+			}
+		}
+		if needHud && (wasActiveHint || c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod) {
+			c.nextHudMsgAt = now.Add(500 * time.Millisecond)
+			hudRan = true
+			hudPath := fmt.Sprintf("/hudmsg?lastEvt=%d&lastDmg=%d", c.fsm.LastEvtID, c.fsm.LastDmgID)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				var resp HudMsgResponse
+				if err := c.fetchJSONFrom(base, hudPath, &resp); err != nil {
+					hudErr = err
+				} else {
+					hudRes = &resp
+					hudPolled = true
+				}
+			}()
+		}
+		wg.Wait()
+
+		// Update host online/offline state once after concurrent batch
+		anyOK := (miRan && miErr == nil) || (objsRan && objsErr == nil) || (telRan && (indErr == nil || stErr == nil)) || (hudRan && hudErr == nil)
+		if anyOK {
+			c.hostOkAt = time.Now()
+			c.lastAnyOkAt = now
+			c.markHostOnline(base, 0)
 		} else {
-			c.cachedMapInfo = mi
-			c.markOK("map_info")
+			for _, err := range []error{miErr, objsErr, indErr, stErr} {
+				if err != nil && isHostOfflineErr(err) {
+					c.hostOkAt = time.Time{}
+					c.markHostOffline(now)
+					break
+				}
+			}
+		}
+
+		if miRan {
+			if miErr != nil {
+				c.markError("map_info", miErr, "/map_info.json")
+				c.noteFrameFailure()
+			} else {
+				c.cachedMapInfo = miRes
+				c.markOK("map_info")
+				c.noteFrameOK()
+			}
 		}
 	}
 
 	mi := c.cachedMapInfo
 	valid, _ := mi["valid"].(bool)
-	if mi == nil || !valid {
-		c.setStandby()
-		c.nextMapInfoAt = time.Time{}
-		return false
+	linkLost := !c.mockMode && !c.lastAnyOkAt.IsZero() && now.Sub(c.lastAnyOkAt) >= LostLinkExitDuration
+
+	// Path A (Standard hangar/lobby exit): /map_info.json returned HTTP 200 with valid=false.
+	// Note: War Thunder often leaves /indicators returning valid=true stale data in the lobby,
+	// so map_info.valid=false over HTTP 200 is sufficient on its own.
+	explicitExitConfirmed := false
+	explicitExitReason := ""
+	if mi != nil && !valid && (c.mock != nil || (miRan && miErr == nil)) {
+		explicitExitConfirmed = true
+		explicitExitReason = "hangar_exit"
 	}
-	if age, ok := c.ageSec("map_info"); ok && age > c.standbyGrace.Seconds() {
-		c.setStandby()
+
+	// Freeze active match during transient HTTP timeouts/glitches (never clear cachedMapInfo or trigger exit).
+	if (miRan && miErr != nil) && (c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod) && !c.hostOffline && !linkLost {
+		c.mu.Lock()
+		if c.state != nil {
+			c.state["timestamp"] = float64(now.UnixNano()) / 1e9
+			c.state["freshness"] = c.freshness()
+			c.state["source_alert"] = c.sourceAlert()
+			c.publishStateLocked()
+		}
+		c.mu.Unlock()
+		return true
+	}
+
+	if mi == nil || !valid || linkLost {
 		c.nextMapInfoAt = time.Time{}
+		if c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod {
+			if !hudRan && !c.hostOffline && !linkLost && !now.Before(c.nextHudMsgAt) {
+				c.nextHudMsgAt = now.Add(500 * time.Millisecond)
+				hudRes, hudPolled = c.fetchHudMsg()
+			}
+			c.fsm.Step(LifecycleInput{
+				Now:                   now,
+				MapInfoValid:          false,
+				HudResp:               hudRes,
+				HudPolled:             hudPolled,
+				ConfiguredOwner:       c.cfg.PlayerName,
+				HostOffline:           c.hostOffline,
+				HostOfflineSince:      c.hostOfflineSince,
+				ExplicitExitConfirmed: explicitExitConfirmed,
+				ExplicitExitReason:    explicitExitReason,
+				LinkLost:              linkLost,
+			})
+			if c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod {
+				c.danger.SyncSelfDeaths(now, c.fsm.MatchID, c.fsm.DeathEvents)
+				c.mu.Lock()
+				if c.state != nil {
+					c.state["status"] = "active"
+					c.state["in_match"] = true
+					c.state["overlay_standby"] = c.fsm.OverlayHidden
+					c.state["game_offline"] = c.hostOffline
+					c.state["timestamp"] = float64(now.UnixNano()) / 1e9
+					c.state["freshness"] = c.freshness()
+					c.state["source_alert"] = c.sourceAlert()
+					c.state["lifecycle"] = c.fsm.Snapshot(now)
+					c.state["hud_events"] = map[string]any{
+						"recent_ally_deaths": c.fsm.RecentAllyDeaths,
+						"hud_kills":          c.fsm.HudKills,
+						"hud_result":         c.fsm.HudResult,
+					}
+					c.state["proxy_check"] = c.GetProxyCheck()
+					c.state["tactical_danger"] = c.danger.Snapshot(now)
+					c.publishStateLocked()
+				}
+				c.mu.Unlock()
+				return true
+			}
+		}
+		c.setStandby()
 		return false
 	}
 
 	gen := mi["map_generation"]
 	infoKey := mapInfoFingerprint(mi)
-	genChanged := gen != nil && c.cachedGeneration != nil && fmt.Sprintf("%v", gen) != fmt.Sprintf("%v", c.cachedGeneration)
-	boundsChanged := c.cachedInfoKey != "" && infoKey != c.cachedInfoKey
-	mapChanged := genChanged || boundsChanged
+	viewSig := ComputeMapViewSignature(mi)
+	curBounds, hasBounds := ExtractMapBounds(mi)
+	viewChanged := c.lastViewSig != "" && viewSig != c.lastViewSig
+	prevMatchID := c.fsm.MatchID
 
-	c.noteGeneration(gen)
-	if boundsChanged && !genChanged && c.matchSeq > 0 {
-		c.matchSeq++
-		ts := float64(time.Now().UnixNano()) / 1e9
-		c.matchStartedTs = &ts
-	}
-
-	if mapChanged {
+	if viewChanged {
 		c.mu.Lock()
 		c.cachedImgBytes = nil
 		c.cachedSignature = ""
+		c.cachedMatchKey = ""
 		c.mu.Unlock()
 		c.nextImgRetryAt = time.Time{}
 	}
 
-	needImage := len(c.cachedImgBytes) == 0 || mapChanged || (gen == nil && time.Since(c.imgFetchedAt) > 5*time.Second)
+	needImage := len(c.cachedImgBytes) == 0 || viewChanged || (gen == nil && time.Since(c.imgFetchedAt) > 5*time.Second)
 	var sig string
 	if needImage {
+		c.nextImgRetryAt = time.Time{}
 		sig = c.loadImage(gen, infoKey)
+		c.mapImgVersion++
+		c.lastViewSig = viewSig
+		c.evaluateViewportCrop(curBounds, hasBounds, sig)
 	} else {
 		if c.cachedInfoKey == "" {
 			c.cachedInfoKey = infoKey
 		}
+		if c.lastViewSig == "" {
+			c.lastViewSig = viewSig
+		}
 		sig = c.cachedSignature
 	}
 
+	rawObjsOK := false
 	if c.mock != nil {
 		c.cachedRawObjects = c.mock.GetMapObjects()
 		c.markOK("map_obj")
+		c.noteFrameOK()
+		rawObjsOK = true
+	} else if objsRan {
+		if objsErr != nil {
+			c.markError("map_obj", objsErr, "/map_obj.json")
+			c.noteFrameFailure()
+		} else {
+			c.cachedRawObjects = objsRes
+			c.markOK("map_obj")
+			c.noteFrameOK()
+			rawObjsOK = true
+		}
 	} else {
 		var rawObjs []map[string]any
 		if err := c.fetchJSON("/map_obj.json", &rawObjs); err != nil {
 			c.markError("map_obj", err, "/map_obj.json")
-			if age, ok := c.ageSec("map_obj"); !ok || age > c.standbyGrace.Seconds() {
-				c.setStandby()
-				c.nextMapInfoAt = time.Time{}
-				return false
-			}
+			c.noteFrameFailure()
 		} else {
 			c.cachedRawObjects = rawObjs
 			c.markOK("map_obj")
+			c.noteFrameOK()
+			rawObjsOK = true
 		}
 	}
+	c.mapObjLastHttpOK = rawObjsOK
 
 	objs := make([]map[string]any, 0, len(c.cachedRawObjects))
 	for _, o := range c.cachedRawObjects {
@@ -926,7 +1949,29 @@ func (c *Client) pollOnce() bool {
 	}
 
 	var telemetry map[string]any
-	if c.mock != nil || !now.Before(c.nextIndicatorsAt) {
+	if c.mock != nil {
+		c.nextIndicatorsAt = time.Now().Add(c.indicatorsInterval)
+		telemetry = c.extractTelemetry()
+		c.cachedTelemetry = telemetry
+	} else if telRan {
+		if indErr != nil {
+			c.markError("indicators", indErr, "/indicators")
+		} else {
+			c.cachedIndicators = indRes
+		}
+		if stErr == nil {
+			c.cachedStateData = stRes
+		}
+		c.indLastHttpOK = indErr == nil
+		c.stLastHttpOK = stErr == nil
+		if indErr == nil || stErr == nil {
+			c.telLastHttpOK = true
+		} else {
+			c.telLastHttpOK = false
+		}
+		telemetry = c.buildTelemetry(c.cachedIndicators, c.cachedStateData)
+		c.cachedTelemetry = telemetry
+	} else if !now.Before(c.nextIndicatorsAt) {
 		c.nextIndicatorsAt = time.Now().Add(c.indicatorsInterval)
 		telemetry = c.extractTelemetry()
 		c.cachedTelemetry = telemetry
@@ -935,22 +1980,165 @@ func (c *Client) pollOnce() bool {
 	}
 
 	cfg := c.routeStore.Load()
-	mr := store.MatchMapWithImage(sig, c.cachedImgBytes, mi, cfg)
-	if c.mockMode && mr.MatchedID == nil {
-		if mapsRaw, ok := cfg["maps"].(map[string]any); ok {
-			if _, hasMock := mapsRaw["mock_tactical_arena"]; hasMock {
-				id := "mock_tactical_arena"
-				mr.MatchedID = &id
-				mr.MatchType = "exact"
+	matchKey := fmt.Sprintf("%s|%s|%.4f,%.4f,%.4f,%.4f", sig, infoKey, c.mapImgCrop[0], c.mapImgCrop[1], c.mapImgCrop[2], c.mapImgCrop[3])
+	var mr store.MatchResult
+	if c.cachedMatchKey == matchKey && sig != "" {
+		mr = c.cachedMatchRes
+	} else {
+		matchImgBytes := CropImageBytes(c.cachedImgBytes, c.mapImgCrop)
+		mr = store.MatchMapWithImage(sig, matchImgBytes, mi, cfg)
+		if c.mockMode && mr.MatchedID == nil {
+			if mapsRaw, ok := cfg["maps"].(map[string]any); ok {
+				if _, hasMock := mapsRaw["mock_tactical_arena"]; hasMock {
+					id := "mock_tactical_arena"
+					mr.MatchedID = &id
+					mr.MatchType = "exact"
+				}
 			}
 		}
+		c.cachedMatchKey = matchKey
+		c.cachedMatchRes = mr
 	}
+
+	if !hudRan && !now.Before(c.nextHudMsgAt) {
+		c.nextHudMsgAt = now.Add(500 * time.Millisecond)
+		hudRes, hudPolled = c.fetchHudMsg()
+	}
+
+	matchedIDStr := ""
+	if mr.MatchedID != nil {
+		matchedIDStr = *mr.MatchedID
+	}
+
+	// Path B (Explicit mission end) & Path C (Custom lobby 8111 stale-cache freeze fallback)
+	// when /map_info.json still returns stale valid=true in custom battle lobbies.
+	indValid, _ := c.cachedIndicators["valid"].(bool)
+	stValid, _ := c.cachedStateData["valid"].(bool)
+	if c.mock == nil && c.indLastHttpOK && !indValid && c.stLastHttpOK && !stValid {
+		c.pollMissionStatus(base, now)
+		if c.cachedMissionHttpOK && (c.cachedMissionEmpty || c.cachedMissionStatus != "running") {
+			explicitExitConfirmed = true
+			explicitExitReason = "mission_ended"
+		} else if c.mapObjLastHttpOK {
+			if len(c.cachedRawObjects) == 0 {
+				explicitExitConfirmed = true
+				explicitExitReason = "lobby_map_obj_empty"
+			} else {
+				freezeSig := computeMapObjFreezeSignature(c.cachedRawObjects)
+				if freezeSig != c.mapObjFrozenSig || c.mapObjFrozenSince.IsZero() {
+					c.mapObjFrozenSig = freezeSig
+					c.mapObjFrozenSince = now
+				} else if now.Sub(c.mapObjFrozenSince) >= MapObjFrozenExitDuration {
+					explicitExitConfirmed = true
+					explicitExitReason = "lobby_cache_frozen"
+				}
+			}
+		}
+	} else {
+		c.mapObjFrozenSig = ""
+		c.mapObjFrozenSince = time.Time{}
+		c.cachedMissionHttpOK = false
+		c.cachedMissionEmpty = false
+		c.cachedMissionStatus = ""
+	}
+
+	c.fsm.Step(LifecycleInput{
+		Now:                   now,
+		MapInfo:               mi,
+		MapInfoValid:          true,
+		MatchedMapID:          matchedIDStr,
+		MapSignature:          sig,
+		Objects:               objs,
+		Indicators:            c.cachedIndicators,
+		StateData:             c.cachedStateData,
+		Telemetry:             telemetry,
+		HudResp:               hudRes,
+		HudPolled:             hudPolled,
+		ConfiguredOwner:       c.cfg.PlayerName,
+		ExplicitExitConfirmed: explicitExitConfirmed,
+		ExplicitExitReason:    explicitExitReason,
+		TelemetryError:        !c.telLastHttpOK,
+	})
+
+	if c.fsm.State == MatchStandby {
+		c.setStandby()
+		return false
+	}
+
+	// If FSM switched to a genuinely new MatchID mid-stream, refresh map image once
+	if prevMatchID != "" && c.fsm.MatchID != "" && c.fsm.MatchID != prevMatchID {
+		if c.flight != nil {
+			c.flight.Reset()
+		}
+		c.mu.Lock()
+		c.cachedImgBytes = nil
+		c.cachedSignature = ""
+		c.cachedMatchKey = ""
+		c.mu.Unlock()
+		c.nextImgRetryAt = time.Time{}
+		c.airBounds = nil
+		c.airImgSig = ""
+		c.mapImgCrop = FullMapCrop
+		sig = c.loadImage(gen, infoKey)
+		c.mapImgVersion++
+		c.lastViewSig = viewSig
+		c.evaluateViewportCrop(curBounds, hasBounds, sig)
+		mr = store.MatchMapWithImage(sig, CropImageBytes(c.cachedImgBytes, c.mapImgCrop), mi, cfg)
+		c.cachedMatchKey = fmt.Sprintf("%s|%s|%.4f,%.4f,%.4f,%.4f", sig, infoKey, c.mapImgCrop[0], c.mapImgCrop[1], c.mapImgCrop[2], c.mapImgCrop[3])
+		c.cachedMatchRes = mr
+	}
+
+	c.matchSeq = c.fsm.MatchSeq
+	c.matchGen = gen
+	if !c.fsm.StartedAt.IsZero() {
+		ts := float64(c.fsm.StartedAt.UnixNano()) / 1e9
+		c.matchStartedTs = &ts
+	}
+
+	if telemetry != nil {
+		if c.flight != nil {
+			c.flight.EnrichTelemetry(telemetry, c.cachedIndicators, c.cachedStateData, c.fsm.SubMode, c.fsm.MatchID, now)
+		}
+		var headingPtr, speedPtr *float64
+		if h, ok := toFloat(telemetry["heading_deg"]); ok {
+			headingPtr = &h
+		}
+		if s, ok := toFloat(telemetry["speed_kmh"]); ok {
+			speedPtr = &s
+		} else if tas, ok := toFloat(telemetry["tas_kmh"]); ok {
+			speedPtr = &tas
+		}
+		telemetry["nearest_airfield"] = ComputeNearestFriendlyAirfield(objs, mi, headingPtr, speedPtr)
+	}
+
+	c.danger.Step(now, c.fsm.MatchID, mi, objs, c.fsm.RecentAllyDeaths, c.fsm.DeathEvents, c.fsm.State != MatchActive)
+	dangerSnap := c.danger.Snapshot(now)
+
+	var matchedEntry map[string]any
+	if mr.MatchedID != nil {
+		if mapsRaw, ok := cfg["maps"].(map[string]any); ok {
+			matchedEntry, _ = mapsRaw[*mr.MatchedID].(map[string]any)
+		}
+	}
+	layout := store.DetectBattleLayout(mi, objs, matchedEntry)
 	physHint := store.ExtractPhysicalHint(mi)
+
+	var airEnvelope any
+	if c.airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV && telemetry != nil {
+		veh, _ := telemetry["vehicle_type"].(string)
+		ias, _ := toFloat(telemetry["ias_kmh"])
+		tas, _ := toFloat(telemetry["tas_kmh"])
+		mach, _ := toFloat(telemetry["mach"])
+		airEnvelope = c.airEnvelopeFn(veh, ias, tas, mach)
+	}
 
 	c.mu.Lock()
 	c.state = map[string]any{
-		"status":         "active",
-		"mock_mode":      c.mockMode,
+		"status":          "active",
+		"in_match":        true,
+		"overlay_standby": c.fsm.OverlayHidden,
+		"mock_mode":       c.mockMode,
+		"game_offline":   c.hostOffline,
 		"map_generation": gen,
 		"map_signature":  sig,
 		"map_info":       mi,
@@ -960,11 +2148,27 @@ func (c *Client) pollOnce() bool {
 		"candidates":     mr.Candidates,
 		"objects":        objs,
 		"telemetry":      telemetry,
-		"timestamp":      float64(time.Now().UnixNano()) / 1e9,
+		"timestamp":      float64(now.UnixNano()) / 1e9,
 		"freshness":      c.freshness(),
 		"match":          c.matchInfo(),
 		"source_host":    c.baseURL,
+		"source_alert":   c.sourceAlert(),
+		"lifecycle":      c.fsm.Snapshot(now),
+		"hud_events": map[string]any{
+			"recent_ally_deaths": c.fsm.RecentAllyDeaths,
+			"hud_kills":          c.fsm.HudKills,
+			"hud_result":         c.fsm.HudResult,
+		},
+		"matched_layout":     layout,
+		"proxy_check":        c.GetProxyCheck(),
+		"map_view_signature": viewSig,
+		"map_img_version":    c.mapImgVersion,
+		"map_img_crop":       []float64{c.mapImgCrop[0], c.mapImgCrop[1], c.mapImgCrop[2], c.mapImgCrop[3]},
+		"is_ground_scale":    IsGroundScale(mi),
+		"tactical_danger":    dangerSnap,
+		"air_envelope":       airEnvelope,
 	}
+	c.publishStateLocked()
 	c.mu.Unlock()
 	return true
 }

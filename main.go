@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -23,11 +24,15 @@ import (
 	"syscall"
 	"time"
 
+	"wt-tactical-map/internal/aihub"
+	"wt-tactical-map/internal/airloadout"
 	"wt-tactical-map/internal/history"
 	"wt-tactical-map/internal/hotkeys"
 	"wt-tactical-map/internal/mock"
 	"wt-tactical-map/internal/netprobe"
+	"wt-tactical-map/internal/overlay"
 	"wt-tactical-map/internal/store"
+	"wt-tactical-map/internal/uistate"
 	"wt-tactical-map/internal/wtclient"
 )
 
@@ -67,8 +72,12 @@ type serverCtx struct {
 	appCfg       wtclient.AppConfig
 	routeStore   *store.RouteStore
 	historyStore *history.Store
+	aiHub        *aihub.Hub
+	airLoadouts  *airloadout.Store
 	wtClient     *wtclient.Client
 	targetCtrl   *hotkeys.TargetControlQueue
+	overlayMgr   *overlay.Manager
+	uiStore      *uistate.Store
 	devMode      bool
 	baseDir      string
 	httpClient   *http.Client
@@ -328,6 +337,11 @@ func (s *serverCtx) serveWebAsset(w http.ResponseWriter, r *http.Request, relPat
 }
 
 func (s *serverCtx) resolvePresetMapImage(mapID string) ([]byte, string, string, bool) {
+	// map_id arrives from the HTTP query string; it must stay a plain segment
+	// before it is ever concatenated into a filesystem path.
+	if !store.SafeMapID(mapID) {
+		return nil, "", "", false
+	}
 	cfg := s.routeStore.Load()
 	mapsRaw, _ := cfg["maps"].(map[string]any)
 	entry, _ := mapsRaw[mapID].(map[string]any)
@@ -341,7 +355,10 @@ func (s *serverCtx) resolvePresetMapImage(mapID string) ([]byte, string, string,
 		{".jpeg", "image/jpeg"},
 		{".webp", "image/webp"},
 	} {
-		cand := filepath.Join(s.routeStore.MapsDir, mapID+pair.ext)
+		cand, ok := store.SafeJoinWithin(s.routeStore.MapsDir, mapID+pair.ext)
+		if !ok {
+			continue
+		}
 		if data, err := os.ReadFile(cand); err == nil && len(data) > 0 {
 			return data, pair.mime, makeStrongETag(data), true
 		}
@@ -391,7 +408,10 @@ func (s *serverCtx) resolvePresetMapImage(mapID string) ([]byte, string, string,
 		{".jpeg", "image/jpeg"},
 		{".png", "image/png"},
 	} {
-		cacheFile := filepath.Join(cacheDir, mapID+pair.ext)
+		cacheFile, ok := store.SafeJoinWithin(cacheDir, mapID+pair.ext)
+		if !ok {
+			continue
+		}
 		if data, err := os.ReadFile(cacheFile); err == nil && len(data) > 0 {
 			if hasBaseURL && len(data) < 150*1024 {
 				_ = os.Remove(cacheFile)
@@ -456,9 +476,10 @@ func (s *serverCtx) resolvePresetMapImage(mapID string) ([]byte, string, string,
 			}
 			if hasBaseURL || len(data) >= 150*1024 {
 				_ = os.MkdirAll(cacheDir, 0o755)
-				tmpCache := filepath.Join(cacheDir, mapID+ext+".tmp")
-				if os.WriteFile(tmpCache, data, 0o644) == nil {
-					_ = os.Rename(tmpCache, filepath.Join(cacheDir, mapID+ext))
+				cacheTarget, okTarget := store.SafeJoinWithin(cacheDir, mapID+ext)
+				tmpCache, okTmp := store.SafeJoinWithin(cacheDir, mapID+ext+".tmp")
+				if okTarget && okTmp && os.WriteFile(tmpCache, data, 0o644) == nil {
+					_ = os.Rename(tmpCache, cacheTarget)
 				}
 			}
 			etag := makeStrongETag(data)
@@ -575,6 +596,10 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		switch {
 		case path == "/api/state":
+			if raw := s.wtClient.GetStateJSON(); len(raw) > 0 && bytes.Contains(raw, []byte(`"ui_defaults"`)) {
+				writeCachedBytes(w, r, http.StatusOK, "application/json; charset=utf-8", raw, nil, "", "no-store", true)
+				return
+			}
 			st := s.wtClient.GetState()
 			st["ui_defaults"] = map[string]any{
 				"poll_hz":             s.appCfg.PollHz,
@@ -585,6 +610,12 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				"player_trail_length": s.appCfg.PlayerTrailLength,
 			}
 			st["target_control"] = s.targetCtrl.Snapshot()
+			if s.overlayMgr != nil {
+				st["overlay"] = s.overlayMgr.Snapshot()
+			}
+			if s.uiStore != nil {
+				st["ui_state"] = s.uiStore.Snapshot()
+			}
 			lanURLs, lanEntries := s.getNetworkInfo(false)
 			st["network"] = map[string]any{
 				"listen_host": s.listenHost,
@@ -595,9 +626,114 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, r, http.StatusOK, st)
 			return
 
+		case path == "/api/stream":
+			flusher, ok := w.(http.Flusher)
+			if !ok {
+				writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("Connection", "keep-alive")
+			w.Header().Set("X-Accel-Buffering", "no")
+
+			_, ch, latest, cancel := s.wtClient.Hub().Subscribe()
+			defer cancel()
+
+			var uiCh <-chan []byte
+			var latestUI []byte
+			var uiCancel func()
+			if s.uiStore != nil {
+				_, uiCh, latestUI, uiCancel = s.uiStore.Subscribe()
+				defer uiCancel()
+			}
+
+			writeFrame := func(frame wtclient.StateFrame) bool {
+				if len(frame.JSON) == 0 {
+					return true
+				}
+				if _, err := w.Write([]byte("event: state\ndata: ")); err != nil {
+					return false
+				}
+				if _, err := w.Write(frame.JSON); err != nil {
+					return false
+				}
+				if _, err := w.Write([]byte("\n\n")); err != nil {
+					return false
+				}
+				flusher.Flush()
+				return true
+			}
+
+			writeUIStateFrame := func(raw []byte) bool {
+				if len(raw) == 0 {
+					return true
+				}
+				if _, err := w.Write([]byte("event: ui_state\ndata: ")); err != nil {
+					return false
+				}
+				if _, err := w.Write(raw); err != nil {
+					return false
+				}
+				if _, err := w.Write([]byte("\n\n")); err != nil {
+					return false
+				}
+				flusher.Flush()
+				return true
+			}
+
+			if len(latest.JSON) > 0 {
+				if !writeFrame(latest) {
+					return
+				}
+			}
+			if len(latestUI) > 0 {
+				if !writeUIStateFrame(latestUI) {
+					return
+				}
+			}
+
+			ticker := time.NewTicker(15 * time.Second)
+			defer ticker.Stop()
+			ctx := r.Context()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case frame, open := <-ch:
+					if !open {
+						return
+					}
+					if !writeFrame(frame) {
+						return
+					}
+				case uiRaw, open := <-uiCh:
+					if !open {
+						uiCh = nil
+						continue
+					}
+					if !writeUIStateFrame(uiRaw) {
+						return
+					}
+				case <-ticker.C:
+					if _, err := w.Write([]byte(": ping\n\n")); err != nil {
+						return
+					}
+					flusher.Flush()
+				}
+			}
+
 		case path == "/api/netinfo":
 			info := s.getNetInfo(r.URL.Query().Get("refresh") == "1")
 			writeJSON(w, r, http.StatusOK, info)
+			return
+
+		case path == "/api/proxy_check":
+			if r.URL.Query().Get("refresh") == "1" {
+				writeJSON(w, r, http.StatusOK, s.wtClient.RunProxySelfCheck())
+				return
+			}
+			writeJSON(w, r, http.StatusOK, s.wtClient.GetProxyCheck())
 			return
 
 		case path == "/api/network":
@@ -656,16 +792,104 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 
 		case path == "/api/ai/config":
+			if s.aiHub != nil {
+				writeJSON(w, r, http.StatusOK, s.aiHub.GetLegacyTextConfigMasked())
+				return
+			}
 			writeJSON(w, r, http.StatusOK, s.historyStore.GetAIConfigMasked())
+			return
+
+		case path == "/api/ai/hub":
+			if s.aiHub == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "AI Hub unavailable"})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, s.aiHub.GetConfigMasked())
+			return
+
+		case path == "/api/air/loadouts":
+			if s.airLoadouts == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Air loadout store unavailable"})
+				return
+			}
+			userList, builtinList := s.airLoadouts.ListLibrary()
+			var currentModel string
+			var ias, tas, mach float64
+			st := s.wtClient.GetState()
+			if tel, ok := st["telemetry"].(map[string]any); ok && tel != nil {
+				currentModel, _ = tel["vehicle_type"].(string)
+				if v, okV := tel["ias_kmh"].(float64); okV {
+					ias = v
+				}
+				if v, okV := tel["tas_kmh"].(float64); okV {
+					tas = v
+				}
+				if v, okV := tel["mach"].(float64); okV {
+					mach = v
+				}
+			}
+			normKey := airloadout.NormalizeModelKey(currentModel)
+			prefID := ""
+			if s.uiStore != nil && normKey != "" {
+				prefID = s.uiStore.Snapshot().AirSelectedPresets[normKey]
+			}
+			var currentEnv *airloadout.ResolvedAirEnvelope
+			if strings.TrimSpace(currentModel) != "" {
+				env := s.airLoadouts.Resolve(currentModel, ias, tas, mach, prefID)
+				currentEnv = &env
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"file_path":        s.airLoadouts.FilePath(),
+				"user_library":     userList,
+				"builtin_library":  builtinList,
+				"current_model":    currentModel,
+				"current_key":      normKey,
+				"current_envelope": currentEnv,
+			})
+			return
+
+		case path == "/api/air/loadouts/export":
+			if s.airLoadouts == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Air loadout store unavailable"})
+				return
+			}
+			raw, err := s.airLoadouts.ExportUserJSON()
+			if err != nil {
+				writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Content-Disposition", `attachment; filename="air_loadouts_backup.json"`)
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(raw)
+			return
+
+		case path == "/api/overlay/status":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusOK, overlay.OverlaySnapshot{})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, s.overlayMgr.Snapshot())
+			return
+
+		case path == "/api/ui-state":
+			if s.uiStore == nil {
+				writeJSON(w, r, http.StatusOK, uistate.DefaultUIState())
+				return
+			}
+			writeJSON(w, r, http.StatusOK, s.uiStore.Snapshot())
 			return
 
 		case strings.HasPrefix(path, "/overlays/"):
 			rel := strings.TrimPrefix(path, "/overlays/")
-			clean := filepath.Clean(rel)
-			full := filepath.Join(s.routeStore.OverlaysDir, clean)
-			absRoot, _ := filepath.Abs(s.routeStore.OverlaysDir)
-			absTarget, _ := filepath.Abs(full)
-			if !strings.HasPrefix(absTarget, absRoot) {
+			clean := strings.TrimPrefix(filepath.ToSlash(filepath.Clean("/"+rel)), "/")
+			if clean == "" || clean == "." {
+				writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "File not found"})
+				return
+			}
+			absTarget, ok := store.SafeJoinWithin(s.routeStore.OverlaysDir, clean)
+			if !ok {
 				writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "Forbidden path"})
 				return
 			}
@@ -695,6 +919,15 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if r.Method == http.MethodPatch {
+		if path != "/api/ui-state" {
+			writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+			return
+		}
+		s.handlePatchUIState(w, r)
+		return
+	}
+
 	if r.Method == http.MethodPost {
 		rawBody, err := io.ReadAll(io.LimitReader(r.Body, 5*1024*1024))
 		if err != nil {
@@ -713,6 +946,10 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			mapID = strings.TrimSpace(mapID)
 			if mapID == "" {
 				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Missing map_id"})
+				return
+			}
+			if !store.SafeMapID(mapID) {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid map_id"})
 				return
 			}
 			vLayers, ok := body["vector_layers"].([]any)
@@ -753,6 +990,10 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Both map_id and signature are required"})
 				return
 			}
+			if !store.SafeMapID(mapID) {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid map_id"})
+				return
+			}
 			physHint, _ := body["physical_hint"].(map[string]any)
 			mapName, _ := body["map_name"].(string)
 			visualHash, _ := body["visual_hash"].(string)
@@ -787,6 +1028,10 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Both map_id and name are required"})
 				return
 			}
+			if !store.SafeMapID(mapID) {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid map_id"})
+				return
+			}
 			sig, _ := body["signature"].(string)
 			physHint, _ := body["physical_hint"].(map[string]any)
 			updatedCfg, err := s.routeStore.CreateMap(mapID, name, strings.TrimSpace(sig), physHint)
@@ -815,9 +1060,48 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "seq": seq, "action": action})
 			return
 
+		case "/api/danger_config":
+			var radiusM int
+			if rVal, ok := body["radius_m"].(float64); ok {
+				radiusM = int(rVal)
+			}
+			mode, _ := body["mode"].(string)
+			s.wtClient.SetDangerConfig(radiusM, strings.TrimSpace(strings.ToLower(mode)))
+			if s.uiStore != nil {
+				patch := make(map[string]any)
+				if radiusM > 0 {
+					patch["wreck_danger_radius_m"] = float64(radiusM)
+				}
+				if mode != "" {
+					patch["danger_zone_mode"] = strings.TrimSpace(strings.ToLower(mode))
+				}
+				if len(patch) > 0 {
+					if snap, changed, err := s.uiStore.Patch(patch, "danger_config"); err == nil && changed {
+						s.syncSharedUIStateToSubsystems(snap)
+					}
+				}
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+			return
+
+		case "/api/ui-state":
+			s.handlePatchUIStateBody(w, r, body)
+			return
+
 		case "/api/history/record":
 			var in history.MatchInput
 			_ = json.Unmarshal(rawBody, &in)
+			if isGhost, reason := history.IsGhostMatchInput(in); isGhost {
+				recs, sum := s.historyStore.GetHistory()
+				writeJSON(w, r, http.StatusOK, map[string]any{
+					"ok":      true,
+					"skipped": true,
+					"reason":  reason,
+					"records": recs,
+					"summary": sum,
+				})
+				return
+			}
 			rec, recs, sum, err := s.historyStore.RecordMatch(in)
 			if err != nil {
 				writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -872,6 +1156,18 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			baseURL, _ := body["base_url"].(string)
 			apiKey, _ := body["api_key"].(string)
 			model, _ := body["model"].(string)
+			if s.aiHub != nil {
+				masked, err := s.aiHub.SaveLegacyTextConfig(enabled, baseURL, apiKey, model)
+				if err != nil {
+					writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+					return
+				}
+				writeJSON(w, r, http.StatusOK, map[string]any{
+					"ok":     true,
+					"config": masked,
+				})
+				return
+			}
 			masked, err := s.historyStore.SaveAIConfig(enabled, baseURL, apiKey, model)
 			if err != nil {
 				writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -883,6 +1179,300 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 
+		case "/api/ai/hub":
+			if s.aiHub == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "AI Hub unavailable"})
+				return
+			}
+			var in aihub.SaveHubInput
+			if err := json.Unmarshal(rawBody, &in); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+				return
+			}
+			masked, err := s.aiHub.SaveConfig(in)
+			if err != nil {
+				writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":     true,
+				"config": masked,
+			})
+			return
+
+		case "/api/ai/hub/test":
+			if s.aiHub == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "AI Hub unavailable"})
+				return
+			}
+			var in aihub.SlotTestInput
+			if err := json.Unmarshal(rawBody, &in); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+				return
+			}
+			res := s.aiHub.TestConnection(r.Context(), in)
+			writeJSON(w, r, http.StatusOK, res)
+			return
+
+		case "/api/air/loadouts/save":
+			if s.airLoadouts == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Air loadout store unavailable"})
+				return
+			}
+			var in airloadout.UpsertPresetInput
+			if err := json.Unmarshal(rawBody, &in); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+				return
+			}
+			entry, err := s.airLoadouts.UpsertUserPreset(in)
+			if err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.wtClient != nil {
+				s.wtClient.NotifyExtraStateChanged()
+			}
+			userList, _ := s.airLoadouts.ListLibrary()
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":           true,
+				"entry":        entry,
+				"user_library": userList,
+			})
+			return
+
+		case "/api/air/loadouts/delete":
+			if s.airLoadouts == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Air loadout store unavailable"})
+				return
+			}
+			var in airloadout.DeletePresetInput
+			if err := json.Unmarshal(rawBody, &in); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+				return
+			}
+			if err := s.airLoadouts.DeleteUserPreset(in.ModelKey, in.PresetID); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.wtClient != nil {
+				s.wtClient.NotifyExtraStateChanged()
+			}
+			userList, _ := s.airLoadouts.ListLibrary()
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":           true,
+				"user_library": userList,
+			})
+			return
+
+		case "/api/air/loadouts/import":
+			if s.airLoadouts == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Air loadout store unavailable"})
+				return
+			}
+			merge := true
+			if m, ok := body["merge"].(bool); ok {
+				merge = m
+			}
+			var importBytes []byte
+			if rawStr, ok := body["raw_json"].(string); ok && strings.TrimSpace(rawStr) != "" {
+				importBytes = []byte(rawStr)
+			} else {
+				importBytes = rawBody
+			}
+			cnt, err := s.airLoadouts.ImportUserJSON(importBytes, merge)
+			if err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.wtClient != nil {
+				s.wtClient.NotifyExtraStateChanged()
+			}
+			userList, _ := s.airLoadouts.ListLibrary()
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":           true,
+				"imported":     cnt,
+				"user_library": userList,
+			})
+			return
+
+		case "/api/air/loadouts/extract":
+			if s.airLoadouts == nil || s.aiHub == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "AI Hub or loadout store unavailable"})
+				return
+			}
+			imgDataURL, _ := body["image_data_url"].(string)
+			fallbackKey, _ := body["model_key"].(string)
+			res, err := airloadout.ExtractFromScreenshot(r.Context(), s.aiHub, imgDataURL, fallbackKey)
+			if err != nil {
+				code := "extract_failed"
+				status := http.StatusBadRequest
+				if errors.Is(err, airloadout.ErrVisionNotConfigured) {
+					code = "vision_not_configured"
+					status = http.StatusPreconditionFailed
+				}
+				writeJSON(w, r, status, map[string]any{
+					"ok":         false,
+					"error_code": code,
+					"error":      err.Error(),
+				})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":     true,
+				"result": res,
+			})
+			return
+
+		case "/api/overlay/start":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			baseHost := "127.0.0.1"
+			if s.listenHost != "" && !isWildcardHost(s.listenHost) {
+				baseHost = s.listenHost
+			}
+			port := s.listenPort
+			if port <= 0 {
+				port = s.appCfg.ServerPort
+			}
+			targetURL := fmt.Sprintf("http://%s", net.JoinHostPort(baseHost, strconv.Itoa(port)))
+			if err := s.overlayMgr.Start(targetURL); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]any{
+					"ok":      false,
+					"error":   err.Error(),
+					"overlay": s.overlayMgr.Snapshot(),
+				})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/stop":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+				return
+			}
+			_ = s.overlayMgr.Stop()
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/config":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			cfg, err := s.overlayMgr.UpdateConfig(body)
+			if err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			if s.uiStore != nil {
+				sharedPatch := extractSharedOverlayPatch(body)
+				if len(sharedPatch) > 0 {
+					if snap, changed, err := s.uiStore.Patch(sharedPatch, "overlay_config"); err == nil && changed {
+						s.syncSharedUIStateToSubsystems(snap)
+					}
+				}
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "config": cfg, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/bounds":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			var b overlay.OverlayBounds
+			if x, ok := body["x"].(float64); ok {
+				b.X = int(x)
+			}
+			if y, ok := body["y"].(float64); ok {
+				b.Y = int(y)
+			}
+			if wVal, ok := body["width"].(float64); ok {
+				b.Width = int(wVal)
+			}
+			if hVal, ok := body["height"].(float64); ok {
+				b.Height = int(hVal)
+			}
+			saveNow, _ := body["save"].(bool)
+			out := s.overlayMgr.SetBounds(b, saveNow)
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "bounds": out})
+			return
+
+		case "/api/overlay/action":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			action, _ := body["action"].(string)
+			action = strings.TrimSpace(strings.ToLower(action))
+			switch action {
+			case "toggle_visible":
+				s.overlayMgr.ToggleVisible()
+			case "toggle_interactive":
+				s.overlayMgr.ToggleInteractive()
+			case "set_visible":
+				v, _ := body["value"].(bool)
+				s.overlayMgr.SetVisible(v)
+			case "set_interactive":
+				v, _ := body["value"].(bool)
+				s.overlayMgr.SetInteractive(v)
+			case "fit_monitor":
+				s.overlayMgr.FitPrimaryMonitor()
+			case "dismiss_fullscreen_warn":
+				s.overlayMgr.DismissFullscreenWarning()
+			case "check_fullscreen":
+				s.overlayMgr.CheckFullscreenNow()
+			default:
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid overlay action"})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/hotkey_capture":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			capturing, _ := body["capturing"].(bool)
+			s.overlayMgr.SetHotkeyCapture(capturing)
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/achievement":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			tier, _ := body["tier"].(string)
+			title, _ := body["title"].(string)
+			subtitle, _ := body["subtitle"].(string)
+			badge, _ := body["badge"].(string)
+			var durMs int
+			if d, ok := body["duration_ms"].(float64); ok {
+				durMs = int(d)
+			}
+			evt := s.overlayMgr.TriggerAchievement(tier, title, subtitle, badge, durMs)
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "event": evt, "overlay": s.overlayMgr.Snapshot()})
+			return
+
+		case "/api/overlay/minimap_rect":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			var mr overlay.MinimapClientRect
+			if err := json.Unmarshal(rawBody, &mr); err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid minimap_rect JSON"})
+				return
+			}
+			s.overlayMgr.SetMinimapRect(mr)
+			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+			return
+
 		default:
 			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
@@ -890,6 +1480,111 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, r, http.StatusMethodNotAllowed, map[string]string{"error": "Method not allowed"})
+}
+
+func (s *serverCtx) handlePatchUIState(w http.ResponseWriter, r *http.Request) {
+	rawBody, err := io.ReadAll(io.LimitReader(r.Body, 1*1024*1024))
+	if err != nil {
+		writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
+		return
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rawBody, &body); err != nil || body == nil {
+		writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid JSON body"})
+		return
+	}
+	s.handlePatchUIStateBody(w, r, body)
+}
+
+func (s *serverCtx) handlePatchUIStateBody(w http.ResponseWriter, r *http.Request, body map[string]any) {
+	if s.uiStore == nil {
+		writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "UI state store unavailable"})
+		return
+	}
+	clientID, _ := body["client_id"].(string)
+	patch := body
+	if nested, ok := body["patch"].(map[string]any); ok && nested != nil {
+		patch = nested
+	}
+	snap, changed, err := s.uiStore.Patch(patch, clientID)
+	if err != nil {
+		writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	if changed {
+		s.syncSharedUIStateToSubsystems(snap)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ok":       true,
+		"changed":  changed,
+		"ui_state": snap,
+	})
+}
+
+func extractSharedOverlayPatch(body map[string]any) map[string]any {
+	out := make(map[string]any)
+	copyIf := func(srcKey, dstKey string) {
+		if v, ok := body[srcKey]; ok {
+			out[dstKey] = v
+		}
+	}
+	copyIf("strategy_tier", "strategy_tier")
+	copyIf("minimap_follow_player", "follow_player")
+	copyIf("minimap_heading_up", "heading_up")
+	copyIf("achievement_enabled", "achievement_enabled")
+	copyIf("achievement_sound", "achievement_sound")
+	copyIf("achievement_position", "achievement_position")
+	copyIf("compass_enabled", "compass_enabled")
+	copyIf("compass_hide_on_standby", "compass_hide_on_standby")
+	copyIf("minimap_enabled", "minimap_enabled")
+	copyIf("minimap_hide_on_standby", "minimap_hide_on_standby")
+	return out
+}
+
+func (s *serverCtx) syncSharedUIStateToSubsystems(snap uistate.UIState) {
+	if s.wtClient != nil {
+		s.wtClient.SetDangerConfig(snap.WreckDangerRadiusM, snap.DangerZoneMode)
+	}
+	if s.overlayMgr != nil {
+		cur := s.overlayMgr.Snapshot().Config
+		ovPatch := make(map[string]any)
+		if cur.StrategyTier != snap.StrategyTier {
+			ovPatch["strategy_tier"] = snap.StrategyTier
+		}
+		if cur.MinimapFollowPlayer != snap.FollowPlayer {
+			ovPatch["minimap_follow_player"] = snap.FollowPlayer
+		}
+		if cur.MinimapHeadingUp != snap.HeadingUp {
+			ovPatch["minimap_heading_up"] = snap.HeadingUp
+		}
+		if cur.AchievementEnabled != snap.AchievementEnabled {
+			ovPatch["achievement_enabled"] = snap.AchievementEnabled
+		}
+		if cur.AchievementSound != snap.AchievementSound {
+			ovPatch["achievement_sound"] = snap.AchievementSound
+		}
+		if cur.AchievementPosition != snap.AchievementPosition {
+			ovPatch["achievement_position"] = snap.AchievementPosition
+		}
+		if cur.CompassEnabled != snap.CompassEnabled {
+			ovPatch["compass_enabled"] = snap.CompassEnabled
+		}
+		if cur.CompassHideOnStandby != snap.CompassHideOnStandby {
+			ovPatch["compass_hide_on_standby"] = snap.CompassHideOnStandby
+		}
+		if cur.MinimapEnabled != snap.MinimapEnabled {
+			ovPatch["minimap_enabled"] = snap.MinimapEnabled
+		}
+		if cur.MinimapHideOnStandby != snap.MinimapHideOnStandby {
+			ovPatch["minimap_hide_on_standby"] = snap.MinimapHideOnStandby
+		}
+		if len(ovPatch) > 0 {
+			_, _ = s.overlayMgr.UpdateConfig(ovPatch)
+		}
+	}
+	if s.wtClient != nil {
+		s.wtClient.NotifyExtraStateChanged()
+	}
 }
 
 func (s *serverCtx) getNetInfo(forceRefresh bool) netprobe.Info {
@@ -953,6 +1648,20 @@ func openBrowser(urlStr string) {
 	}
 }
 
+func attachAirEnvelopeResolver(client *wtclient.Client, airLoadouts *airloadout.Store, uiStore *uistate.Store) {
+	if client == nil || airLoadouts == nil {
+		return
+	}
+	client.SetAirEnvelopeResolver(func(model string, ias, tas, mach float64) any {
+		normKey := airloadout.NormalizeModelKey(model)
+		prefID := ""
+		if uiStore != nil && normKey != "" {
+			prefID = uiStore.Snapshot().AirSelectedPresets[normKey]
+		}
+		return airLoadouts.Resolve(model, ias, tas, mach, prefID)
+	})
+}
+
 func resolveBaseDir() string {
 	exe, err := os.Executable()
 	if err == nil {
@@ -979,6 +1688,8 @@ func main() {
 	portFlag := flag.Int("port", appCfg.ServerPort, "Bind HTTP port")
 	mockFlag := flag.Bool("mock", false, "Enable offline mock 8111 data mode")
 	noBrowser := flag.Bool("no-browser", false, "Do not open browser automatically")
+	noHotkeys := flag.Bool("no-hotkeys", false, "Disable the global numpad hotkey listener (avoids antivirus heuristic flags)")
+	overlayFlag := flag.Bool("overlay", false, "Launch desktop transparent overlay automatically on startup")
 	devFlag := flag.Bool("dev", false, "Serve web/ assets from disk instead of embedded FS")
 	flag.Parse()
 
@@ -991,17 +1702,62 @@ func main() {
 	client := wtclient.NewClient(appCfg, rs, *mockFlag)
 	client.Start()
 	defer client.Stop()
+	if pc := client.GetProxyCheck(); pc.ProxySuspected {
+		fmt.Fprintf(os.Stderr, "[WT-8111 代理警告] %s (%s)\n", pc.Message, pc.Reason)
+	}
 
 	targetCtrl := hotkeys.NewTargetControlQueue()
-	stopHotkeys := hotkeys.StartGlobalNumpadListener(targetCtrl)
+	stopHotkeys := func() {}
+	enableGlobalHotkeys := !(*noHotkeys || appCfg.DisableGlobalHotkeys)
+	if !enableGlobalHotkeys {
+		fmt.Println("[战雷战术面板] 全局小键盘热键已关闭（-no-hotkeys 或配置 disable_global_hotkeys=true）")
+	} else {
+		stopHotkeys = hotkeys.StartGlobalNumpadListener(targetCtrl)
+	}
 	defer stopHotkeys()
+
+	overlayMgr := overlay.NewManager(baseDir, rs.RoutesDir)
+	overlayMgr.SetOnChange(func() {
+		client.NotifyExtraStateChanged()
+	})
+	overlayMgr.StartListeners(enableGlobalHotkeys)
+	defer overlayMgr.Close()
+
+	ovSnapCfg := overlayMgr.Snapshot().Config
+	uiDefaults := uistate.DefaultUIState()
+	uiDefaults.ShowAllies = appCfg.DefaultShowAllies
+	uiDefaults.ShowEnemies = appCfg.DefaultShowEnemies
+	uiDefaults.ShowCaps = appCfg.DefaultShowCaps
+	uiDefaults.ShowSpawns = appCfg.DefaultShowSpawns
+	uiDefaults.StrategyTier = ovSnapCfg.StrategyTier
+	uiDefaults.FollowPlayer = ovSnapCfg.MinimapFollowPlayer
+	uiDefaults.HeadingUp = ovSnapCfg.MinimapHeadingUp
+	uiDefaults.AchievementEnabled = ovSnapCfg.AchievementEnabled
+	uiDefaults.AchievementSound = ovSnapCfg.AchievementSound
+	uiDefaults.AchievementPosition = ovSnapCfg.AchievementPosition
+	uiDefaults.CompassEnabled = ovSnapCfg.CompassEnabled
+	uiDefaults.CompassHideOnStandby = ovSnapCfg.CompassHideOnStandby
+	uiDefaults.MinimapEnabled = ovSnapCfg.MinimapEnabled
+	uiDefaults.MinimapHideOnStandby = ovSnapCfg.MinimapHideOnStandby
+	uiStore := uistate.NewStore(rs.RoutesDir, uiDefaults)
+
+	aiHub := aihub.NewHub(rs.RoutesDir)
+	airLoadouts := airloadout.NewStore(baseDir)
+	histStore := history.NewStore(rs.RoutesDir)
+	histStore.SetAIHub(aiHub)
+
+	attachAirEnvelopeResolver(client, airLoadouts, uiStore)
 
 	srvCtx := &serverCtx{
 		appCfg:       appCfg,
 		routeStore:   rs,
-		historyStore: history.NewStore(rs.RoutesDir),
+		historyStore: histStore,
+		aiHub:        aiHub,
+		airLoadouts:  airLoadouts,
 		wtClient:     client,
 		targetCtrl:   targetCtrl,
+		overlayMgr:   overlayMgr,
+		uiStore:      uiStore,
 		devMode:      *devFlag,
 		baseDir:      baseDir,
 		httpClient: &http.Client{
@@ -1033,13 +1789,37 @@ func main() {
 	}
 	srvCtx.listenHost = *hostFlag
 	srvCtx.listenPort = actualPort
+	srvCtx.syncSharedUIStateToSubsystems(uiStore.Snapshot())
 	netInfo := srvCtx.getNetInfo(true)
+
+	client.SetExtraStateProvider(func() map[string]any {
+		lanURLs, lanEntries := srvCtx.getNetworkInfo(false)
+		return map[string]any{
+			"ui_defaults": map[string]any{
+				"poll_hz":             srvCtx.appCfg.PollHz,
+				"show_allies":         srvCtx.appCfg.DefaultShowAllies,
+				"show_enemies":        srvCtx.appCfg.DefaultShowEnemies,
+				"show_caps":           srvCtx.appCfg.DefaultShowCaps,
+				"show_spawns":         srvCtx.appCfg.DefaultShowSpawns,
+				"player_trail_length": srvCtx.appCfg.PlayerTrailLength,
+			},
+			"ui_state":       srvCtx.uiStore.Snapshot(),
+			"target_control": srvCtx.targetCtrl.Snapshot(),
+			"overlay":        srvCtx.overlayMgr.Snapshot(),
+			"network": map[string]any{
+				"listen_host": srvCtx.listenHost,
+				"listen_port": srvCtx.listenPort,
+				"lan_urls":    lanURLs,
+				"lan_entries": lanEntries,
+			},
+		}
+	})
 
 	modeLabel := fmt.Sprintf("实时模式 (8111 @ %.0fHz)", appCfg.PollHz)
 	if *mockFlag {
 		modeLabel = "MOCK 演示模式"
 	}
-	fmt.Printf("[战雷战术面板 v2.0] 服务已启动: 监听 %s | %s\n", net.JoinHostPort(*hostFlag, strconv.Itoa(actualPort)), modeLabel)
+	fmt.Printf("[战雷战术面板 v2.1] 服务已启动: 监听 %s | %s\n", net.JoinHostPort(*hostFlag, strconv.Itoa(actualPort)), modeLabel)
 	fmt.Println("")
 	fmt.Println("==================================================================")
 	fmt.Printf("[战雷战术面板] 本机访问:        http://127.0.0.1:%d\n", actualPort)
@@ -1070,6 +1850,13 @@ func main() {
 	if !*noBrowser {
 		time.AfterFunc(600*time.Millisecond, func() {
 			openBrowser(browserURL)
+		})
+	}
+	if *overlayFlag {
+		time.AfterFunc(900*time.Millisecond, func() {
+			if err := overlayMgr.Start(browserURL); err != nil {
+				fmt.Fprintf(os.Stderr, "[WT Tactical Map] 自动启动桌面悬浮窗失败: %v\n", err)
+			}
 		})
 	}
 

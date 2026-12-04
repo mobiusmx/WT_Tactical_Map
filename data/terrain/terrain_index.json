@@ -1,0 +1,7268 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-04T07:52:29.971414+00:00",
+  "total_bins_scanned": 162,
+  "total_exported": 162,
+  "hm2_count": 94,
+  "lmap_count": 68,
+  "failed_count": 0,
+  "failures": [],
+  "total_hmap_gz_bytes": 126718713,
+  "total_hmap_gz_mb": 120.85,
+  "elapsed_sec": 32.96,
+  "disambiguation_0_4096": {
+    "group_size": 31,
+    "with_minimap_dhash": 31,
+    "missing_dhash": [],
+    "min_pairwise_hamming_bits": 5,
+    "closest_pair": [
+      "avg_alaska_town",
+      "avg_nuclear_incident"
+    ],
+    "unique_steps_zero_groups": 8
+  },
+  "maps": [
+    {
+      "level_id": "air_afghan",
+      "name_zh": "阿富汗",
+      "name_en": "Afghanistan",
+      "source": "hm2",
+      "file": "air_afghan.hmap.gz",
+      "file_size_bytes": 2042608,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": 1448.755,
+      "max_h_m": 5325.398,
+      "water_level_m": 1505.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -59904.0,
+        59904.0
+      ],
+      "minimap_dhash": "1153b2306475f8e2",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "1153b2306475f8e2"
+    },
+    {
+      "level_id": "air_africa_desert",
+      "name_zh": "阿拉曼",
+      "name_en": "El Alamein",
+      "source": "hm2",
+      "file": "air_africa_desert.hmap.gz",
+      "file_size_bytes": 1489126,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -1.245,
+      "max_h_m": 344.245,
+      "water_level_m": -100.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "c0e0e28e0c9a5263",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "c0e0e28e0c9a5263"
+    },
+    {
+      "level_id": "air_archipelago",
+      "name_zh": "热带海岸",
+      "name_en": "Tropical Coast",
+      "source": "hm2",
+      "file": "air_archipelago.hmap.gz",
+      "file_size_bytes": 1566376,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -131072.0,
+      "world_min_z": -131072.0,
+      "world_max_x": 131072.0,
+      "world_max_z": 131072.0,
+      "min_h_m": -30.014,
+      "max_h_m": 4969.984,
+      "water_level_m": 80.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -131072.0,
+          -131072.0
+        ],
+        [
+          131072.0,
+          131072.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "98184e4851428129",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "98184e4851428129"
+    },
+    {
+      "level_id": "air_denmark",
+      "name_zh": "丹麦",
+      "name_en": "Denmark",
+      "source": "hm2",
+      "file": "air_denmark.hmap.gz",
+      "file_size_bytes": 1354659,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -244.708,
+      "max_h_m": 144.615,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        12288.0,
+        12288.0
+      ],
+      "gridZero": [
+        -43008.0,
+        43008.0
+      ],
+      "minimap_dhash": "48510745bc1a0a8f",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "48510745bc1a0a8f"
+    },
+    {
+      "level_id": "air_equatorial_island",
+      "name_zh": "波旁岛",
+      "name_en": "Bourbon Island",
+      "source": "lmap",
+      "file": "air_equatorial_island.hmap.gz",
+      "file_size_bytes": 173893,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -155.001,
+      "max_h_m": 2900.771,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "7170f0b0f0300480",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "7170f0b0f0300480"
+    },
+    {
+      "level_id": "air_falklands",
+      "name_zh": "马尔维纳斯 (福克兰) 群岛",
+      "name_en": "Falkland Islands",
+      "source": "hm2",
+      "file": "air_falklands.hmap.gz",
+      "file_size_bytes": 506880,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -100.007,
+      "max_h_m": 584.884,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "4013e4e4ecd8b208",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "4013e4e4ecd8b208"
+    },
+    {
+      "level_id": "air_grand_canyon",
+      "name_zh": "落基峡谷",
+      "name_en": "Rocky Canyon",
+      "source": "hm2",
+      "file": "air_grand_canyon.hmap.gz",
+      "file_size_bytes": 2013332,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -75.487,
+      "max_h_m": 4499.961,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "b41abe0f45a0b899",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "b41abe0f45a0b899"
+    },
+    {
+      "level_id": "air_israel",
+      "name_zh": "戈兰高地",
+      "name_en": "Golan Heights",
+      "source": "lmap",
+      "file": "air_israel.hmap.gz",
+      "file_size_bytes": 1179692,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -377.87,
+      "max_h_m": 2814.9,
+      "water_level_m": 60.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "9e5d5fbf367676cf",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "9e5d5fbf367676cf"
+    },
+    {
+      "level_id": "air_kamchatka",
+      "name_zh": "焚风山谷",
+      "name_en": "Volcano Valley",
+      "source": "hm2",
+      "file": "air_kamchatka.hmap.gz",
+      "file_size_bytes": 1894088,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -69.966,
+      "max_h_m": 4213.137,
+      "water_level_m": -5.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e58c0a12b7e266e4",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "e58c0a12b7e266e4"
+    },
+    {
+      "level_id": "air_ladoga",
+      "name_zh": "拉多加",
+      "name_en": "Ladoga",
+      "source": "lmap",
+      "file": "air_ladoga.hmap.gz",
+      "file_size_bytes": 1603941,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": 1.871,
+      "max_h_m": 76.531,
+      "water_level_m": -100.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "978f86166baeac4d",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "978f86166baeac4d"
+    },
+    {
+      "level_id": "air_mysterious_valley",
+      "name_zh": "幽邃峡谷",
+      "name_en": "Mysterious Valley",
+      "source": "lmap",
+      "file": "air_mysterious_valley.hmap.gz",
+      "file_size_bytes": 2004588,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": 68.864,
+      "max_h_m": 3096.0,
+      "water_level_m": 200.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "03cb6d24246dc494",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "03cb6d24246dc494"
+    },
+    {
+      "level_id": "air_normandy",
+      "name_zh": "air_normandy",
+      "name_en": "air_normandy",
+      "source": "lmap",
+      "file": "air_normandy.hmap.gz",
+      "file_size_bytes": 1178838,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -19.999,
+      "max_h_m": 316.254,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d9a2068c831f3098",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "d9a2068c831f3098"
+    },
+    {
+      "level_id": "air_pyrenees",
+      "name_zh": "山间峡谷",
+      "name_en": "Mountain Valleys",
+      "source": "hm2",
+      "file": "air_pyrenees.hmap.gz",
+      "file_size_bytes": 2024229,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": 159.938,
+      "max_h_m": 4142.428,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "959ea22a3cd422ad",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "959ea22a3cd422ad"
+    },
+    {
+      "level_id": "air_race_phiphi_islands",
+      "name_zh": "披披群岛",
+      "name_en": "Tropical Island",
+      "source": "lmap",
+      "file": "air_race_phiphi_islands.hmap.gz",
+      "file_size_bytes": 475432,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -91.992,
+      "max_h_m": 322.946,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -5460.0,
+          -5460.0
+        ],
+        [
+          5460.0,
+          5460.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "2ce1d2d660e8bc94",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "2ce1d2d660e8bc94"
+    },
+    {
+      "level_id": "air_skyscraper_city",
+      "name_zh": "大都会",
+      "name_en": "City",
+      "source": "lmap",
+      "file": "air_skyscraper_city.hmap.gz",
+      "file_size_bytes": 1580248,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -59.911,
+      "max_h_m": 5147.03,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "4657161a1d2d3696",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "4657161a1d2d3696"
+    },
+    {
+      "level_id": "air_smolensk",
+      "name_zh": "斯摩棱斯克",
+      "name_en": "Smolensk",
+      "source": "lmap",
+      "file": "air_smolensk.hmap.gz",
+      "file_size_bytes": 2049250,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -12.014,
+      "max_h_m": 276.313,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        12288.0,
+        12288.0
+      ],
+      "gridZero": [
+        -43008.0,
+        43008.0
+      ],
+      "minimap_dhash": "b931b93963f39697",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "b931b93963f39697"
+    },
+    {
+      "level_id": "air_south_eastern_city",
+      "name_zh": "东南渔湾",
+      "name_en": "Southeastern City",
+      "source": "hm2",
+      "file": "air_south_eastern_city.hmap.gz",
+      "file_size_bytes": 656391,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -50.02,
+      "max_h_m": 1216.896,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "a5cc6597c9f9f1c3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "a5cc6597c9f9f1c3"
+    },
+    {
+      "level_id": "air_southeastern_cliffs",
+      "name_zh": "擎天石柱",
+      "name_en": "Rocky Pillars",
+      "source": "lmap",
+      "file": "air_southeastern_cliffs.hmap.gz",
+      "file_size_bytes": 1729123,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -240.02,
+      "max_h_m": 7523.808,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "64b2194965619a08",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "64b2194965619a08"
+    },
+    {
+      "level_id": "air_vietnam",
+      "name_zh": "越南",
+      "name_en": "Vietnam",
+      "source": "lmap",
+      "file": "air_vietnam.hmap.gz",
+      "file_size_bytes": 1995242,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -44.492,
+      "max_h_m": 1481.056,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -59904.0,
+        59904.0
+      ],
+      "minimap_dhash": "c4d42b7b7870b193",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "c4d42b7b7870b193"
+    },
+    {
+      "level_id": "arcade_africa_canyon",
+      "name_zh": "非洲峡谷",
+      "name_en": "Canyon, Africa",
+      "source": "lmap",
+      "file": "arcade_africa_canyon.hmap.gz",
+      "file_size_bytes": 491840,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -555.062,
+      "max_h_m": 2259.197,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "c848141888d44c24",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "c848141888d44c24"
+    },
+    {
+      "level_id": "arcade_africa_seashore",
+      "name_zh": "沙漠海岸",
+      "name_en": "Deserted Coast",
+      "source": "lmap",
+      "file": "arcade_africa_seashore.hmap.gz",
+      "file_size_bytes": 482758,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -8192.0,
+      "world_min_z": -8192.0,
+      "world_max_x": 8192.0,
+      "world_max_z": 8192.0,
+      "min_h_m": -625.065,
+      "max_h_m": 1263.161,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -12288.0,
+          -10240.0
+        ],
+        [
+          8192.0,
+          10240.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "7264f6f6f66eea93",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "7264f6f6f66eea93"
+    },
+    {
+      "level_id": "arcade_alps",
+      "name_zh": "阿尔卑斯牧场",
+      "name_en": "Alpine Meadows",
+      "source": "lmap",
+      "file": "arcade_alps.hmap.gz",
+      "file_size_bytes": 507116,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -453.021,
+      "max_h_m": 5588.82,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e726ae9ececf1d99",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "e726ae9ececf1d99"
+    },
+    {
+      "level_id": "arcade_asia_4roads",
+      "name_zh": "雅鲁藏布大峡谷",
+      "name_en": "Mountain Ridge, China",
+      "source": "lmap",
+      "file": "arcade_asia_4roads.hmap.gz",
+      "file_size_bytes": 502928,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -37.426,
+      "max_h_m": 6359.788,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "361b0fcd03861793",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "361b0fcd03861793"
+    },
+    {
+      "level_id": "arcade_canyon_snow",
+      "name_zh": "铁矿区",
+      "name_en": "Iron Range",
+      "source": "lmap",
+      "file": "arcade_canyon_snow.hmap.gz",
+      "file_size_bytes": 505969,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -245.975,
+      "max_h_m": 2936.751,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "3e362f074727030d",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "3e362f074727030d"
+    },
+    {
+      "level_id": "arcade_ireland",
+      "name_zh": "爱尔兰",
+      "name_en": "Ireland",
+      "source": "lmap",
+      "file": "arcade_ireland.hmap.gz",
+      "file_size_bytes": 478475,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -269.98,
+      "max_h_m": 2930.185,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "88e82c14b4b9088a",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "88e82c14b4b9088a"
+    },
+    {
+      "level_id": "arcade_mediterranean",
+      "name_zh": "希腊",
+      "name_en": "Greece",
+      "source": "lmap",
+      "file": "arcade_mediterranean.hmap.gz",
+      "file_size_bytes": 501214,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -218.778,
+      "max_h_m": 2578.143,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e8208a84d4143082",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "e8208a84d4143082"
+    },
+    {
+      "level_id": "arcade_norway_fjords",
+      "name_zh": "北欧峡湾",
+      "name_en": "Fjords",
+      "source": "lmap",
+      "file": "arcade_norway_fjords.hmap.gz",
+      "file_size_bytes": 413611,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -238.496,
+      "max_h_m": 2785.728,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "18a84249dc3c18d9",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "18a84249dc3c18d9"
+    },
+    {
+      "level_id": "arcade_norway_green",
+      "name_zh": "挪威 • 绿色山脊",
+      "name_en": "Green Ridge",
+      "source": "lmap",
+      "file": "arcade_norway_green.hmap.gz",
+      "file_size_bytes": 508287,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -531.806,
+      "max_h_m": 4006.418,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "641b536b27970d2d",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "641b536b27970d2d"
+    },
+    {
+      "level_id": "arcade_norway_plain",
+      "name_zh": "挪威 • 山麓",
+      "name_en": "Foothills",
+      "source": "lmap",
+      "file": "arcade_norway_plain.hmap.gz",
+      "file_size_bytes": 504308,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -593.112,
+      "max_h_m": 4038.982,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "ea20a9ef5b372929",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "ea20a9ef5b372929"
+    },
+    {
+      "level_id": "arcade_phiphi_crater",
+      "name_zh": "披披群岛 • 火山湖",
+      "name_en": "African Island, Crater",
+      "source": "lmap",
+      "file": "arcade_phiphi_crater.hmap.gz",
+      "file_size_bytes": 249739,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -230.357,
+      "max_h_m": 2220.244,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "a99494b2a6c66834",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "a99494b2a6c66834"
+    },
+    {
+      "level_id": "arcade_phiphi_crater_rocks",
+      "name_zh": "披披群岛 • 秘密基地",
+      "name_en": "Pacific Hidden Base",
+      "source": "lmap",
+      "file": "arcade_phiphi_crater_rocks.hmap.gz",
+      "file_size_bytes": 401946,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -488.941,
+      "max_h_m": 4552.662,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d0928a8af0f030d1",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "d0928a8af0f030d1"
+    },
+    {
+      "level_id": "arcade_rice_terraces",
+      "name_zh": "丰收梯田",
+      "name_en": "Rice Terraces",
+      "source": "lmap",
+      "file": "arcade_rice_terraces.hmap.gz",
+      "file_size_bytes": 484030,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -374.958,
+      "max_h_m": 3004.54,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "72d3e3e3c380c985",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "72d3e3e3c380c985"
+    },
+    {
+      "level_id": "arcade_snow_rocks",
+      "name_zh": "世界之巅",
+      "name_en": "Top of the World",
+      "source": "lmap",
+      "file": "arcade_snow_rocks.hmap.gz",
+      "file_size_bytes": 496565,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -86.195,
+      "max_h_m": 2696.212,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "b7a703014940d38b",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "b7a703014940d38b"
+    },
+    {
+      "level_id": "arcade_tabletop_mountain",
+      "name_zh": "圭亚那高原",
+      "name_en": "Guiana Highlands",
+      "source": "lmap",
+      "file": "arcade_tabletop_mountain.hmap.gz",
+      "file_size_bytes": 1918586,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -2365.153,
+      "max_h_m": 3041.427,
+      "water_level_m": -2500.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "70f0e0e8f87c3e0a",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "70f0e0e8f87c3e0a"
+    },
+    {
+      "level_id": "arcade_zhang_park",
+      "name_zh": "张家界峭壁群峰",
+      "name_en": "Grave Robbers' Cliffs",
+      "source": "lmap",
+      "file": "arcade_zhang_park.hmap.gz",
+      "file_size_bytes": 505224,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -393.361,
+      "max_h_m": 2501.24,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "bb9a66c749ad23d3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "bb9a66c749ad23d3"
+    },
+    {
+      "level_id": "avg_abandoned_factory",
+      "name_zh": "废弃工厂",
+      "name_en": "Abandoned Factory",
+      "source": "hm2",
+      "file": "avg_abandoned_factory.hmap.gz",
+      "file_size_bytes": 328496,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -12.301,
+      "max_h_m": 38.65,
+      "water_level_m": 7.0,
+      "tankMapCoord": [
+        [
+          1024.0,
+          1024.0
+        ],
+        [
+          3072.0,
+          3072.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "9eb2d594b494d962",
+      "tank_minimap_dhash": "9eb2d594b494d962",
+      "air_minimap_dhash": "fa52d27999a5e46a"
+    },
+    {
+      "level_id": "avg_abandoned_town",
+      "name_zh": "山野荒城",
+      "name_en": "Abandoned Town",
+      "source": "hm2",
+      "file": "avg_abandoned_town.hmap.gz",
+      "file_size_bytes": 493839,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": 109.163,
+      "max_h_m": 389.122,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -32768.0,
+        32768.0
+      ],
+      "minimap_dhash": "889418389ccd8632",
+      "tank_minimap_dhash": "889418389ccd8632",
+      "air_minimap_dhash": "eef659191b834a04"
+    },
+    {
+      "level_id": "avg_africa_desert",
+      "name_zh": "阿拉曼",
+      "name_en": "El Alamein",
+      "source": "hm2",
+      "file": "avg_africa_desert.hmap.gz",
+      "file_size_bytes": 499969,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -0.239,
+      "max_h_m": 136.186,
+      "water_level_m": -100.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "725411094444504a",
+      "tank_minimap_dhash": "725411094444504a",
+      "air_minimap_dhash": "c0e0e28e0c9a5263"
+    },
+    {
+      "level_id": "avg_alaska_town",
+      "name_zh": "阿拉斯加 • 都市丛林",
+      "name_en": "Alaska Town",
+      "source": "hm2",
+      "file": "avg_alaska_town.hmap.gz",
+      "file_size_bytes": 448229,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -28.302,
+      "max_h_m": 80.485,
+      "water_level_m": -10.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "18ace4f0f0d0b828",
+      "tank_minimap_dhash": "18ace4f0f0d0b828",
+      "air_minimap_dhash": "a7d333272c9896a4"
+    },
+    {
+      "level_id": "avg_american_valley",
+      "name_zh": "美国 • 沙漠之城",
+      "name_en": "American Desert",
+      "source": "hm2",
+      "file": "avg_american_valley.hmap.gz",
+      "file_size_bytes": 483983,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -37.05,
+      "max_h_m": 87.3,
+      "water_level_m": -10.0,
+      "tankMapCoord": [
+        [
+          1024.0,
+          1024.0
+        ],
+        [
+          3072.0,
+          3072.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "f0c6e4ce8e9ae474",
+      "tank_minimap_dhash": "f0c6e4ce8e9ae474",
+      "air_minimap_dhash": "f8da90b43444e4b2"
+    },
+    {
+      "level_id": "avg_aral_sea",
+      "name_zh": "咸海",
+      "name_en": "Aral Sea",
+      "source": "hm2",
+      "file": "avg_aral_sea.hmap.gz",
+      "file_size_bytes": 451725,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 0.009,
+      "max_h_m": 79.995,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "2252e69c9e969a16",
+      "tank_minimap_dhash": "2252e69c9e969a16",
+      "air_minimap_dhash": "14c0494486064040"
+    },
+    {
+      "level_id": "avg_arctic",
+      "name_zh": "极北之地",
+      "name_en": "Arctic",
+      "source": "hm2",
+      "file": "avg_arctic.hmap.gz",
+      "file_size_bytes": 390379,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -21.414,
+      "max_h_m": 98.334,
+      "water_level_m": -3.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        4096.0,
+        4096.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "694970903830da8b",
+      "tank_minimap_dhash": "694970903830da8b",
+      "air_minimap_dhash": "8c10845053855151"
+    },
+    {
+      "level_id": "avg_ardennes",
+      "name_zh": "突出部 - 陆战",
+      "name_en": "Bulge - tank battle",
+      "source": "hm2",
+      "file": "avg_ardennes.hmap.gz",
+      "file_size_bytes": 465648,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 218.308,
+      "max_h_m": 320.096,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "54c68220c7c2da82",
+      "tank_minimap_dhash": "54c68220c7c2da82",
+      "air_minimap_dhash": "53165861a0053507"
+    },
+    {
+      "level_id": "avg_ardennes_snow",
+      "name_zh": "avg_ardennes_snow",
+      "name_en": "avg_ardennes_snow",
+      "source": "hm2",
+      "file": "avg_ardennes_snow.hmap.gz",
+      "file_size_bytes": 465646,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 218.308,
+      "max_h_m": 320.096,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "10d23233d1a63232",
+      "tank_minimap_dhash": "10d23233d1a63232",
+      "air_minimap_dhash": "5316786380253507"
+    },
+    {
+      "level_id": "avg_berlin",
+      "name_zh": "柏林 - 陆战",
+      "name_en": "Berlin - tank battle",
+      "source": "hm2",
+      "file": "avg_berlin.hmap.gz",
+      "file_size_bytes": 468978,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 15.753,
+      "max_h_m": 74.787,
+      "water_level_m": 35.0,
+      "tankMapCoord": [
+        [
+          1024.0,
+          0.0
+        ],
+        [
+          3072.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -28672.0,
+          -45056.0
+        ],
+        [
+          36864.0,
+          20480.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "5363cd994d242494",
+      "tank_minimap_dhash": "5363cd994d242494",
+      "air_minimap_dhash": "bf7faee3ab2029ab"
+    },
+    {
+      "level_id": "avg_breslau",
+      "name_zh": "布雷斯劳",
+      "name_en": "Breslau",
+      "source": "hm2",
+      "file": "avg_breslau.hmap.gz",
+      "file_size_bytes": 148227,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -8.361,
+      "max_h_m": 15.62,
+      "water_level_m": 0.2,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        256.0,
+        256.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "295b74e4787c1848",
+      "tank_minimap_dhash": "295b74e4787c1848",
+      "air_minimap_dhash": "e4d8090c0d86161b"
+    },
+    {
+      "level_id": "avg_container_port",
+      "name_zh": "货运港口",
+      "name_en": "Cargo Port",
+      "source": "hm2",
+      "file": "avg_container_port.hmap.gz",
+      "file_size_bytes": 66405,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -17.318,
+      "max_h_m": 13.064,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "15e3c8e46168f030",
+      "tank_minimap_dhash": "15e3c8e46168f030",
+      "air_minimap_dhash": "0909a169a048c89c"
+    },
+    {
+      "level_id": "avg_eastern_europe",
+      "name_zh": "东欧",
+      "name_en": "Eastern Europe",
+      "source": "hm2",
+      "file": "avg_eastern_europe.hmap.gz",
+      "file_size_bytes": 485751,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -7.301,
+      "max_h_m": 53.424,
+      "water_level_m": -1.5,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d7d3a72727cead53",
+      "tank_minimap_dhash": "d7d3a72727cead53",
+      "air_minimap_dhash": "e0f03878ccbf7e3f"
+    },
+    {
+      "level_id": "avg_egypt_sinai",
+      "name_zh": "西奈半岛",
+      "name_en": "Sinai",
+      "source": "hm2",
+      "file": "avg_egypt_sinai.hmap.gz",
+      "file_size_bytes": 378982,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 618.084,
+      "max_h_m": 919.377,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": null,
+      "gridSteps": [
+        4096.0,
+        4096.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0211d81414102904",
+      "tank_minimap_dhash": "0211d81414102904",
+      "air_minimap_dhash": "c24daced2d37361b"
+    },
+    {
+      "level_id": "avg_european_fortress",
+      "name_zh": "白石要塞",
+      "name_en": "White Rock Fortress",
+      "source": "hm2",
+      "file": "avg_european_fortress.hmap.gz",
+      "file_size_bytes": 413618,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 0.0,
+      "min_h_m": -11.731,
+      "max_h_m": 57.946,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -4096.0
+        ],
+        [
+          2048.0,
+          0.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "e5e763c2d3d3e2e2",
+      "tank_minimap_dhash": "e5e763c2d3d3e2e2",
+      "air_minimap_dhash": "c6939acd4d4c9031"
+    },
+    {
+      "level_id": "avg_falklands",
+      "name_zh": "达尔文丘",
+      "name_en": "Darwin Hill",
+      "source": "hm2",
+      "file": "avg_falklands.hmap.gz",
+      "file_size_bytes": 331059,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -73.254,
+      "max_h_m": 86.29,
+      "water_level_m": -3.0,
+      "tankMapCoord": [
+        [
+          1119.87,
+          1894.04
+        ],
+        [
+          2919.87,
+          3694.04
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        4096.0,
+        4096.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "9dce8de5e56070f4",
+      "tank_minimap_dhash": "9dce8de5e56070f4",
+      "air_minimap_dhash": "312308072b4ac64c"
+    },
+    {
+      "level_id": "avg_finland",
+      "name_zh": "芬兰",
+      "name_en": "Finland",
+      "source": "hm2",
+      "file": "avg_finland.hmap.gz",
+      "file_size_bytes": 446204,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -9.443,
+      "max_h_m": 109.825,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "0954f0f0f1f77def",
+      "tank_minimap_dhash": "0954f0f0f1f77def",
+      "air_minimap_dhash": "a498ebc52664662b"
+    },
+    {
+      "level_id": "avg_football_field",
+      "name_zh": "avg_football_field",
+      "name_en": "avg_football_field",
+      "source": "hm2",
+      "file": "avg_football_field.hmap.gz",
+      "file_size_bytes": 109819,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -1024.0,
+      "world_min_z": -1024.0,
+      "world_max_x": 1024.0,
+      "world_max_z": 1024.0,
+      "min_h_m": 7.842,
+      "max_h_m": 32.358,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -170.0,
+          -170.0
+        ],
+        [
+          170.0,
+          170.0
+        ]
+      ],
+      "tankGridSteps": [
+        17.0,
+        17.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -8192.0,
+          -8192.0
+        ],
+        [
+          8192.0,
+          8192.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "f0f8e8d0d0d8e8f0",
+      "tank_minimap_dhash": "f0f8e8d0d0d8e8f0",
+      "air_minimap_dhash": "f0f8e8d0d0d8e8f0"
+    },
+    {
+      "level_id": "avg_fulda",
+      "name_zh": "富尔达缺口",
+      "name_en": "Fulda Gap",
+      "source": "hm2",
+      "file": "avg_fulda.hmap.gz",
+      "file_size_bytes": 508251,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 96.788,
+      "max_h_m": 239.416,
+      "water_level_m": 7.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "f8dab8b1f1e28585",
+      "tank_minimap_dhash": "f8dab8b1f1e28585",
+      "air_minimap_dhash": "1335646e52723234"
+    },
+    {
+      "level_id": "avg_greece",
+      "name_zh": "阿提卡",
+      "name_en": "Attica",
+      "source": "hm2",
+      "file": "avg_greece.hmap.gz",
+      "file_size_bytes": 415953,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -40.394,
+      "max_h_m": 202.755,
+      "water_level_m": 20.0,
+      "tankMapCoord": [
+        [
+          -1024.0,
+          -1024.0
+        ],
+        [
+          1024.0,
+          1024.0
+        ]
+      ],
+      "tankGridSteps": [
+        200.0,
+        200.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d8c9d1e2e4514992",
+      "tank_minimap_dhash": "d8c9d1e2e4514992",
+      "air_minimap_dhash": "0c9830bc9c4e9692"
+    },
+    {
+      "level_id": "avg_guadalcanal",
+      "name_zh": "瓜达尔卡纳尔岛 - 陆战",
+      "name_en": "Guadalcanal - tank battle",
+      "source": "hm2",
+      "file": "avg_guadalcanal.hmap.gz",
+      "file_size_bytes": 466069,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -442.881,
+      "max_h_m": 218.535,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          2048.0
+        ],
+        [
+          2048.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -12288.0,
+          -28672.0
+        ],
+        [
+          53248.0,
+          36864.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0186b0b2f2a5c4ec",
+      "tank_minimap_dhash": "0186b0b2f2a5c4ec",
+      "air_minimap_dhash": "3198ce869982c2d8"
+    },
+    {
+      "level_id": "avg_hurtgen",
+      "name_zh": "许特根森林",
+      "name_en": "Hürtgen Forest",
+      "source": "hm2",
+      "file": "avg_hurtgen.hmap.gz",
+      "file_size_bytes": 493062,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -17.518,
+      "max_h_m": 66.073,
+      "water_level_m": 0.1,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "b0b2e6888d870b6f",
+      "tank_minimap_dhash": "b0b2e6888d870b6f",
+      "air_minimap_dhash": "64360f1e26c2e470"
+    },
+    {
+      "level_id": "avg_iberian_castle",
+      "name_zh": "伊比利亚古堡",
+      "name_en": "Iberian Castle",
+      "source": "hm2",
+      "file": "avg_iberian_castle.hmap.gz",
+      "file_size_bytes": 453209,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 0.008,
+      "max_h_m": 103.137,
+      "water_level_m": 25.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "8c6c9cd86c74b043",
+      "tank_minimap_dhash": "8c6c9cd86c74b043",
+      "air_minimap_dhash": "384cd4ec6c932400"
+    },
+    {
+      "level_id": "avg_ireland",
+      "name_zh": "爱尔兰 • 灰烬之川",
+      "name_en": "Ash River",
+      "source": "hm2",
+      "file": "avg_ireland.hmap.gz",
+      "file_size_bytes": 411633,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -98.751,
+      "max_h_m": 662.77,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        106.0,
+        106.0
+      ],
+      "tankGridZero": [
+        470.0,
+        1553.0
+      ],
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "33311c8d23062616",
+      "tank_minimap_dhash": "33311c8d23062616",
+      "air_minimap_dhash": "484874542c6d7436"
+    },
+    {
+      "level_id": "avg_israel",
+      "name_zh": "日耀之城",
+      "name_en": "Sun City",
+      "source": "hm2",
+      "file": "avg_israel.hmap.gz",
+      "file_size_bytes": 319632,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -41.392,
+      "max_h_m": 26.318,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "8c99899011114948",
+      "tank_minimap_dhash": "8c99899011114948",
+      "air_minimap_dhash": "3109b38181d290a9"
+    },
+    {
+      "level_id": "avg_japan",
+      "name_zh": "日本 • 皇家庭园",
+      "name_en": "Imperial Gardens",
+      "source": "hm2",
+      "file": "avg_japan.hmap.gz",
+      "file_size_bytes": 439936,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 312.951,
+      "max_h_m": 678.339,
+      "water_level_m": -1493.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "44469290323eebc9",
+      "tank_minimap_dhash": "44469290323eebc9",
+      "air_minimap_dhash": "f85c8ecb49f99989"
+    },
+    {
+      "level_id": "avg_karantan",
+      "name_zh": "avg_karantan",
+      "name_en": "avg_karantan",
+      "source": "hm2",
+      "file": "avg_karantan.hmap.gz",
+      "file_size_bytes": 407578,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -0.001,
+      "max_h_m": 74.915,
+      "water_level_m": 4.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        256.0,
+        256.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "278e125b3331596a",
+      "tank_minimap_dhash": "278e125b3331596a",
+      "air_minimap_dhash": "278e125b3331596a"
+    },
+    {
+      "level_id": "avg_karelia_forest_a",
+      "name_zh": "卡累利阿",
+      "name_en": "Karelia",
+      "source": "hm2",
+      "file": "avg_karelia_forest_a.hmap.gz",
+      "file_size_bytes": 481946,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 4096.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 6144.0,
+      "world_max_z": 0.0,
+      "min_h_m": -15.993,
+      "max_h_m": 336.675,
+      "water_level_m": 30.0,
+      "tankMapCoord": [
+        [
+          4096.0,
+          -2048.0
+        ],
+        [
+          6144.0,
+          0.0
+        ]
+      ],
+      "tankGridSteps": [
+        130.0,
+        130.0
+      ],
+      "tankGridZero": [
+        4596.0,
+        -350.0
+      ],
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": [
+        -8192.0,
+        8192.0
+      ],
+      "minimap_dhash": "736a426064c81a22",
+      "tank_minimap_dhash": "736a426064c81a22",
+      "air_minimap_dhash": "9019999919000408"
+    },
+    {
+      "level_id": "avg_karpaty_passage",
+      "name_zh": "喀尔巴阡山",
+      "name_en": "Carpathians",
+      "source": "hm2",
+      "file": "avg_karpaty_passage.hmap.gz",
+      "file_size_bytes": 473618,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": 252.991,
+      "max_h_m": 458.08,
+      "water_level_m": -12.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "78e1a1a0c0c1a80b",
+      "tank_minimap_dhash": "78e1a1a0c0c1a80b",
+      "air_minimap_dhash": "222405416c3fed32"
+    },
+    {
+      "level_id": "avg_korea_lake",
+      "name_zh": "朝鲜 • 三八线",
+      "name_en": "The 38th parallel",
+      "source": "hm2",
+      "file": "avg_korea_lake.hmap.gz",
+      "file_size_bytes": 485001,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": 328.894,
+      "max_h_m": 498.727,
+      "water_level_m": 342.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e7cbcb636a5d4767",
+      "tank_minimap_dhash": "e7cbcb636a5d4767",
+      "air_minimap_dhash": "d68e264e6f676e3e"
+    },
+    {
+      "level_id": "avg_krymsk",
+      "name_zh": "库班 - 陆战",
+      "name_en": "Kuban - tank battle",
+      "source": "hm2",
+      "file": "avg_krymsk.hmap.gz",
+      "file_size_bytes": 507632,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 136.036,
+      "max_h_m": 408.44,
+      "water_level_m": 10.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        130.0,
+        130.0
+      ],
+      "tankGridZero": [
+        1348.0,
+        2748.0
+      ],
+      "mapCoord": [
+        [
+          -36864.0,
+          -49152.0
+        ],
+        [
+          28672.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "b06049cbc2c30bd3",
+      "tank_minimap_dhash": "b06049cbc2c30bd3",
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+    },
+    {
+      "level_id": "avg_kursk_villages",
+      "name_zh": "库尔斯克 • 炽烈之径",
+      "name_en": "Fire Arc",
+      "source": "hm2",
+      "file": "avg_kursk_villages.hmap.gz",
+      "file_size_bytes": 488300,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -25.951,
+      "max_h_m": 80.475,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -40960.0,
+          -40960.0
+        ],
+        [
+          24576.0,
+          24576.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "0e2b2022330841c1",
+      "tank_minimap_dhash": "0e2b2022330841c1",
+      "air_minimap_dhash": "5fedb7da756959b9"
+    },
+    {
+      "level_id": "avg_lazzaro_italy_new_city",
+      "name_zh": "坎帕尼亚",
+      "name_en": "Campania",
+      "source": "hm2",
+      "file": "avg_lazzaro_italy_new_city.hmap.gz",
+      "file_size_bytes": 366108,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -64.073,
+      "max_h_m": 421.227,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -32768.0,
+        32768.0
+      ],
+      "minimap_dhash": "1ed0d4f4f0f0f0e1",
+      "tank_minimap_dhash": "1ed0d4f4f0f0f0e1",
+      "air_minimap_dhash": "76b6befbc706368b"
+    },
+    {
+      "level_id": "avg_maginot_rework",
+      "name_zh": "avg_maginot_rework",
+      "name_en": "avg_maginot_rework",
+      "source": "hm2",
+      "file": "avg_maginot_rework.hmap.gz",
+      "file_size_bytes": 422494,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -5.812,
+      "max_h_m": 42.445,
+      "water_level_m": -5.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -3976.0,
+          -3976.0
+        ],
+        [
+          6024.0,
+          6024.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -8192.0,
+        8192.0
+      ],
+      "minimap_dhash": "021457b385c446c6",
+      "tank_minimap_dhash": "021457b385c446c6",
+      "air_minimap_dhash": "5b4b43474358dddd"
+    },
+    {
+      "level_id": "avg_mozdok",
+      "name_zh": "莫兹多克 - 陆战",
+      "name_en": "Mozdok - tank battle",
+      "source": "hm2",
+      "file": "avg_mozdok.hmap.gz",
+      "file_size_bytes": 454148,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -93.755,
+      "max_h_m": 97.07,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -22528.0,
+          -41984.0
+        ],
+        [
+          43008.0,
+          23552.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "c999b86767b7d72b",
+      "tank_minimap_dhash": "c999b86767b7d72b",
+      "air_minimap_dhash": "00004080c0e1b838"
+    },
+    {
+      "level_id": "avg_netherlands",
+      "name_zh": "北荷兰省",
+      "name_en": "North Holland",
+      "source": "hm2",
+      "file": "avg_netherlands.hmap.gz",
+      "file_size_bytes": 409599,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -32.936,
+      "max_h_m": 33.899,
+      "water_level_m": -5.4,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "2301410588020298",
+      "tank_minimap_dhash": "2301410588020298",
+      "air_minimap_dhash": "2971a6acb0a0c261"
+    },
+    {
+      "level_id": "avg_normandy",
+      "name_zh": "诺曼底",
+      "name_en": "Normandy",
+      "source": "hm2",
+      "file": "avg_normandy.hmap.gz",
+      "file_size_bytes": 376713,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -21.939,
+      "max_h_m": 124.767,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "26f4cde5a7a6c2cc",
+      "tank_minimap_dhash": "26f4cde5a7a6c2cc",
+      "air_minimap_dhash": "d9a2068c831f3098"
+    },
+    {
+      "level_id": "avg_northern_india",
+      "name_zh": "山麓之邦",
+      "name_en": "Pradesh",
+      "source": "hm2",
+      "file": "avg_northern_india.hmap.gz",
+      "file_size_bytes": 491361,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 0.0,
+      "world_max_z": 0.0,
+      "min_h_m": 862.861,
+      "max_h_m": 1504.552,
+      "water_level_m": 920.0,
+      "tankMapCoord": [
+        [
+          -4096.0,
+          -4096.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "tankGridSteps": [
+        256.0,
+        256.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "a726461616564661",
+      "tank_minimap_dhash": "a726461616564661",
+      "air_minimap_dhash": "e78e8fcf13b6b690"
+    },
+    {
+      "level_id": "avg_northern_valley",
+      "name_zh": "黄金矿场",
+      "name_en": "Golden Quarry",
+      "source": "hm2",
+      "file": "avg_northern_valley.hmap.gz",
+      "file_size_bytes": 397145,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -7.543,
+      "max_h_m": 612.604,
+      "water_level_m": -1.5,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -32768.0,
+        32768.0
+      ],
+      "minimap_dhash": "3c9e13295169364c",
+      "tank_minimap_dhash": "3c9e13295169364c",
+      "air_minimap_dhash": "21074e4893373a53"
+    },
+    {
+      "level_id": "avg_nuclear_incident",
+      "name_zh": "阿拉斯加 • 核爆原点",
+      "name_en": "Ground Zero",
+      "source": "hm2",
+      "file": "avg_nuclear_incident.hmap.gz",
+      "file_size_bytes": 448683,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -28.302,
+      "max_h_m": 80.485,
+      "water_level_m": -10.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "1828e4e0c0d0b828",
+      "tank_minimap_dhash": "1828e4e0c0d0b828",
+      "air_minimap_dhash": "a7d333272c9896a4"
+    },
+    {
+      "level_id": "avg_poland",
+      "name_zh": "波兰",
+      "name_en": "Poland",
+      "source": "hm2",
+      "file": "avg_poland.hmap.gz",
+      "file_size_bytes": 462988,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -15.632,
+      "max_h_m": 43.136,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "63cba1644e5eed51",
+      "tank_minimap_dhash": "63cba1644e5eed51",
+      "air_minimap_dhash": "51998198dccce6f0"
+    },
+    {
+      "level_id": "avg_poland_snow",
+      "name_zh": "avg_poland_snow",
+      "name_en": "avg_poland_snow",
+      "source": "hm2",
+      "file": "avg_poland_snow.hmap.gz",
+      "file_size_bytes": 465616,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -9.727,
+      "max_h_m": 43.085,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "cdcca34c4ecc6dd3",
+      "tank_minimap_dhash": "cdcca34c4ecc6dd3",
+      "air_minimap_dhash": "59998998dcccf6f8"
+    },
+    {
+      "level_id": "avg_port_novorossiysk",
+      "name_zh": "新罗西斯克",
+      "name_en": "Novorossiysk",
+      "source": "hm2",
+      "file": "avg_port_novorossiysk.hmap.gz",
+      "file_size_bytes": 397720,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -47.467,
+      "max_h_m": 336.62,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          28.0,
+          119.0
+        ],
+        [
+          3228.0,
+          3319.0
+        ]
+      ],
+      "tankGridSteps": [
+        320.0,
+        320.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "f3436301080480d2",
+      "tank_minimap_dhash": "f3436301080480d2",
+      "air_minimap_dhash": "e061184ce7e71701"
+    },
+    {
+      "level_id": "avg_red_desert",
+      "name_zh": "红色沙漠",
+      "name_en": "Red Desert",
+      "source": "hm2",
+      "file": "avg_red_desert.hmap.gz",
+      "file_size_bytes": 481140,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 180.827,
+      "max_h_m": 283.313,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "37132bc5c30b1333",
+      "tank_minimap_dhash": "37132bc5c30b1333",
+      "air_minimap_dhash": "848cc16580c75695"
+    },
+    {
+      "level_id": "avg_rheinland",
+      "name_zh": "莱茵河畔",
+      "name_en": "Crossing over the Rhine",
+      "source": "hm2",
+      "file": "avg_rheinland.hmap.gz",
+      "file_size_bytes": 457963,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 9.139,
+      "max_h_m": 41.437,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          3040.0,
+          1591.0
+        ],
+        [
+          4094.0,
+          2645.0
+        ]
+      ],
+      "tankGridSteps": [
+        105.0,
+        105.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -33792.0
+        ],
+        [
+          32768.0,
+          31744.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0e466a191333881c",
+      "tank_minimap_dhash": "0e466a191333881c",
+      "air_minimap_dhash": "3b1d4f4627171b1d"
+    },
+    {
+      "level_id": "avg_sector_montmedy",
+      "name_zh": "马其诺防线",
+      "name_en": "Maginot Line",
+      "source": "hm2",
+      "file": "avg_sector_montmedy.hmap.gz",
+      "file_size_bytes": 487792,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": 0.0,
+      "world_max_x": 0.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -45.653,
+      "max_h_m": 89.641,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -4096.0,
+          0.0
+        ],
+        [
+          0.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "8dbcdcb4bc7d5262",
+      "tank_minimap_dhash": "8dbcdcb4bc7d5262",
+      "air_minimap_dhash": "573f6219a6a7e352"
+    },
+    {
+      "level_id": "avg_sector_montmedy_snow",
+      "name_zh": "马其诺防线",
+      "name_en": "Maginot Line",
+      "source": "hm2",
+      "file": "avg_sector_montmedy_snow.hmap.gz",
+      "file_size_bytes": 487825,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": 0.0,
+      "world_max_x": 0.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -45.652,
+      "max_h_m": 89.641,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -4096.0,
+          0.0
+        ],
+        [
+          0.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "4d94b636b47d5366",
+      "tank_minimap_dhash": "4d94b636b47d5366",
+      "air_minimap_dhash": "573f6219a6a7e372"
+    },
+    {
+      "level_id": "avg_snow_alps",
+      "name_zh": "阿尔卑斯 • 冰风谷",
+      "name_en": "Frozen Pass",
+      "source": "hm2",
+      "file": "avg_snow_alps.hmap.gz",
+      "file_size_bytes": 477382,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": 164.056,
+      "max_h_m": 386.318,
+      "water_level_m": -100.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        120.0,
+        120.0
+      ],
+      "tankGridZero": [
+        400.0,
+        1640.0
+      ],
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "58d9c5458cbe22c2",
+      "tank_minimap_dhash": "58d9c5458cbe22c2",
+      "air_minimap_dhash": "1bb3235672a2b19a"
+    },
+    {
+      "level_id": "avg_soviet_range",
+      "name_zh": "2271 号测试基地",
+      "name_en": "Test Site-2271",
+      "source": "hm2",
+      "file": "avg_soviet_range.hmap.gz",
+      "file_size_bytes": 297514,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -1.603,
+      "max_h_m": 22.34,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "84d1163232262088",
+      "tank_minimap_dhash": "84d1163232262088",
+      "air_minimap_dhash": "a7d372064892948c"
+    },
+    {
+      "level_id": "avg_soviet_suburban",
+      "name_zh": "谢韦尔斯克-13",
+      "name_en": "Seversk-13",
+      "source": "hm2",
+      "file": "avg_soviet_suburban.hmap.gz",
+      "file_size_bytes": 309691,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -10.477,
+      "max_h_m": 19.537,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "3b32a43424c42d35",
+      "tank_minimap_dhash": "3b32a43424c42d35",
+      "air_minimap_dhash": "271353695932250f"
+    },
+    {
+      "level_id": "avg_soviet_suburban_snow",
+      "name_zh": "avg_soviet_suburban_snow",
+      "name_en": "avg_soviet_suburban_snow",
+      "source": "hm2",
+      "file": "avg_soviet_suburban_snow.hmap.gz",
+      "file_size_bytes": 310061,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -10.476,
+      "max_h_m": 19.537,
+      "water_level_m": -2.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        204.0,
+        204.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "63b22897076bc646",
+      "tank_minimap_dhash": "63b22897076bc646",
+      "air_minimap_dhash": "a7d2330b199e840c"
+    },
+    {
+      "level_id": "avg_stalingrad_factory",
+      "name_zh": "斯大林格勒 - 陆战",
+      "name_en": "Stalingrad - tank battle",
+      "source": "hm2",
+      "file": "avg_stalingrad_factory.hmap.gz",
+      "file_size_bytes": 373302,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -11.849,
+      "max_h_m": 103.895,
+      "water_level_m": -12.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        190.0,
+        190.0
+      ],
+      "tankGridZero": [
+        2100.0,
+        2800.0
+      ],
+      "mapCoord": [
+        [
+          -34688.0,
+          -36864.0
+        ],
+        [
+          30848.0,
+          28672.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e336e0c1c2800107",
+      "tank_minimap_dhash": "e336e0c1c2800107",
+      "air_minimap_dhash": "61a3c6c68c9996c3"
+    },
+    {
+      "level_id": "avg_sweden",
+      "name_zh": "瑞典",
+      "name_en": "Sweden",
+      "source": "hm2",
+      "file": "avg_sweden.hmap.gz",
+      "file_size_bytes": 236934,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -173.743,
+      "max_h_m": 300.855,
+      "water_level_m": -1.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "71f8f8f0f0e0f070",
+      "tank_minimap_dhash": "71f8f8f0f0e0f070",
+      "air_minimap_dhash": "f8f2c4c4e8f8d0f0"
+    },
+    {
+      "level_id": "avg_syria",
+      "name_zh": "中东",
+      "name_en": "Middle East",
+      "source": "hm2",
+      "file": "avg_syria.hmap.gz",
+      "file_size_bytes": 487964,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 82.492,
+      "max_h_m": 615.099,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -180.0,
+          -1610.0
+        ],
+        [
+          1868.0,
+          438.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16380.0,
+          -16380.0
+        ],
+        [
+          16380.0,
+          16380.0
+        ]
+      ],
+      "gridSteps": [
+        1024.0,
+        1024.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0c8cc9a3ccc1a357",
+      "tank_minimap_dhash": "0c8cc9a3ccc1a357",
+      "air_minimap_dhash": "150dcd65370e8dc7"
+    },
+    {
+      "level_id": "avg_training_ground",
+      "name_zh": "靶场",
+      "name_en": "Shooting Range",
+      "source": "hm2",
+      "file": "avg_training_ground.hmap.gz",
+      "file_size_bytes": 442145,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 131.035,
+      "max_h_m": 415.662,
+      "water_level_m": 214.2,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        150.0,
+        150.0
+      ],
+      "tankGridZero": [
+        1400.0,
+        2200.0
+      ],
+      "mapCoord": [
+        [
+          -8196.0,
+          -8196.0
+        ],
+        [
+          8196.0,
+          8196.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "8819b2b920301844",
+      "tank_minimap_dhash": "8819b2b920301844",
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+    },
+    {
+      "level_id": "avg_tunisia_desert",
+      "name_zh": "突尼斯",
+      "name_en": "Tunisia",
+      "source": "hm2",
+      "file": "avg_tunisia_desert.hmap.gz",
+      "file_size_bytes": 442822,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -96.23,
+      "max_h_m": 49.806,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "4c0c14b064120808",
+      "tank_minimap_dhash": "4c0c14b064120808",
+      "air_minimap_dhash": "30e1e2826262a1e0"
+    },
+    {
+      "level_id": "avg_vietnam_hills",
+      "name_zh": "越南 • 高地",
+      "name_en": "Vietnam Hills",
+      "source": "hm2",
+      "file": "avg_vietnam_hills.hmap.gz",
+      "file_size_bytes": 407192,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -373.007,
+      "max_h_m": 430.343,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "6362f4b8c86cd9b9",
+      "tank_minimap_dhash": "6362f4b8c86cd9b9",
+      "air_minimap_dhash": "c0c0e0a0b0884460"
+    },
+    {
+      "level_id": "avg_vlaanderen",
+      "name_zh": "佛兰德斯",
+      "name_en": "Flanders",
+      "source": "hm2",
+      "file": "avg_vlaanderen.hmap.gz",
+      "file_size_bytes": 423588,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -5.817,
+      "max_h_m": 42.429,
+      "water_level_m": -5.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -8192.0,
+        8192.0
+      ],
+      "minimap_dhash": "286c90b430ab8a13",
+      "tank_minimap_dhash": "286c90b430ab8a13",
+      "air_minimap_dhash": "381c5cba5a3d2d07"
+    },
+    {
+      "level_id": "avg_volokolamsk",
+      "name_zh": "沃洛科拉姆斯克",
+      "name_en": "Volokolamsk",
+      "source": "hm2",
+      "file": "avg_volokolamsk.hmap.gz",
+      "file_size_bytes": 506955,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": 47.053,
+      "max_h_m": 83.059,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "cf99d99349218cec",
+      "tank_minimap_dhash": "cf99d99349218cec",
+      "air_minimap_dhash": "75663d2c2ca56325"
+    },
+    {
+      "level_id": "avg_western_europe",
+      "name_zh": "航天港",
+      "name_en": "Spaceport",
+      "source": "hm2",
+      "file": "avg_western_europe.hmap.gz",
+      "file_size_bytes": 376655,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -4.367,
+      "max_h_m": 29.93,
+      "water_level_m": -2.4,
+      "tankMapCoord": [
+        [
+          -2048.0,
+          -2048.0
+        ],
+        [
+          2048.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": [
+        -32768.0,
+        32768.0
+      ],
+      "minimap_dhash": "e39cb083874f9e10",
+      "tank_minimap_dhash": "e39cb083874f9e10",
+      "air_minimap_dhash": "60319962c8892c6a"
+    },
+    {
+      "level_id": "avn_africa_gulf",
+      "name_zh": "avn_africa_gulf",
+      "name_en": "avn_africa_gulf",
+      "source": "hm2",
+      "file": "avn_africa_gulf.hmap.gz",
+      "file_size_bytes": 339312,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -300.027,
+      "max_h_m": 1484.028,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -4122.0,
+          -216.0
+        ],
+        [
+          7878.0,
+          11784.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "010870f0d6d0e8e8",
+      "tank_minimap_dhash": "010870f0d6d0e8e8",
+      "air_minimap_dhash": "ecece3e1f0f6cc10"
+    },
+    {
+      "level_id": "avn_aleutian_islands",
+      "name_zh": "阿留申群岛",
+      "name_en": "Aleutian Islands",
+      "source": "lmap",
+      "file": "avn_aleutian_islands.hmap.gz",
+      "file_size_bytes": 536078,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -200.5,
+      "max_h_m": 1086.136,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -6144.0,
+          -16384.0
+        ],
+        [
+          12288.0,
+          2048.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "ea48ecf0e8e030a3",
+      "tank_minimap_dhash": "ea48ecf0e8e030a3",
+      "air_minimap_dhash": "3c3e667ad398ec32"
+    },
+    {
+      "level_id": "avn_alps_fjord",
+      "name_zh": "苍翠山湾",
+      "name_en": "Green Mountains Gulf",
+      "source": "hm2",
+      "file": "avn_alps_fjord.hmap.gz",
+      "file_size_bytes": 173492,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 8192.0,
+      "world_max_z": 8192.0,
+      "min_h_m": -200.505,
+      "max_h_m": 88.973,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -9000.0,
+          -4904.0
+        ],
+        [
+          9000.0,
+          13096.0
+        ]
+      ],
+      "tankGridSteps": [
+        1228.0,
+        1228.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d2d3f332b85c9ce9",
+      "tank_minimap_dhash": "d2d3f332b85c9ce9",
+      "air_minimap_dhash": "a3b7b79fbfd7d78f"
+    },
+    {
+      "level_id": "avn_arabian_north_coast",
+      "name_zh": "avn_arabian_north_coast",
+      "name_en": "avn_arabian_north_coast",
+      "source": "hm2",
+      "file": "avn_arabian_north_coast.hmap.gz",
+      "file_size_bytes": 252182,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.504,
+      "max_h_m": 50.55,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -514.0,
+          -512.0
+        ],
+        [
+          8703.0,
+          8704.0
+        ]
+      ],
+      "tankGridSteps": [
+        921.0,
+        921.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "94cd281143d2e2d0",
+      "tank_minimap_dhash": "94cd281143d2e2d0",
+      "air_minimap_dhash": "c08926c6930288f2"
+    },
+    {
+      "level_id": "avn_bering_sea",
+      "name_zh": "白令海",
+      "name_en": "Bering Sea",
+      "source": "lmap",
+      "file": "avn_bering_sea.hmap.gz",
+      "file_size_bytes": 1057182,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -213.476,
+      "max_h_m": 1398.079,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -6500.0,
+          -6500.0
+        ],
+        [
+          6500.0,
+          6500.0
+        ]
+      ],
+      "tankGridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "10317a72b2962523",
+      "tank_minimap_dhash": "10317a72b2962523",
+      "air_minimap_dhash": "1c5c8f4d4ddd5b3a"
+    },
+    {
+      "level_id": "avn_blacksea_port",
+      "name_zh": "avn_blacksea_port",
+      "name_en": "avn_blacksea_port",
+      "source": "hm2",
+      "file": "avn_blacksea_port.hmap.gz",
+      "file_size_bytes": 301603,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.507,
+      "max_h_m": 279.526,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -6150.0,
+          150.0
+        ],
+        [
+          11850.0,
+          18150.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "929a6944949a6b4a",
+      "tank_minimap_dhash": "929a6944949a6b4a",
+      "air_minimap_dhash": "919a8d8f1316d0c6"
+    },
+    {
+      "level_id": "avn_coral_islands",
+      "name_zh": "avn_coral_islands",
+      "name_en": "avn_coral_islands",
+      "source": "hm2",
+      "file": "avn_coral_islands.hmap.gz",
+      "file_size_bytes": 322778,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -200.503,
+      "max_h_m": 25.316,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -8192.0,
+          -8192.0
+        ],
+        [
+          8192.0,
+          8192.0
+        ]
+      ],
+      "tankGridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "5af2b4d4d4c87616",
+      "tank_minimap_dhash": "5af2b4d4d4c87616",
+      "air_minimap_dhash": "8a5a7261f9794d39"
+    },
+    {
+      "level_id": "avn_england_shore",
+      "name_zh": "avn_england_shore",
+      "name_en": "avn_england_shore",
+      "source": "hm2",
+      "file": "avn_england_shore.hmap.gz",
+      "file_size_bytes": 336544,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.506,
+      "max_h_m": 218.05,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        400.0,
+        400.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "321a151a1a7073f2",
+      "tank_minimap_dhash": "321a151a1a7073f2",
+      "air_minimap_dhash": "b0124162c4042202"
+    },
+    {
+      "level_id": "avn_fiji",
+      "name_zh": "斐济",
+      "name_en": "Fiji",
+      "source": "hm2",
+      "file": "avn_fiji.hmap.gz",
+      "file_size_bytes": 116935,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.504,
+      "max_h_m": 45.945,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -6144.0,
+          -6144.0
+        ],
+        [
+          6144.0,
+          6144.0
+        ]
+      ],
+      "tankGridSteps": [
+        809.0,
+        809.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "2931b168f832d34b",
+      "tank_minimap_dhash": "2931b168f832d34b",
+      "air_minimap_dhash": "10187c303361e024"
+    },
+    {
+      "level_id": "avn_finland_islands",
+      "name_zh": "南克瓦尔肯海峡",
+      "name_en": "South Kvarken",
+      "source": "lmap",
+      "file": "avn_finland_islands.hmap.gz",
+      "file_size_bytes": 970032,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -200.5,
+      "max_h_m": 776.603,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d23321a0686c2424",
+      "tank_minimap_dhash": "d23321a0686c2424",
+      "air_minimap_dhash": "63a35111b118c822"
+    },
+    {
+      "level_id": "avn_franz_josef_land",
+      "name_zh": "法兰士约瑟夫地群岛",
+      "name_en": "Franz Josef Land",
+      "source": "lmap",
+      "file": "avn_franz_josef_land.hmap.gz",
+      "file_size_bytes": 1075739,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -200.103,
+      "max_h_m": 1241.659,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -16384.0,
+          -32768.0
+        ],
+        [
+          16384.0,
+          0.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "989868bccecec870",
+      "tank_minimap_dhash": "989868bccecec870",
+      "air_minimap_dhash": "66369d1991906cb2"
+    },
+    {
+      "level_id": "avn_fuego_islands",
+      "name_zh": "avn_fuego_islands",
+      "name_en": "avn_fuego_islands",
+      "source": "hm2",
+      "file": "avn_fuego_islands.hmap.gz",
+      "file_size_bytes": 252601,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.506,
+      "max_h_m": 434.693,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -4096.0,
+          -12288.0
+        ],
+        [
+          20480.0,
+          12288.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "8dc796979735d39a",
+      "tank_minimap_dhash": "8dc796979735d39a",
+      "air_minimap_dhash": "6c26e44487126034"
+    },
+    {
+      "level_id": "avn_ice_port",
+      "name_zh": "avn_ice_port",
+      "name_en": "avn_ice_port",
+      "source": "hm2",
+      "file": "avn_ice_port.hmap.gz",
+      "file_size_bytes": 975585,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -279.894,
+      "max_h_m": 2291.407,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -10240.0,
+          -10240.0
+        ],
+        [
+          6144.0,
+          6144.0
+        ]
+      ],
+      "tankGridSteps": [
+        1638.0,
+        1638.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0735b1354d160700",
+      "tank_minimap_dhash": "0735b1354d160700",
+      "air_minimap_dhash": "c6c9dadebcecee9d"
+    },
+    {
+      "level_id": "avn_ireland_bay",
+      "name_zh": "avn_ireland_bay",
+      "name_en": "avn_ireland_bay",
+      "source": "hm2",
+      "file": "avn_ireland_bay.hmap.gz",
+      "file_size_bytes": 322172,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -212.482,
+      "max_h_m": 137.093,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -4000.0,
+          -4000.0
+        ],
+        [
+          8000.0,
+          8000.0
+        ]
+      ],
+      "tankGridSteps": [
+        1200.0,
+        1200.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "4a4fe5c1f8d84400",
+      "tank_minimap_dhash": "4a4fe5c1f8d84400",
+      "air_minimap_dhash": "4eb13246d49a4a2c"
+    },
+    {
+      "level_id": "avn_japan",
+      "name_zh": "日本 • 横滨港",
+      "name_en": "Japanese Port",
+      "source": "hm2",
+      "file": "avn_japan.hmap.gz",
+      "file_size_bytes": 870806,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -283.738,
+      "max_h_m": 1263.309,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "32466e3218f0f8f8",
+      "tank_minimap_dhash": "32466e3218f0f8f8",
+      "air_minimap_dhash": "3af1e9d95118ec32"
+    },
+    {
+      "level_id": "avn_mediterranean_port",
+      "name_zh": "avn_mediterranean_port",
+      "name_en": "avn_mediterranean_port",
+      "source": "hm2",
+      "file": "avn_mediterranean_port.hmap.gz",
+      "file_size_bytes": 299939,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -2048.0,
+      "world_min_z": -2048.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -200.507,
+      "max_h_m": 272.295,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -8192.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          8192.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "69338141201010c4",
+      "tank_minimap_dhash": "69338141201010c4",
+      "air_minimap_dhash": "6b595009d1180832"
+    },
+    {
+      "level_id": "avn_new_zeland_cape",
+      "name_zh": "新西兰 • 纷争海角",
+      "name_en": "New Zealand Cape",
+      "source": "lmap",
+      "file": "avn_new_zeland_cape.hmap.gz",
+      "file_size_bytes": 764425,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -150.534,
+      "max_h_m": 3634.04,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -12000.0,
+          -6880.0
+        ],
+        [
+          12000.0,
+          17120.0
+        ]
+      ],
+      "tankGridSteps": [
+        1200.0,
+        1200.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "a9290b131196aa49",
+      "tank_minimap_dhash": "a9290b131196aa49",
+      "air_minimap_dhash": "888ace4721488c04"
+    },
+    {
+      "level_id": "avn_north_sea",
+      "name_zh": "avn_north_sea",
+      "name_en": "avn_north_sea",
+      "source": "hm2",
+      "file": "avn_north_sea.hmap.gz",
+      "file_size_bytes": 487519,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 8192.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -478.493,
+      "max_h_m": 300.924,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2000.0,
+          -6000.0
+        ],
+        [
+          10000.0,
+          6000.0
+        ]
+      ],
+      "tankGridSteps": [
+        890.0,
+        890.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -12288.0,
+          -28672.0
+        ],
+        [
+          53248.0,
+          36864.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "6249896060726364",
+      "tank_minimap_dhash": "6249896060726364",
+      "air_minimap_dhash": "13184c9cc4dcbc92"
+    },
+    {
+      "level_id": "avn_northwestern_islands",
+      "name_zh": "维堡湾",
+      "name_en": "Vyborg Bay",
+      "source": "hm2",
+      "file": "avn_northwestern_islands.hmap.gz",
+      "file_size_bytes": 245435,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -51.136,
+      "max_h_m": 57.398,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        256.0,
+        256.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0b33d0e1c8303c0e",
+      "tank_minimap_dhash": "0b33d0e1c8303c0e",
+      "air_minimap_dhash": "d22615596c76d67e"
+    },
+    {
+      "level_id": "avn_norway_islands",
+      "name_zh": "挪威群岛",
+      "name_en": "Norway Islands",
+      "source": "hm2",
+      "file": "avn_norway_islands.hmap.gz",
+      "file_size_bytes": 353838,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -227.769,
+      "max_h_m": 212.714,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -10240.0,
+          -6144.0
+        ],
+        [
+          6144.0,
+          10240.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "518b9e697a1c1c21",
+      "tank_minimap_dhash": "518b9e697a1c1c21",
+      "air_minimap_dhash": "3b8e8ad3e2775065"
+    },
+    {
+      "level_id": "avn_peleliu",
+      "name_zh": "帕劳群岛",
+      "name_en": "Palau Islands",
+      "source": "hm2",
+      "file": "avn_peleliu.hmap.gz",
+      "file_size_bytes": 589967,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -300.007,
+      "max_h_m": 1199.992,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -8192.0,
+          -8192.0
+        ],
+        [
+          8192.0,
+          8192.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "1469a16969122810",
+      "tank_minimap_dhash": "1469a16969122810",
+      "air_minimap_dhash": "181c663610061c18"
+    },
+    {
+      "level_id": "avn_phang_nga_bay_islands",
+      "name_zh": "avn_phang_nga_bay_islands",
+      "name_en": "avn_phang_nga_bay_islands",
+      "source": "hm2",
+      "file": "avn_phang_nga_bay_islands.hmap.gz",
+      "file_size_bytes": 436386,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -200.505,
+      "max_h_m": 138.131,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -2245.0,
+          -6895.0
+        ],
+        [
+          9755.0,
+          5105.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "eeeff3d3ae4f4cef",
+      "tank_minimap_dhash": "eeeff3d3ae4f4cef",
+      "air_minimap_dhash": "2773e30914b0a69d"
+    },
+    {
+      "level_id": "avn_san_francisco",
+      "name_zh": "黄金海湾",
+      "name_en": "Golden Bay",
+      "source": "lmap",
+      "file": "avn_san_francisco.hmap.gz",
+      "file_size_bytes": 945032,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -1527.455,
+      "max_h_m": 812.686,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -8192.0,
+          -8192.0
+        ],
+        [
+          8192.0,
+          8192.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "584e84c878767430",
+      "tank_minimap_dhash": "584e84c878767430",
+      "air_minimap_dhash": "3a361c6971343436"
+    },
+    {
+      "level_id": "avn_south_africa",
+      "name_zh": "南非",
+      "name_en": "South Africa",
+      "source": "lmap",
+      "file": "avn_south_africa.hmap.gz",
+      "file_size_bytes": 899388,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -150.031,
+      "max_h_m": 1026.029,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -5615.0,
+          -13335.0
+        ],
+        [
+          10770.0,
+          3050.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "6060b9b2e2e5e2e1",
+      "tank_minimap_dhash": "6060b9b2e2e5e2e1",
+      "air_minimap_dhash": "cccc0061f198eca2"
+    },
+    {
+      "level_id": "avn_sunken_city",
+      "name_zh": "沉没之城",
+      "name_en": "Drowned City",
+      "source": "lmap",
+      "file": "avn_sunken_city.hmap.gz",
+      "file_size_bytes": 1289681,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -59.964,
+      "max_h_m": 715.496,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -436.0,
+          211.0
+        ],
+        [
+          5196.0,
+          5843.0
+        ]
+      ],
+      "tankGridSteps": [
+        205.0,
+        205.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "1383232f22293526",
+      "tank_minimap_dhash": "1383232f22293526",
+      "air_minimap_dhash": "60e0b034646b0000"
+    },
+    {
+      "level_id": "avn_volcanic_island",
+      "name_zh": "火山岛",
+      "name_en": "Volcanic Island",
+      "source": "lmap",
+      "file": "avn_volcanic_island.hmap.gz",
+      "file_size_bytes": 97806,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -8192.0,
+      "world_min_z": -8192.0,
+      "world_max_x": 8192.0,
+      "world_max_z": 8192.0,
+      "min_h_m": -41.0,
+      "max_h_m": 351.652,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -8192.0,
+          -8192.0
+        ],
+        [
+          8192.0,
+          8192.0
+        ]
+      ],
+      "tankGridSteps": [
+        1024.0,
+        1024.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -16384.0,
+          -16384.0
+        ],
+        [
+          16384.0,
+          16384.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "7a5e233332449499",
+      "tank_minimap_dhash": "7a5e233332449499",
+      "air_minimap_dhash": "4ada39b5704ac948"
+    },
+    {
+      "level_id": "berlin",
+      "name_zh": "柏林",
+      "name_en": "Berlin",
+      "source": "lmap",
+      "file": "berlin.hmap.gz",
+      "file_size_bytes": 1956091,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -6.89,
+      "max_h_m": 200.473,
+      "water_level_m": 36.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "bf7faee3ab2029ab",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "bf7faee3ab2029ab"
+    },
+    {
+      "level_id": "britain",
+      "name_zh": "不列颠",
+      "name_en": "Britain",
+      "source": "lmap",
+      "file": "britain.hmap.gz",
+      "file_size_bytes": 1388928,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -84.178,
+      "max_h_m": 271.74,
+      "water_level_m": -1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -18656.0,
+          -33600.0
+        ],
+        [
+          46880.0,
+          31936.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "ac400061610613c3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "ac400061610613c3"
+    },
+    {
+      "level_id": "bulge",
+      "name_zh": "突出部",
+      "name_en": "Bulge",
+      "source": "lmap",
+      "file": "bulge.hmap.gz",
+      "file_size_bytes": 2014072,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -5.001,
+      "max_h_m": 385.598,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "de9cb0c144e0e2d0",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "de9cb0c144e0e2d0"
+    },
+    {
+      "level_id": "caribbean_islands",
+      "name_zh": "加勒比群岛",
+      "name_en": "Caribbean Islands",
+      "source": "lmap",
+      "file": "caribbean_islands.hmap.gz",
+      "file_size_bytes": 95350,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -45.001,
+      "max_h_m": 416.504,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "06ccf8f0e1836806",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "06ccf8f0e1836806"
+    },
+    {
+      "level_id": "dover_strait",
+      "name_zh": "多佛海峡",
+      "name_en": "Dover Strait",
+      "source": "lmap",
+      "file": "dover_strait.hmap.gz",
+      "file_size_bytes": 805144,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -227.842,
+      "max_h_m": 271.72,
+      "water_level_m": -1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        12288.0,
+        12288.0
+      ],
+      "gridZero": [
+        -43008.0,
+        43008.0
+      ],
+      "minimap_dhash": "03670b8a0f39dc1c",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "03670b8a0f39dc1c"
+    },
+    {
+      "level_id": "firing_range",
+      "name_zh": "训练基地",
+      "name_en": "Proving Ground",
+      "source": "hm2",
+      "file": "firing_range.hmap.gz",
+      "file_size_bytes": 451781,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": 133.278,
+      "max_h_m": 434.191,
+      "water_level_m": 215.0,
+      "tankMapCoord": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          4096.0,
+          4096.0
+        ]
+      ],
+      "tankGridSteps": [
+        410.0,
+        410.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -6000.0,
+          -5000.0
+        ],
+        [
+          10000.0,
+          8000.0
+        ]
+      ],
+      "gridSteps": [
+        4096.0,
+        4096.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "1656cedb1949899d",
+      "tank_minimap_dhash": "1656cedb1949899d",
+      "air_minimap_dhash": "1656cedb1949899d"
+    },
+    {
+      "level_id": "guadalcanal",
+      "name_zh": "瓜达尔卡纳尔岛",
+      "name_en": "Guadalcanal",
+      "source": "lmap",
+      "file": "guadalcanal.hmap.gz",
+      "file_size_bytes": 1160255,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -478.523,
+      "max_h_m": 1979.178,
+      "water_level_m": -3.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "3198ce869982c2d8",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "3198ce869982c2d8"
+    },
+    {
+      "level_id": "guam",
+      "name_zh": "关岛",
+      "name_en": "Guam",
+      "source": "lmap",
+      "file": "guam.hmap.gz",
+      "file_size_bytes": 460679,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -313.004,
+      "max_h_m": 711.337,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "79d858f1e2c5c585",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "79d858f1e2c5c585"
+    },
+    {
+      "level_id": "hangar_field_premium",
+      "name_zh": "hangar_field_premium",
+      "name_en": "hangar_field_premium",
+      "source": "hm2",
+      "file": "hangar_field_premium.hmap.gz",
+      "file_size_bytes": 316043,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -1024.0,
+      "world_min_z": -1024.0,
+      "world_max_x": 1024.0,
+      "world_max_z": 1024.0,
+      "min_h_m": -18.021,
+      "max_h_m": 107.722,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -49152.0
+        ],
+        [
+          32768.0,
+          49152.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": "36b8bc696c344991",
+      "tank_minimap_dhash": "36b8bc696c344991",
+      "air_minimap_dhash": "36b8bc696c344991"
+    },
+    {
+      "level_id": "hangar_field_winter",
+      "name_zh": "hangar_field_winter",
+      "name_en": "hangar_field_winter",
+      "source": "hm2",
+      "file": "hangar_field_winter.hmap.gz",
+      "file_size_bytes": 308830,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -1024.0,
+      "world_min_z": -1024.0,
+      "world_max_x": 1024.0,
+      "world_max_z": 1024.0,
+      "min_h_m": -10.358,
+      "max_h_m": 107.723,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -49152.0
+        ],
+        [
+          32768.0,
+          49152.0
+        ]
+      ],
+      "gridSteps": null,
+      "gridZero": null,
+      "minimap_dhash": null,
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": null
+    },
+    {
+      "level_id": "honolulu",
+      "name_zh": "瓦胡岛",
+      "name_en": "Oahu",
+      "source": "lmap",
+      "file": "honolulu.hmap.gz",
+      "file_size_bytes": 1469487,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -509.436,
+      "max_h_m": 1663.092,
+      "water_level_m": 2.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "4867f3f0683831b9",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "4867f3f0683831b9"
+    },
+    {
+      "level_id": "hurtgen",
+      "name_zh": "许特根森林",
+      "name_en": "Hürtgen",
+      "source": "lmap",
+      "file": "hurtgen.hmap.gz",
+      "file_size_bytes": 2001985,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -81.927,
+      "max_h_m": 739.169,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "6904968666d2b470",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "6904968666d2b470"
+    },
+    {
+      "level_id": "hvg_africa_large",
+      "name_zh": "hvg_africa_large",
+      "name_en": "hvg_africa_large",
+      "source": "hm2",
+      "file": "hvg_africa_large.hmap.gz",
+      "file_size_bytes": 486898,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": 0.0,
+      "world_min_z": 0.0,
+      "world_max_x": 2048.0,
+      "world_max_z": 2048.0,
+      "min_h_m": -47.587,
+      "max_h_m": 205.604,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          616.0,
+          307.0
+        ],
+        [
+          1640.0,
+          1331.0
+        ]
+      ],
+      "tankGridSteps": [
+        51.0,
+        51.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "2ae6662781c165e6",
+      "tank_minimap_dhash": "2ae6662781c165e6",
+      "air_minimap_dhash": "13739cd669c8182d"
+    },
+    {
+      "level_id": "hvg_al_massa",
+      "name_zh": "hvg_al_massa",
+      "name_en": "hvg_al_massa",
+      "source": "hm2",
+      "file": "hvg_al_massa.hmap.gz",
+      "file_size_bytes": 439234,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -1024.0,
+      "world_min_z": -1024.0,
+      "world_max_x": 1024.0,
+      "world_max_z": 1024.0,
+      "min_h_m": -3.496,
+      "max_h_m": 47.713,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -471.0,
+          -612.0
+        ],
+        [
+          553.0,
+          412.0
+        ]
+      ],
+      "tankGridSteps": [
+        51.0,
+        51.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "d654859092b5959a",
+      "tank_minimap_dhash": "d654859092b5959a",
+      "air_minimap_dhash": "a1a75031734930b4"
+    },
+    {
+      "level_id": "hvg_granitograd",
+      "name_zh": "hvg_granitograd",
+      "name_en": "hvg_granitograd",
+      "source": "hm2",
+      "file": "hvg_granitograd.hmap.gz",
+      "file_size_bytes": 481936,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -1024.0,
+      "world_min_z": -1024.0,
+      "world_max_x": 1024.0,
+      "world_max_z": 1024.0,
+      "min_h_m": -0.944,
+      "max_h_m": 23.243,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -185.0,
+          -778.0
+        ],
+        [
+          839.0,
+          246.0
+        ]
+      ],
+      "tankGridSteps": [
+        51.0,
+        51.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "9531b59a39b437b6",
+      "tank_minimap_dhash": "9531b59a39b437b6",
+      "air_minimap_dhash": "e26a31e2e36666aa"
+    },
+    {
+      "level_id": "hvg_training_ground",
+      "name_zh": "hvg_training_ground",
+      "name_en": "hvg_training_ground",
+      "source": "hm2",
+      "file": "hvg_training_ground.hmap.gz",
+      "file_size_bytes": 488169,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -512.0,
+      "world_min_z": -512.0,
+      "world_max_x": 512.0,
+      "world_max_z": 512.0,
+      "min_h_m": 14.595,
+      "max_h_m": 81.955,
+      "water_level_m": 0.0,
+      "tankMapCoord": [
+        [
+          -512.0,
+          -512.0
+        ],
+        [
+          512.0,
+          512.0
+        ]
+      ],
+      "tankGridSteps": [
+        51.0,
+        51.0
+      ],
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        2048.0,
+        2048.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "426accc4e0646667",
+      "tank_minimap_dhash": "426accc4e0646667",
+      "air_minimap_dhash": "426accc4e0646667"
+    },
+    {
+      "level_id": "iwo_jima",
+      "name_zh": "硫磺岛",
+      "name_en": "Iwo Jima",
+      "source": "lmap",
+      "file": "iwo_jima.hmap.gz",
+      "file_size_bytes": 445027,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -16384.0,
+      "world_min_z": -16384.0,
+      "world_max_x": 16384.0,
+      "world_max_z": 16384.0,
+      "min_h_m": -313.795,
+      "max_h_m": 216.433,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "0e8e0cb2b18c86e3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "0e8e0cb2b18c86e3"
+    },
+    {
+      "level_id": "khalkhin_gol",
+      "name_zh": "诺门罕",
+      "name_en": "Khalkhin Gol",
+      "source": "lmap",
+      "file": "khalkhin_gol.hmap.gz",
+      "file_size_bytes": 1872160,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -127.264,
+      "max_h_m": 1525.388,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "dd6d2793dbcfc323",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "dd6d2793dbcfc323"
+    },
+    {
+      "level_id": "korea",
+      "name_zh": "朝鲜",
+      "name_en": "Korea",
+      "source": "lmap",
+      "file": "korea.hmap.gz",
+      "file_size_bytes": 2011702,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -99.44,
+      "max_h_m": 1697.481,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "8dac98394868b96b",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "8dac98394868b96b"
+    },
+    {
+      "level_id": "korsun",
+      "name_zh": "科尔孙",
+      "name_en": "Korsun",
+      "source": "lmap",
+      "file": "korsun.hmap.gz",
+      "file_size_bytes": 1987856,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -40.609,
+      "max_h_m": 114.944,
+      "water_level_m": -10.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "0e13584645d61324",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "0e13584645d61324"
+    },
+    {
+      "level_id": "krymsk",
+      "name_zh": "库班",
+      "name_en": "Kuban",
+      "source": "lmap",
+      "file": "krymsk.hmap.gz",
+      "file_size_bytes": 1243851,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -96.639,
+      "max_h_m": 1180.116,
+      "water_level_m": 10.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "e1e1f1c8ed2f97ab",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+    },
+    {
+      "level_id": "kursk",
+      "name_zh": "库尔斯克",
+      "name_en": "Kursk",
+      "source": "lmap",
+      "file": "kursk.hmap.gz",
+      "file_size_bytes": 2045576,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -56.06,
+      "max_h_m": 225.385,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "5fedb7da756959b9",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "5fedb7da756959b9"
+    },
+    {
+      "level_id": "malta",
+      "name_zh": "马耳他",
+      "name_en": "Malta",
+      "source": "lmap",
+      "file": "malta.hmap.gz",
+      "file_size_bytes": 1743315,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -20480.0,
+      "world_min_z": -20480.0,
+      "world_max_x": 20480.0,
+      "world_max_z": 20480.0,
+      "min_h_m": -268.658,
+      "max_h_m": 660.054,
+      "water_level_m": 2.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -32256.0,
+        32256.0
+      ],
+      "minimap_dhash": "70c0c5f3b0381f27",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "70c0c5f3b0381f27"
+    },
+    {
+      "level_id": "midway",
+      "name_zh": "中途岛",
+      "name_en": "Midway",
+      "source": "lmap",
+      "file": "midway.hmap.gz",
+      "file_size_bytes": 451266,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -8192.0,
+      "world_min_z": -8192.0,
+      "world_max_x": 8192.0,
+      "world_max_z": 8192.0,
+      "min_h_m": -707.462,
+      "max_h_m": 32.959,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "f0f070f0f0f0f0f0",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "f0f070f0f0f0f0f0"
+    },
+    {
+      "level_id": "moscow",
+      "name_zh": "莫斯科",
+      "name_en": "Moscow",
+      "source": "lmap",
+      "file": "moscow.hmap.gz",
+      "file_size_bytes": 2000767,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -23.473,
+      "max_h_m": 364.927,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        16384.0,
+        16384.0
+      ],
+      "gridZero": [
+        -57344.0,
+        57344.0
+      ],
+      "minimap_dhash": "d9824510101a46e4",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "d9824510101a46e4"
+    },
+    {
+      "level_id": "mozdok",
+      "name_zh": "莫兹多克",
+      "name_en": "Mozdok",
+      "source": "lmap",
+      "file": "mozdok.hmap.gz",
+      "file_size_bytes": 1645705,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -314.713,
+      "max_h_m": 4447.67,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "00004080c0e1b838",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "00004080c0e1b838"
+    },
+    {
+      "level_id": "mozdok_winter",
+      "name_zh": "莫兹多克 • 冬季",
+      "name_en": "Winter Mozdok",
+      "source": "lmap",
+      "file": "mozdok_winter.hmap.gz",
+      "file_size_bytes": 1641430,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -314.713,
+      "max_h_m": 4447.67,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "00a082301c9e1a38",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "00a082301c9e1a38"
+    },
+    {
+      "level_id": "norway",
+      "name_zh": "挪威",
+      "name_en": "Norway",
+      "source": "lmap",
+      "file": "norway.hmap.gz",
+      "file_size_bytes": 1937370,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -668.903,
+      "max_h_m": 4835.084,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -98304.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        12800.0,
+        12800.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "66646d7b6f676347",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "66646d7b6f676347"
+    },
+    {
+      "level_id": "peleliu",
+      "name_zh": "贝里琉岛",
+      "name_en": "Peleliu",
+      "source": "lmap",
+      "file": "peleliu.hmap.gz",
+      "file_size_bytes": 428266,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -63.446,
+      "max_h_m": 175.0,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -64512.0,
+        64512.0
+      ],
+      "minimap_dhash": "333cb8991565c606",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "333cb8991565c606"
+    },
+    {
+      "level_id": "port_moresby",
+      "name_zh": "莫尔兹比港",
+      "name_en": "Port Moresby",
+      "source": "hm2",
+      "file": "port_moresby.hmap.gz",
+      "file_size_bytes": 1877727,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -285.538,
+      "max_h_m": 1296.513,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "5f3fdfdfee965f77",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "5f3fdfdfee965f77"
+    },
+    {
+      "level_id": "ruhr",
+      "name_zh": "鲁尔",
+      "name_en": "Ruhr",
+      "source": "lmap",
+      "file": "ruhr.hmap.gz",
+      "file_size_bytes": 1907047,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -39.676,
+      "max_h_m": 198.661,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "fa6d2e37bcbc3e1f",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "fa6d2e37bcbc3e1f"
+    },
+    {
+      "level_id": "saipan",
+      "name_zh": "塞班岛",
+      "name_en": "Saipan",
+      "source": "lmap",
+      "file": "saipan.hmap.gz",
+      "file_size_bytes": 990589,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -321.903,
+      "max_h_m": 607.718,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        9216.0,
+        9216.0
+      ],
+      "gridZero": [
+        -65024.0,
+        65024.0
+      ],
+      "minimap_dhash": "3338b893a567c606",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "3338b893a567c606"
+    },
+    {
+      "level_id": "sector_montmedy",
+      "name_zh": "马其诺防线",
+      "name_en": "Maginot Line",
+      "source": "lmap",
+      "file": "sector_montmedy.hmap.gz",
+      "file_size_bytes": 2040466,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -39.669,
+      "max_h_m": 300.973,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "573f6219a6a7e352",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "573f6219a6a7e352"
+    },
+    {
+      "level_id": "sicily",
+      "name_zh": "西西里",
+      "name_en": "Sicily",
+      "source": "lmap",
+      "file": "sicily.hmap.gz",
+      "file_size_bytes": 1655078,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -217.995,
+      "max_h_m": 968.87,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "307041484c1840c8",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "307041484c1840c8"
+    },
+    {
+      "level_id": "spain",
+      "name_zh": "西班牙",
+      "name_en": "Spain",
+      "source": "lmap",
+      "file": "spain.hmap.gz",
+      "file_size_bytes": 1988123,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -65536.0,
+      "world_min_z": -65536.0,
+      "world_max_x": 65536.0,
+      "world_max_z": 65536.0,
+      "min_h_m": -217.733,
+      "max_h_m": 1333.501,
+      "water_level_m": 1.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -65536.0,
+          -65536.0
+        ],
+        [
+          65536.0,
+          65536.0
+        ]
+      ],
+      "gridSteps": [
+        12800.0,
+        12800.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "8c1c5664c8c34000",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "8c1c5664c8c34000"
+    },
+    {
+      "level_id": "stalingrad",
+      "name_zh": "斯大林格勒",
+      "name_en": "Stalingrad",
+      "source": "lmap",
+      "file": "stalingrad.hmap.gz",
+      "file_size_bytes": 1684142,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -38.267,
+      "max_h_m": 249.322,
+      "water_level_m": -11.5,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "6123c2c6858986c3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "6123c2c6858986c3"
+    },
+    {
+      "level_id": "stalingrad_w",
+      "name_zh": "斯大林格勒 • 冬季",
+      "name_en": "Winter Stalingrad",
+      "source": "lmap",
+      "file": "stalingrad_w.hmap.gz",
+      "file_size_bytes": 1588118,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -10.418,
+      "max_h_m": 248.865,
+      "water_level_m": -12.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "61a3c6c68c9996c3",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "61a3c6c68c9996c3"
+    },
+    {
+      "level_id": "tunisia",
+      "name_zh": "突尼斯",
+      "name_en": "Tunisia",
+      "source": "lmap",
+      "file": "tunisia.hmap.gz",
+      "file_size_bytes": 1199640,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -41.855,
+      "max_h_m": 584.46,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "30e1e2826262a1e0",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "30e1e2826262a1e0"
+    },
+    {
+      "level_id": "wake_island",
+      "name_zh": "威克岛",
+      "name_en": "Wake Island",
+      "source": "lmap",
+      "file": "wake_island.hmap.gz",
+      "file_size_bytes": 228958,
+      "grid_w": 512,
+      "grid_h": 512,
+      "world_min_x": -4096.0,
+      "world_min_z": -4096.0,
+      "world_max_x": 4096.0,
+      "world_max_z": 4096.0,
+      "min_h_m": -91.002,
+      "max_h_m": 38.983,
+      "water_level_m": 2.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "64c24b3230082048",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "64c24b3230082048"
+    },
+    {
+      "level_id": "water",
+      "name_zh": "太平洋",
+      "name_en": "Pacific Ocean",
+      "source": "lmap",
+      "file": "water.hmap.gz",
+      "file_size_bytes": 208799,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -478.5,
+      "max_h_m": -478.5,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -128000.0,
+          -128000.0
+        ],
+        [
+          128000.0,
+          128000.0
+        ]
+      ],
+      "gridSteps": [
+        3250.0,
+        3250.0
+      ],
+      "gridZero": null,
+      "minimap_dhash": "36b8bc696c344991",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "36b8bc696c344991"
+    },
+    {
+      "level_id": "zhengzhou",
+      "name_zh": "郑州",
+      "name_en": "Zhengzhou",
+      "source": "lmap",
+      "file": "zhengzhou.hmap.gz",
+      "file_size_bytes": 1859587,
+      "grid_w": 1024,
+      "grid_h": 1024,
+      "world_min_x": -32768.0,
+      "world_min_z": -32768.0,
+      "world_max_x": 32768.0,
+      "world_max_z": 32768.0,
+      "min_h_m": -141.182,
+      "max_h_m": 1191.866,
+      "water_level_m": 0.0,
+      "tankMapCoord": null,
+      "tankGridSteps": null,
+      "tankGridZero": null,
+      "mapCoord": [
+        [
+          -32768.0,
+          -32768.0
+        ],
+        [
+          32768.0,
+          32768.0
+        ]
+      ],
+      "gridSteps": [
+        8192.0,
+        8192.0
+      ],
+      "gridZero": [
+        -28672.0,
+        28672.0
+      ],
+      "minimap_dhash": "337a54c484004020",
+      "tank_minimap_dhash": null,
+      "air_minimap_dhash": "337a54c484004020"
+    }
+  ]
+}
