@@ -820,15 +820,21 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			st := s.wtClient.GetState()
 			if tel, ok := st["telemetry"].(map[string]any); ok && tel != nil {
 				currentModel, _ = tel["vehicle_type"].(string)
-				if v, okV := tel["ias_kmh"].(float64); okV {
-					ias = v
+				toNum := func(v any) float64 {
+					switch x := v.(type) {
+					case float64:
+						return x
+					case int:
+						return float64(x)
+					case int64:
+						return float64(x)
+					default:
+						return 0
+					}
 				}
-				if v, okV := tel["tas_kmh"].(float64); okV {
-					tas = v
-				}
-				if v, okV := tel["mach"].(float64); okV {
-					mach = v
-				}
+				ias = toNum(tel["ias_kmh"])
+				tas = toNum(tel["tas_kmh"])
+				mach = toNum(tel["mach"])
 			}
 			normKey := airloadout.NormalizeModelKey(currentModel)
 			var currentEnv *airloadout.ResolvedAirEnvelope
@@ -2042,16 +2048,45 @@ func main() {
 			ManualTargetY:      snap.BombingManualTargetY,
 			ShowCasCorridors:   snap.ShowCasCorridors,
 			ReleaseDelaySec:    snap.BombingReleaseDelaySec,
+			FuzeDelaySec:       snap.BombingFuzeDelaySec,
 			FollowInGameMarker: snap.BombingFollowInGameMarker,
 		}
 	})
 	client.SetFlightConfigProvider(func() wtclient.FlightConfig {
 		snap := uiStore.Snapshot()
 		return wtclient.FlightConfig{
-			PullupAlertMode: snap.PullupAlertMode,
-			PullupMarginSec: snap.PullupMarginSec,
+			PullupAlertMode:       snap.PullupAlertMode,
+			PullupMarginSec:       snap.PullupMarginSec,
+			PhysicsMode:           snap.FlightPhysicsMode,
+			StructuralWarnEnabled: snap.StructuralWarnEnabled,
 		}
 	})
+
+	stopBombRelease := func() {}
+	if enableGlobalHotkeys {
+		stopBombRelease = hotkeys.StartBombReleaseListener(hotkeys.BombReleaseListenerConfig{
+			IsFlightActive: client.IsFixedWingFlightActive,
+			IsSuppressed: func() bool {
+				return overlayMgr.Snapshot().HotkeyCaptureActive
+			},
+			GetReleaseKey: func() (uint16, string) {
+				k := uiStore.Snapshot().BombingReleaseKey
+				vk := hotkeys.ParseKeyToVK(k)
+				if vk == 0 {
+					return 0x20, "Space"
+				}
+				return vk, k
+			},
+			GetSeriesKey: func() (uint16, string) {
+				k := uiStore.Snapshot().BombingSeriesKey
+				return hotkeys.ParseKeyToVK(k), k
+			},
+			OnRelease: func(ev hotkeys.BombReleaseEvent) {
+				client.RecordBombRelease(ev.Key, ev.At)
+			},
+		})
+	}
+	defer stopBombRelease()
 
 	srvCtx := &serverCtx{
 		appCfg:       appCfg,

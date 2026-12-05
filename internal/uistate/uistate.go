@@ -66,6 +66,11 @@ type UIState struct {
 	BombingFollowInGameMarker  bool              `json:"bombing_follow_ingame_marker"`
 	PullupAlertMode            string            `json:"pullup_alert_mode"`
 	PullupMarginSec            float64           `json:"pullup_margin_sec"`
+	FlightPhysicsMode          string            `json:"flight_physics_mode"`
+	StructuralWarnEnabled      bool              `json:"structural_warn_enabled"`
+	BombingFuzeDelaySec        float64           `json:"bombing_fuze_delay_sec"`
+	BombingReleaseKey          string            `json:"bombing_release_key"`
+	BombingSeriesKey           string            `json:"bombing_series_key"`
 	GroundCompassMode          string            `json:"ground_compass_mode"`
 }
 
@@ -122,6 +127,11 @@ func DefaultUIState() UIState {
 		BombingFollowInGameMarker: true,
 		PullupAlertMode:           "combat",
 		PullupMarginSec:           1.1,
+		FlightPhysicsMode:         "auto",
+		StructuralWarnEnabled:     true,
+		BombingFuzeDelaySec:       0.0,
+		BombingReleaseKey:         "Space",
+		BombingSeriesKey:          "",
 		GroundCompassMode:         "tape",
 	}
 }
@@ -275,8 +285,8 @@ func normalizeUIState(st *UIState) {
 	}
 	if math.IsNaN(st.BombingReleaseDelaySec) || math.IsInf(st.BombingReleaseDelaySec, 0) {
 		st.BombingReleaseDelaySec = 0.25
-	} else if st.BombingReleaseDelaySec < 0 {
-		st.BombingReleaseDelaySec = 0
+	} else if st.BombingReleaseDelaySec < -0.2 {
+		st.BombingReleaseDelaySec = -0.2
 	} else if st.BombingReleaseDelaySec > 1.0 {
 		st.BombingReleaseDelaySec = 1.0
 	}
@@ -288,18 +298,36 @@ func normalizeUIState(st *UIState) {
 	default:
 		st.PullupAlertMode = "combat"
 	}
-	if math.IsNaN(st.PullupMarginSec) || math.IsInf(st.PullupMarginSec, 0) || st.PullupMarginSec <= 0 {
+	if math.IsNaN(st.PullupMarginSec) || math.IsInf(st.PullupMarginSec, 0) {
 		if st.PullupAlertMode == "cruise" {
 			st.PullupMarginSec = 2.7
 		} else {
 			st.PullupMarginSec = 1.1
 		}
-	} else if st.PullupMarginSec < 0.5 {
-		st.PullupMarginSec = 0.5
+	} else if st.PullupMarginSec < -0.3 {
+		st.PullupMarginSec = -0.3
 	} else if st.PullupMarginSec > 3.0 {
 		st.PullupMarginSec = 3.0
 	}
 	st.PullupMarginSec = math.Round(st.PullupMarginSec*10) / 10
+
+	switch strings.TrimSpace(strings.ToLower(st.FlightPhysicsMode)) {
+	case "rb", "ab":
+		st.FlightPhysicsMode = strings.TrimSpace(strings.ToLower(st.FlightPhysicsMode))
+	default:
+		st.FlightPhysicsMode = "auto"
+	}
+	if math.IsNaN(st.BombingFuzeDelaySec) || math.IsInf(st.BombingFuzeDelaySec, 0) || st.BombingFuzeDelaySec < 0 {
+		st.BombingFuzeDelaySec = 0
+	} else if st.BombingFuzeDelaySec > 10.0 {
+		st.BombingFuzeDelaySec = 10.0
+	}
+	st.BombingFuzeDelaySec = math.Round(st.BombingFuzeDelaySec*10) / 10
+	st.BombingReleaseKey = strings.TrimSpace(st.BombingReleaseKey)
+	if st.BombingReleaseKey == "" {
+		st.BombingReleaseKey = "Space"
+	}
+	st.BombingSeriesKey = strings.TrimSpace(st.BombingSeriesKey)
 
 	switch strings.TrimSpace(strings.ToLower(st.GroundCompassMode)) {
 	case "compact_abs":
@@ -584,11 +612,12 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 	applyBool("bombing_guide_enabled", &next.BombingGuideEnabled)
 	applyBool("bombing_audio_enabled", &next.BombingAudioEnabled)
 	applyBool("bombing_follow_ingame_marker", &next.BombingFollowInGameMarker)
+	applyBool("structural_warn_enabled", &next.StructuralWarnEnabled)
 
 	if v, ok := patch["bombing_release_delay_sec"]; ok {
 		if f, ok := asFloat(v); ok {
-			if f < 0 {
-				f = 0
+			if f < -0.2 {
+				f = -0.2
 			} else if f > 1.0 {
 				f = 1.0
 			}
@@ -596,6 +625,61 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 			if math.Abs(next.BombingReleaseDelaySec-f) > 1e-6 {
 				next.BombingReleaseDelaySec = f
 				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_fuze_delay_sec"]; ok {
+		if f, ok := asFloat(v); ok {
+			if f < 0 {
+				f = 0
+			} else if f > 10.0 {
+				f = 10.0
+			}
+			f = math.Round(f*10) / 10
+			if math.Abs(next.BombingFuzeDelaySec-f) > 1e-6 {
+				next.BombingFuzeDelaySec = f
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_release_key"]; ok {
+		if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(str)
+			if cand == "" {
+				cand = "Space"
+			}
+			if next.BombingReleaseKey != cand {
+				next.BombingReleaseKey = cand
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_series_key"]; ok {
+		if v == nil {
+			if next.BombingSeriesKey != "" {
+				next.BombingSeriesKey = ""
+				changed = true
+			}
+		} else if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(str)
+			if next.BombingSeriesKey != cand {
+				next.BombingSeriesKey = cand
+				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["flight_physics_mode"]; ok {
+		if str, ok := asString(v); ok {
+			cand := strings.TrimSpace(strings.ToLower(str))
+			if cand == "auto" || cand == "rb" || cand == "ab" {
+				if next.FlightPhysicsMode != cand {
+					next.FlightPhysicsMode = cand
+					changed = true
+				}
 			}
 		}
 	}
@@ -615,8 +699,8 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 
 	if v, ok := patch["pullup_margin_sec"]; ok {
 		if f, ok := asFloat(v); ok {
-			if f < 0.5 {
-				f = 0.5
+			if f < -0.3 {
+				f = -0.3
 			} else if f > 3.0 {
 				f = 3.0
 			}

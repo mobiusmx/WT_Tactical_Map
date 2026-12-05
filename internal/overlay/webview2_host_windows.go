@@ -40,7 +40,9 @@ const (
 	wmMove             = 0x0003
 	wmEraseBkgnd       = 0x0014
 	wmWindowPosChanged = 0x0047
+	wmDisplayChange    = 0x007E
 	wmNcCalcSize       = 0x0083
+	wmDpiChanged       = 0x02E0
 
 	wmSyncHostState = wmApp + 10
 	wmCloseHost     = wmApp + 11
@@ -925,6 +927,12 @@ func (h *webview2Host) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 
 	case wmSyncHostState:
 		h.applySync(hwnd)
+		return 0
+
+	case wmDisplayChange, wmDpiChanged:
+		if h.mgr != nil {
+			h.mgr.ScheduleDisplayChange()
+		}
 		return 0
 
 	case wmCloseHost:

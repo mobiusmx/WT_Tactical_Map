@@ -83,6 +83,9 @@
       } else {
         modeText = isHeli ? `空战 · 直升机${modelPart}` : `空战 · ${detectFixedWingRole(live)}${modelPart}`;
       }
+      if (!isHeli && tel.physics_mode_effective === "ab") {
+        modeText += " [AB]";
+      }
 
       // Speed: IAS / TAS / Mach
       let spdLabel = isHeli ? "空速" : typeof tel.ias_kmh === "number" ? "IAS" : "空速";
@@ -156,6 +159,7 @@
       const pullup = Boolean(tel.pullup_risk);
       const pullupCaution = Boolean(tel.pullup_caution && !pullup);
       const stall = Boolean(tel.stall_risk);
+      const highG = Boolean(tel.high_g_risk);
       const overspeed = Boolean(tel.overspeed_risk);
       const afBlink = Boolean(af && (fuelLow || ohLevel === "critical" || tel.engine_overheat || pullup));
 
@@ -194,8 +198,9 @@
           tel.pullup_reason === "terrain_ridge" ? `前方山体接近${secPart}` : `下降接近地面${secPart}`;
         warnBadges.push(`<span class="fhud-alert soft">${lbl}</span>`);
       }
+      if (highG) warnBadges.push(`<span class="fhud-alert crit blink">${tel.high_g_hint || "过载·减速松杆"}</span>`);
       if (stall) warnBadges.push('<span class="fhud-alert crit blink">失速 STALL</span>');
-      if (overspeed) warnBadges.push('<span class="fhud-alert warn">超速</span>');
+      if (overspeed) warnBadges.push(`<span class="fhud-alert warn">${tel.vne_hint || "极速·减速"}</span>`);
       if (ohLevel === "critical") {
         const sec = typeof tel.overheat_sec === "number" && tel.overheat_sec > 0 ? ` ${tel.overheat_sec}s` : "";
         warnBadges.push(`<span class="fhud-alert crit blink">过热临界${sec}</span>`);
@@ -227,6 +232,10 @@
         const dispRange =
           typeof bg.release_range_m === "number" && bg.release_range_m > 0 ? bg.release_range_m : bg.drop_range_m;
         const dropStr = bg.valid && typeof dispRange === "number" ? `R${Math.round(dispRange)}m` : "--";
+        const tofStr =
+          bg.valid && typeof bg.time_of_flight_sec === "number" && bg.time_of_flight_sec > 0
+            ? ` 滞空${bg.time_of_flight_sec.toFixed(1)}s`
+            : "";
 
         let errHtml = "";
         let cdiHtml = "";
@@ -274,19 +283,42 @@
         const attHintHtml = bg.attitude_unstable
           ? `<span class="fhud-bomb-att">${bg.attitude_hint || "稳住姿态"}</span>`
           : "";
+        const rollCueHtml = bg.roll_level_cue
+          ? `<span class="fhud-bomb-roll">${bg.roll_level_cue}</span>`
+          : "";
+        const bombOverHtml = bg.bomb_overspeed
+          ? `<span class="fhud-alert warn blink">${bg.bomb_overspeed_hint || "超速/开减速板"}</span>`
+          : "";
 
         bombHtml =
           `<span class="${bombCls}">` +
           `<span class="fhud-bomb-tgt">${tgtText}</span>` +
-          `<span class="fhud-bomb-spec">${bombTag} ${dropStr}</span>` +
+          `<span class="fhud-bomb-spec">${bombTag} ${dropStr}${tofStr}</span>` +
           cdiHtml +
+          rollCueHtml +
           errHtml +
           tRelHtml +
           attHintHtml +
+          bombOverHtml +
           `</span>`;
       }
 
-      this.root.classList.toggle("has-danger", pullup || stall || fuelLow || ohLevel === "critical");
+      // Post-release active bomb impact/detonation countdown pills
+      let activeBombsHtml = "";
+      const activeBombs = Array.isArray(live && live.active_bombs) ? live.active_bombs : [];
+      if (!isHeli && activeBombs.length > 0) {
+        const pills = activeBombs.slice(-4).map((b) => {
+          if (b.just_detonated) {
+            return `<span class="fhud-bomb-drop is-det blink">起爆!</span>`;
+          }
+          const hasFuze = typeof b.fuze_delay_sec === "number" && b.fuze_delay_sec > 0;
+          const rem = hasFuze ? Number(b.remain_detonate_sec ?? 0) : Number(b.remain_impact_sec ?? 0);
+          return `<span class="fhud-bomb-drop">${hasFuze ? "起爆" : "落弹"} ${Math.max(0, rem).toFixed(1)}s</span>`;
+        });
+        activeBombsHtml = `<span class="fhud-bomb-drops">${pills.join("")}</span>`;
+      }
+
+      this.root.classList.toggle("has-danger", pullup || highG || stall || fuelLow || ohLevel === "critical");
 
       this.root.innerHTML =
         `<span class="fhud-mode">${modeText}</span>` +
@@ -299,6 +331,7 @@
         `<span class="fhud-item ${tempCls}"><span class="fhud-k">温度</span><span class="fhud-v">${tempStr}</span></span>` +
         (afStr ? `<span class="${afCls}">${afStr}</span>` : "") +
         bombHtml +
+        activeBombsHtml +
         (warnBadges.length ? `<span class="fhud-alerts">${warnBadges.join("")}</span>` : "");
 
       return true;

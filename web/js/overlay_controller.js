@@ -1376,10 +1376,15 @@
         document.documentElement.classList.toggle("overlay-minimap-hover", minimapHoverActive);
         this.mapCanvas?.setOverlayMinimapHoverActive?.(minimapHoverActive);
 
-        const compassY = typeof cfg.compass_offset_y === "number" ? cfg.compass_offset_y : 44;
-        const mapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
-        const mapX = typeof cfg.minimap_offset_x === "number" ? cfg.minimap_offset_x : 18;
-        const mapY = typeof cfg.minimap_offset_y === "number" ? cfg.minimap_offset_y : 18;
+        const vw = Math.max(320, window.innerWidth || 1920);
+        const vh = Math.max(240, window.innerHeight || 1080);
+        const compassY = Math.min(Math.max(0, typeof cfg.compass_offset_y === "number" ? cfg.compass_offset_y : 44), Math.max(20, vh - 90));
+        const rawMapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
+        const mapSize = Math.min(Math.max(160, rawMapSize), Math.max(160, Math.min(vw - 20, vh - 20)));
+        const rawMapX = typeof cfg.minimap_offset_x === "number" ? cfg.minimap_offset_x : 18;
+        const rawMapY = typeof cfg.minimap_offset_y === "number" ? cfg.minimap_offset_y : 18;
+        const mapX = Math.min(Math.max(4, rawMapX), Math.max(4, vw - mapSize - 6));
+        const mapY = Math.min(Math.max(4, rawMapY), Math.max(4, vh - mapSize - 6));
         const mapOpacity = typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88;
         const uiOpacity = typeof cfg.opacity === "number" ? cfg.opacity : 0.92;
 

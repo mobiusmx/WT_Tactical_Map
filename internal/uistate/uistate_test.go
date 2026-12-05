@@ -289,7 +289,7 @@ func Test3D3FieldsDefaultsClampAndPersistence(t *testing.T) {
 	updated, changed, err := st.Patch(map[string]any{
 		"pullup_alert_mode":            "cruise",
 		"pullup_margin_sec":            4.5,   // clamp to 3.0
-		"bombing_release_delay_sec":    -0.2,  // clamp to 0.0
+		"bombing_release_delay_sec":    -0.5,  // clamp to -0.2
 		"bombing_follow_ingame_marker": false,
 		"ground_compass_mode":          "compact_abs",
 	}, "pc-web")
@@ -297,15 +297,60 @@ func Test3D3FieldsDefaultsClampAndPersistence(t *testing.T) {
 		t.Fatalf("patch 3D-3 fields failed: changed=%v err=%v", changed, err)
 	}
 	if updated.PullupAlertMode != "cruise" || updated.PullupMarginSec != 3.0 ||
-		updated.BombingReleaseDelaySec != 0.0 || updated.BombingFollowInGameMarker ||
+		updated.BombingReleaseDelaySec != -0.2 || updated.BombingFollowInGameMarker ||
 		updated.GroundCompassMode != "compact_abs" {
 		t.Fatalf("unexpected 3D-3 patched values: %+v", updated)
 	}
 
 	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
 	if reloaded.PullupAlertMode != "cruise" || reloaded.PullupMarginSec != 3.0 ||
-		reloaded.BombingReleaseDelaySec != 0.0 || reloaded.BombingFollowInGameMarker ||
+		reloaded.BombingReleaseDelaySec != -0.2 || reloaded.BombingFollowInGameMarker ||
 		reloaded.GroundCompassMode != "compact_abs" {
 		t.Fatalf("reloaded 3D-3 values mismatch: %+v", reloaded)
+	}
+}
+
+func Test3D4FieldsDefaultsZeroNegativeMarginAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `{"version": 7, "pullup_alert_mode": "combat"}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	snap := st.Snapshot()
+	if snap.FlightPhysicsMode != "auto" || !snap.StructuralWarnEnabled ||
+		snap.BombingFuzeDelaySec != 0.0 || snap.BombingReleaseKey != "Space" || snap.BombingSeriesKey != "" {
+		t.Fatalf("unexpected 3D-4 defaults: %+v", snap)
+	}
+
+	// Verify 0.0s and -0.3s pullup_margin_sec are preserved (not reset to 1.1s)
+	up0, ch0, err := st.Patch(map[string]any{
+		"pullup_margin_sec":       0.0,
+		"flight_physics_mode":     "ab",
+		"structural_warn_enabled": false,
+		"bombing_fuze_delay_sec":  1.5,
+		"bombing_release_key":     "B",
+		"bombing_series_key":      "N",
+	}, "pc")
+	if err != nil || !ch0 {
+		t.Fatalf("patch 3D-4 failed: changed=%v err=%v", ch0, err)
+	}
+	if up0.PullupMarginSec != 0.0 || up0.FlightPhysicsMode != "ab" || up0.StructuralWarnEnabled ||
+		up0.BombingFuzeDelaySec != 1.5 || up0.BombingReleaseKey != "B" || up0.BombingSeriesKey != "N" {
+		t.Fatalf("unexpected 3D-4 patched state: %+v", up0)
+	}
+
+	upNeg, chNeg, err := st.Patch(map[string]any{
+		"pullup_margin_sec": -0.9, // clamp to -0.3
+	}, "pc")
+	if err != nil || !chNeg || upNeg.PullupMarginSec != -0.3 {
+		t.Fatalf("expected pullup_margin_sec=-0.3, got %v (err=%v)", upNeg.PullupMarginSec, err)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.PullupMarginSec != -0.3 || reloaded.FlightPhysicsMode != "ab" || reloaded.StructuralWarnEnabled ||
+		reloaded.BombingFuzeDelaySec != 1.5 || reloaded.BombingReleaseKey != "B" || reloaded.BombingSeriesKey != "N" {
+		t.Fatalf("reloaded 3D-4 state mismatch: %+v", reloaded)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/bits"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -202,11 +203,22 @@ func TestTerrainOrientationAndRealHmapSamples(t *testing.T) {
 			{"Center", 0.5 * (tc.minX + tc.maxX), 0.5 * (tc.minZ + tc.maxZ), tc.center},
 		}
 		for _, pt := range pts {
+			gotRaw, okRaw := st.QueryRawElevation(pt.wx, pt.wz)
+			if !okRaw {
+				t.Fatalf("%s %s QueryRawElevation failed", tc.levelID, pt.label)
+			}
+			if math.Abs(gotRaw-pt.want) > 0.1 {
+				t.Fatalf("%s %s raw mismatch: got %.3f, want %.3f", tc.levelID, pt.label, gotRaw, pt.want)
+			}
 			got, ok := st.QueryElevation(pt.wx, pt.wz)
 			if !ok {
 				t.Fatalf("%s %s QueryElevation failed", tc.levelID, pt.label)
 			}
-			if math.Abs(got-pt.want) > 0.1 {
+			if tc.levelID == "spain" && pt.label == "SE" {
+				if got < 1.0-0.01 {
+					t.Fatalf("expected spain SE submerged seabed clamped to water_level 1.0m, got %.3f", got)
+				}
+			} else if math.Abs(got-pt.want) > 0.1 {
 				t.Fatalf("%s %s mismatch: got %.3f, want %.3f", tc.levelID, pt.label, got, pt.want)
 			}
 		}
@@ -216,7 +228,7 @@ func TestTerrainOrientationAndRealHmapSamples(t *testing.T) {
 			{tc.minX - 5000, tc.maxZ + 5000},
 			{tc.maxX + 5000, tc.minZ - 5000},
 		} {
-			got, ok := st.QueryElevation(oob[0], oob[1])
+			got, ok := st.QueryRawElevation(oob[0], oob[1])
 			if !ok || got < tc.minH-0.5 || got > tc.maxH+0.5 {
 				t.Fatalf("%s OOB (%.0f, %.0f) invalid: ok=%v got=%.3f range=[%.3f, %.3f]",
 					tc.levelID, oob[0], oob[1], ok, got, tc.minH, tc.maxH)
@@ -318,5 +330,55 @@ func TestSearchAircraftAndMissileDetails(t *testing.T) {
 	spec, missiles := st.GetAircraftMissileDetails("f_16c")
 	if spec == nil || len(missiles) == 0 {
 		t.Fatalf("expected F-16C spec and legal missiles, got spec=%v len=%d", spec, len(missiles))
+	}
+
+	// Symbol-stripped fuzzy & prefix-ranked search tests (3D-4 Item 9)
+	hasKey := func(items []AircraftSearchItem, wantSub string) bool {
+		for _, it := range items {
+			if strings.Contains(it.ModelKey, wantSub) {
+				return true
+			}
+		}
+		return false
+	}
+
+	if hitsF := st.SearchAircraft("F", true, 25); len(hitsF) == 0 || (!hasKey(hitsF, "f_16") && !hasKey(hitsF, "f_15") && !hasKey(hitsF, "f_18") && !hasKey(hitsF, "fa_18")) {
+		t.Fatalf("expected SearchAircraft('F') to surface F-series jets in top 25, got %+v", hitsF[:min(5, len(hitsF))])
+	}
+	if hitsF18 := st.SearchAircraft("F18", true, 20); !hasKey(hitsF18, "fa_18c_late") {
+		t.Fatalf("expected SearchAircraft('F18') to match fa_18c_late, got %+v", hitsF18)
+	}
+	if hitsF4S := st.SearchAircraft("F4S", true, 20); !hasKey(hitsF4S, "f_4s") {
+		t.Fatalf("expected SearchAircraft('F4S') to match f_4s, got %+v", hitsF4S)
+	}
+	if hitsJ10 := st.SearchAircraft("J10", true, 20); !hasKey(hitsJ10, "j_10a") {
+		t.Fatalf("expected SearchAircraft('J10') to match j_10a, got %+v", hitsJ10)
+	}
+	if hitsZhJ := st.SearchAircraft("歼", true, 20); !hasKey(hitsZhJ, "j_10a") && !hasKey(hitsZhJ, "j_7") {
+		t.Fatalf("expected SearchAircraft('歼') to match Chinese J-series, got %+v", hitsZhJ)
+	}
+	if hitsZhSu := st.SearchAircraft("苏", true, 20); !hasKey(hitsZhSu, "su_27") {
+		t.Fatalf("expected SearchAircraft('苏') to match Su-series, got %+v", hitsZhSu)
+	}
+}
+
+func TestTerrainWaterLevelClampEliminatesNegativeSeabed(t *testing.T) {
+	st := NewStore(projectRoot(t))
+	if !st.EnsureTerrainLoaded("air_denmark") {
+		t.Fatalf("failed to load air_denmark")
+	}
+	defer st.UnloadTerrain()
+
+	// air_denmark center is submerged Baltic seabed (~ -89.5m) with water_level_m = 0.0
+	raw, okRaw := st.QueryRawElevation(0, 0)
+	clamped, ok := st.QueryElevation(0, 0)
+	if !okRaw || !ok {
+		t.Fatalf("expected valid elevation query at (0,0)")
+	}
+	if raw >= -10.0 {
+		t.Fatalf("expected raw air_denmark seabed < -10m, got %.2f", raw)
+	}
+	if clamped < 0.0 {
+		t.Fatalf("expected clamped surface elevation >= 0.0m, got %.2f", clamped)
 	}
 }

@@ -120,11 +120,16 @@
   const chkShowCasCorridors = document.getElementById("chkShowCasCorridors");
   const chkBombingGuide = document.getElementById("chkBombingGuide");
   const chkFollowInGameMarker = document.getElementById("chkFollowInGameMarker");
+  const chkStructuralWarn = document.getElementById("chkStructuralWarn");
+  const selFlightPhysicsMode = document.getElementById("selFlightPhysicsMode");
   const selPullupAlertMode = document.getElementById("selPullupAlertMode");
   const rangePullupMargin = document.getElementById("rangePullupMargin");
   const lblPullupMargin = document.getElementById("lblPullupMargin");
   const rangeBombDelay = document.getElementById("rangeBombDelay");
   const lblBombDelay = document.getElementById("lblBombDelay");
+  const selBombFuzeDelay = document.getElementById("selBombFuzeDelay");
+  const selBombReleaseKey = document.getElementById("selBombReleaseKey");
+  const selBombSeriesKey = document.getElementById("selBombSeriesKey");
   const btnOpenHelpGuide = document.getElementById("btnOpenHelpGuide");
   const btnOpenHelpGuideCard = document.getElementById("btnOpenHelpGuideCard");
   const helpGuideModal = document.getElementById("helpGuideModal");
@@ -898,18 +903,34 @@
     if (typeof st.bombing_follow_ingame_marker === "boolean" && chkFollowInGameMarker) {
       chkFollowInGameMarker.checked = st.bombing_follow_ingame_marker;
     }
+    if (typeof st.structural_warn_enabled === "boolean") {
+      if (chkStructuralWarn) chkStructuralWarn.checked = st.structural_warn_enabled;
+      spatialAudio?.applySettings({ structural_warn_enabled: st.structural_warn_enabled });
+    }
+    if (typeof st.flight_physics_mode === "string" && selFlightPhysicsMode) {
+      selFlightPhysicsMode.value = st.flight_physics_mode;
+    }
     if (typeof st.bombing_release_delay_sec === "number") {
-      const bd = Math.min(1.0, Math.max(0.0, Number(st.bombing_release_delay_sec)));
+      const bd = Math.min(1.0, Math.max(-0.2, Number(st.bombing_release_delay_sec)));
       if (rangeBombDelay && document.activeElement !== rangeBombDelay) {
         rangeBombDelay.value = String(bd);
       }
-      if (lblBombDelay) lblBombDelay.textContent = `${bd.toFixed(2)}s`;
+      if (lblBombDelay) lblBombDelay.textContent = `${bd >= 0 ? "" : ""}${bd.toFixed(2)}s`;
+    }
+    if (typeof st.bombing_fuze_delay_sec === "number" && selBombFuzeDelay) {
+      selBombFuzeDelay.value = String(st.bombing_fuze_delay_sec);
+    }
+    if (typeof st.bombing_release_key === "string" && selBombReleaseKey) {
+      selBombReleaseKey.value = st.bombing_release_key || "Space";
+    }
+    if (typeof st.bombing_series_key === "string" && selBombSeriesKey) {
+      selBombSeriesKey.value = st.bombing_series_key || "";
     }
     if (typeof st.pullup_alert_mode === "string" && selPullupAlertMode) {
       selPullupAlertMode.value = st.pullup_alert_mode;
     }
     if (typeof st.pullup_margin_sec === "number") {
-      const pm = Math.min(3.0, Math.max(0.5, Number(st.pullup_margin_sec)));
+      const pm = Math.min(3.0, Math.max(-0.3, Number(st.pullup_margin_sec)));
       if (rangePullupMargin && document.activeElement !== rangePullupMargin) {
         rangePullupMargin.value = String(pm);
       }
@@ -2060,7 +2081,7 @@
       if (!tel.pullup_risk) {
         spatialAudio.resetPullupRisk();
       }
-      if (tel.pullup_risk || tel.stall_risk || tel.overspeed_risk) {
+      if (tel.pullup_risk || tel.high_g_risk || tel.stall_risk || tel.overspeed_risk) {
         spatialAudio.triggerFlightAlert("flight_risk", tel, false);
       } else if (tel.overheat_level === "critical" || tel.engine_overheat) {
         spatialAudio.triggerFlightAlert("flight_overheat", tel, false);
@@ -3240,6 +3261,19 @@
     });
   }
 
+  if (chkStructuralWarn) {
+    chkStructuralWarn.addEventListener("change", () => {
+      spatialAudio?.applySettings({ structural_warn_enabled: chkStructuralWarn.checked });
+      uiStateSync?.patch({ structural_warn_enabled: chkStructuralWarn.checked });
+    });
+  }
+
+  if (selFlightPhysicsMode) {
+    selFlightPhysicsMode.addEventListener("change", () => {
+      uiStateSync?.patch({ flight_physics_mode: selFlightPhysicsMode.value });
+    });
+  }
+
   if (selPullupAlertMode) {
     selPullupAlertMode.addEventListener("change", () => {
       const modeVal = selPullupAlertMode.value;
@@ -3256,23 +3290,45 @@
 
   if (rangePullupMargin) {
     rangePullupMargin.addEventListener("input", () => {
-      const v = Math.min(3.0, Math.max(0.5, Number(rangePullupMargin.value) || 1.1));
+      const raw = Number(rangePullupMargin.value);
+      const v = Number.isFinite(raw) ? Math.min(3.0, Math.max(-0.3, raw)) : 1.1;
       if (lblPullupMargin) lblPullupMargin.textContent = `${v.toFixed(1)}s`;
     });
     rangePullupMargin.addEventListener("change", () => {
-      const v = Math.min(3.0, Math.max(0.5, Number(rangePullupMargin.value) || 1.1));
+      const raw = Number(rangePullupMargin.value);
+      const v = Number.isFinite(raw) ? Math.min(3.0, Math.max(-0.3, raw)) : 1.1;
       uiStateSync?.patch({ pullup_margin_sec: v });
     });
   }
 
   if (rangeBombDelay) {
     rangeBombDelay.addEventListener("input", () => {
-      const v = Math.min(1.0, Math.max(0.0, Number(rangeBombDelay.value) || 0));
+      const raw = Number(rangeBombDelay.value);
+      const v = Number.isFinite(raw) ? Math.min(1.0, Math.max(-0.2, raw)) : 0;
       if (lblBombDelay) lblBombDelay.textContent = `${v.toFixed(2)}s`;
     });
     rangeBombDelay.addEventListener("change", () => {
-      const v = Math.min(1.0, Math.max(0.0, Number(rangeBombDelay.value) || 0));
+      const raw = Number(rangeBombDelay.value);
+      const v = Number.isFinite(raw) ? Math.min(1.0, Math.max(-0.2, raw)) : 0;
       uiStateSync?.patch({ bombing_release_delay_sec: v });
+    });
+  }
+
+  if (selBombFuzeDelay) {
+    selBombFuzeDelay.addEventListener("change", () => {
+      uiStateSync?.patch({ bombing_fuze_delay_sec: Number(selBombFuzeDelay.value) || 0 });
+    });
+  }
+
+  if (selBombReleaseKey) {
+    selBombReleaseKey.addEventListener("change", () => {
+      uiStateSync?.patch({ bombing_release_key: selBombReleaseKey.value || "Space" });
+    });
+  }
+
+  if (selBombSeriesKey) {
+    selBombSeriesKey.addEventListener("change", () => {
+      uiStateSync?.patch({ bombing_series_key: selBombSeriesKey.value || "" });
     });
   }
 

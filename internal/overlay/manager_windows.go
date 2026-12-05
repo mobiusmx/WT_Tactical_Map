@@ -245,6 +245,7 @@ type Manager struct {
 	listenersOnce  sync.Once
 	toastTimer     *time.Timer
 	boundsSaveTime *time.Timer
+	displayTimer   *time.Timer
 	saveMu         sync.Mutex
 	startMu        sync.Mutex
 }
@@ -285,8 +286,82 @@ func (m *Manager) SetFloatButtonPos(x, y int) {
 	m.cfg.FloatButtonX = x
 	m.cfg.FloatButtonY = y
 	m.cfg = ValidateAndClamp(m.cfg)
+	m.syncCurrentMonitorProfileLocked()
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 	m.mu.Unlock()
+	m.notify()
+}
+
+func (m *Manager) pickTargetMonitorLocked() (MonitorDescriptor, bool) {
+	monitors := enumerateMonitors()
+	if len(monitors) == 0 {
+		return MonitorDescriptor{}, false
+	}
+	return SelectTargetMonitor(monitors, m.cfg.Bounds, nil)
+}
+
+func (m *Manager) applyMonitorProfileLocked(mon MonitorDescriptor) {
+	var prof MonitorLayoutProfile
+	if existing, ok := m.cfg.MonitorProfiles[mon.ProfileKey]; ok {
+		prof = existing
+	} else {
+		prof = BuildDefaultMonitorProfile(mon)
+	}
+	ApplyMonitorProfile(&m.cfg, prof, mon)
+}
+
+func (m *Manager) syncCurrentMonitorProfileLocked() {
+	mon, ok := m.pickTargetMonitorLocked()
+	if !ok {
+		return
+	}
+	prof := ProfileFromConfig(m.cfg, mon)
+	ApplyMonitorProfile(&m.cfg, prof, mon)
+}
+
+func (m *Manager) ScheduleDisplayChange() {
+	m.saveMu.Lock()
+	if m.displayTimer != nil {
+		m.displayTimer.Stop()
+	}
+	m.displayTimer = time.AfterFunc(250*time.Millisecond, func() {
+		m.HandleDisplayChange()
+	})
+	m.saveMu.Unlock()
+}
+
+func (m *Manager) HandleDisplayChange() {
+	m.mu.Lock()
+	monitors := enumerateMonitors()
+	if len(monitors) == 0 {
+		m.mu.Unlock()
+		return
+	}
+	var mon MonitorDescriptor
+	var ok bool
+	// Prefer a monitor whose saved profile differs from current or matches current bounds
+	if m.cfg.ActiveMonitorProfile != "" {
+		for _, cand := range monitors {
+			if cand.ProfileKey == m.cfg.ActiveMonitorProfile {
+				mon = cand
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
+		mon, ok = SelectTargetMonitor(monitors, m.cfg.Bounds, nil)
+	}
+	if !ok {
+		m.mu.Unlock()
+		return
+	}
+	m.applyMonitorProfileLocked(mon)
+	_ = saveOverlayConfig(m.configPath, m.cfg)
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+
+	m.syncFloatButton()
 	m.notify()
 }
 
@@ -380,8 +455,12 @@ func (m *Manager) Start(baseURL string) error {
 
 func (m *Manager) resolveInitialBounds() OverlayBounds {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if mon, ok := m.pickTargetMonitorLocked(); ok {
+		m.applyMonitorProfileLocked(mon)
+		return m.cfg.Bounds
+	}
 	b := m.cfg.Bounds
-	m.mu.Unlock()
 	if b.Width >= 320 && b.Height >= 240 {
 		return b
 	}
@@ -539,6 +618,7 @@ func (m *Manager) captureAndSaveBoundsLocked() {
 		Width:  w,
 		Height: h,
 	}
+	m.syncCurrentMonitorProfileLocked()
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 }
 
@@ -578,9 +658,30 @@ func (m *Manager) SetInteractive(v bool) bool {
 }
 
 func (m *Manager) FitPrimaryMonitor() OverlayBounds {
-	b := primaryMonitorBounds()
 	m.mu.Lock()
-	m.cfg.Bounds = b
+	monitors := enumerateMonitors()
+	var targetMon MonitorDescriptor
+	found := false
+	for _, cand := range monitors {
+		if cand.IsPrimary {
+			targetMon = cand
+			found = true
+			break
+		}
+	}
+	if !found && len(monitors) > 0 {
+		targetMon = monitors[0]
+		found = true
+	}
+	var b OverlayBounds
+	if found {
+		prof := BuildDefaultMonitorProfile(targetMon)
+		ApplyMonitorProfile(&m.cfg, prof, targetMon)
+		b = m.cfg.Bounds
+	} else {
+		b = primaryMonitorBounds()
+		m.cfg.Bounds = b
+	}
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 	m.applyWindowStateLocked()
 	m.mu.Unlock()
@@ -597,6 +698,11 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 	}
 	m.mu.Lock()
 	m.cfg.Bounds = b
+	if mon, ok := SelectTargetMonitor(enumerateMonitors(), b, nil); ok {
+		prof := ProfileFromConfig(m.cfg, mon)
+		ApplyMonitorProfile(&m.cfg, prof, mon)
+		b = m.cfg.Bounds
+	}
 	m.applyWindowStateLocked()
 	cfgCopy := m.cfg
 	m.mu.Unlock()
@@ -623,10 +729,12 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 	m.mu.Lock()
 	err := m.applyConfigPatchLocked(patch)
-	cfg := m.cfg
 	if err == nil {
+		m.syncCurrentMonitorProfileLocked()
 		m.applyWindowStateLocked()
+		_ = saveOverlayConfig(m.configPath, m.cfg)
 	}
+	cfg := m.cfg
 	m.mu.Unlock()
 	if err == nil {
 		m.syncFloatButton()

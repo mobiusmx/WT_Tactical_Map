@@ -2530,6 +2530,7 @@
       this._syncUnitInterpolationTargets(this.objects, sampleNow, this._interpDurationMs);
       this._airEnvelope = state && state.in_match !== false && state.air_envelope ? state.air_envelope : null;
       this._bombingGuidance = state && state.in_match !== false && state.bombing_guidance ? state.bombing_guidance : null;
+      this._activeBombs = state && state.in_match !== false && Array.isArray(state.active_bombs) ? state.active_bombs : [];
       this._syncAirMode(state);
       this._syncMapPings(this.objects);
 
@@ -3700,6 +3701,8 @@
       }
 
       const player = this.objects.find((o) => o.role === "player");
+      this._drawBombingZonesLayer(ctx, rect, now);
+      this._drawActiveBombImpactsLayer(ctx, rect, now);
       if (player) {
         // Draw at the eased position so the arrow glides with the follow camera.
         const drawn = this._renderPlayer ? { ...player, x: this._renderPlayer.x, y: this._renderPlayer.y } : player;
@@ -5192,6 +5195,100 @@
           ctx.restore();
         }
       }
+    }
+
+    // Decoupled persistent bombing-zone icon layer: always renders all enemy bombing zones
+    // regardless of manual targets or in-game bombing markers.
+    _drawBombingZonesLayer(ctx, rect, now) {
+      if (this._mapImgLoading || !Array.isArray(this.objects) || this.objects.length === 0) return;
+      const bg = this._bombingGuidance;
+      const activeAutoX = bg && bg.enabled && bg.target_source === "auto_base" && typeof bg.target_x === "number" ? bg.target_x : null;
+      const activeAutoY = bg && bg.enabled && bg.target_source === "auto_base" && typeof bg.target_y === "number" ? bg.target_y : null;
+
+      ctx.save();
+      for (const o of this.objects) {
+        if (!o || typeof o.x !== "number" || typeof o.y !== "number") continue;
+        const tLow = String(o.type || "").toLowerCase();
+        const iLow = String(o.icon || "").toLowerCase();
+        if (tLow !== "bombing_point" && !iLow.includes("bombing")) continue;
+
+        // Skip clearly friendly (blue) defending points unless hostile
+        const col = Array.isArray(o["color[]"]) ? o["color[]"] : null;
+        const isFriendly = col && col.length >= 3 && col[2] > col[0] + 35 && tLow === "defending_point";
+        const sp = this.mapToScreen(o.x, o.y, rect);
+        if (sp.x < -32 || sp.x > rect.w + 32 || sp.y < -32 || sp.y > rect.h + 32) continue;
+
+        const isActiveAuto =
+          activeAutoX !== null && activeAutoY !== null && Math.hypot(o.x - activeAutoX, o.y - activeAutoY) < 0.015;
+        const baseColor = isFriendly ? "#60a5fa" : "#f87171";
+
+        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        ctx.strokeStyle = baseColor;
+        ctx.lineWidth = isActiveAuto ? 2.1 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sp.x, sp.y - 6);
+        ctx.lineTo(sp.x + 6, sp.y);
+        ctx.lineTo(sp.x, sp.y + 6);
+        ctx.lineTo(sp.x - 6, sp.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Crosshair ticks inside bombing zone icon
+        ctx.beginPath();
+        ctx.moveTo(sp.x - 3, sp.y);
+        ctx.lineTo(sp.x + 3, sp.y);
+        ctx.moveTo(sp.x, sp.y - 3);
+        ctx.lineTo(sp.x, sp.y + 3);
+        ctx.stroke();
+
+        if (isActiveAuto) {
+          const pulse = 10 + 1.5 * Math.sin(now / 220);
+          ctx.strokeStyle = "rgba(248, 113, 113, 0.72)";
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(sp.x - pulse, sp.y - pulse, pulse * 2, pulse * 2);
+        } else {
+          this._drawPillLabel(ctx, sp.x, sp.y, isFriendly ? "友方战区" : "战区", baseColor, -12);
+        }
+      }
+      ctx.restore();
+    }
+
+    _drawActiveBombImpactsLayer(ctx, rect, now) {
+      if (this._mapImgLoading || !Array.isArray(this._activeBombs) || this._activeBombs.length === 0) return;
+      ctx.save();
+      for (const d of this._activeBombs) {
+        if (!d || typeof d.impact_x !== "number" || typeof d.impact_y !== "number") continue;
+        const sp = this.mapToScreen(d.impact_x, d.impact_y, rect);
+        if (sp.x < -40 || sp.x > rect.w + 40 || sp.y < -40 || sp.y > rect.h + 40) continue;
+
+        const total = Math.max(0.5, Number(d.total_flight_sec || 1) + Number(d.fuze_delay_sec || 0));
+        const rem = Math.max(0, Number(d.remain_detonate_sec ?? d.remain_impact_sec ?? 0));
+        const frac = Math.min(1, Math.max(0, rem / total));
+
+        if (d.just_detonated) {
+          const flash = 0.5 + 0.5 * Math.sin(now / 65);
+          const rFlash = 11 + 8 * (1 - flash);
+          ctx.strokeStyle = `rgba(251, 191, 36, ${(0.35 + 0.55 * flash).toFixed(2)})`;
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rFlash, 0, Math.PI * 2);
+          ctx.stroke();
+          this._drawPillLabel(ctx, sp.x, sp.y, "起爆!", "#fde047", 14);
+        } else {
+          const rRing = 5 + 15 * frac;
+          ctx.strokeStyle = "rgba(250, 204, 21, 0.52)";
+          ctx.fillStyle = "rgba(250, 204, 21, 0.10)";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, rRing, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          const tag = d.fuze_delay_sec > 0 ? `爆 ${rem.toFixed(1)}s` : `落 ${rem.toFixed(1)}s`;
+          this._drawPillLabel(ctx, sp.x, sp.y, tag, "#fde68a", 14);
+        }
+      }
+      ctx.restore();
     }
 
     _drawBombingGuidanceLayer(ctx, rect, player, now) {

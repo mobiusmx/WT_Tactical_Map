@@ -8,14 +8,10 @@ const vm = require("vm");
 const rootDir = path.resolve(__dirname, "..");
 const jsDir = path.join(rootDir, "web", "js");
 
-const jsFiles = [
-  "vehicle_meta.js",
-  "tactical_engine.js",
-  "map_canvas.js",
-  "route_editor.js",
-  "share_code.js",
-  "app.js",
-];
+const jsFiles = fs
+  .readdirSync(jsDir)
+  .filter((name) => name.endsWith(".js"))
+  .sort();
 
 // 1. Syntax-check all frontend JS modules
 for (const file of jsFiles) {

@@ -331,6 +331,7 @@ func emptyTelemetry() map[string]any {
 		"radio_alt_valid":  false,
 		"alt_source":       "alt",
 		"aoa_deg":                 nil,
+		"aos_deg":                 nil,
 		"g_load":                  nil,
 		"roll_deg":                nil,
 		"pitch_deg":               nil,
@@ -710,6 +711,54 @@ func (c *Client) computeBombingGuidanceIfActive(tel, mi map[string]any, objs []m
 	return ComputeBombingGuidance(in)
 }
 
+func (c *Client) IsFixedWingFlightActive() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state == nil || c.state["status"] != "active" {
+		return false
+	}
+	if c.fsm.State != MatchActive || c.fsm.SubMode != SubModeAir || c.fsm.IsUAV {
+		return false
+	}
+	if tel, ok := c.state["telemetry"].(map[string]any); ok && tel != nil {
+		if v, okV := tel["valid"].(bool); okV {
+			return v
+		}
+	}
+	return false
+}
+
+func (c *Client) RecordBombRelease(key string, at time.Time) {
+	if c.bombing == nil {
+		return
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	c.mu.Lock()
+	if c.state == nil || c.state["status"] != "active" || c.fsm.SubMode != SubModeAir || c.fsm.IsUAV {
+		c.mu.Unlock()
+		return
+	}
+	tel, _ := c.state["telemetry"].(map[string]any)
+	mi, _ := c.state["map_info"].(map[string]any)
+	objs, _ := c.state["objects"].([]map[string]any)
+	var cfg BombingConfig
+	if c.bombingCfgFn != nil {
+		cfg = c.bombingCfgFn()
+	}
+	c.bombing.RecordDrop(BombingEvalInput{
+		OfflineStore: c.offlineStore,
+		Config:       cfg,
+		Telemetry:    tel,
+		MapInfo:      mi,
+		Objects:      objs,
+	}, key, at)
+	c.state["active_bombs"] = c.bombing.ActiveDropsSnapshot(at)
+	c.publishStateLocked()
+	c.mu.Unlock()
+}
+
 func (c *Client) NotifyExtraStateChanged() {
 	c.mu.Lock()
 	if c.state != nil && c.state["status"] == "active" && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV {
@@ -725,6 +774,9 @@ func (c *Client) NotifyExtraStateChanged() {
 			mi, _ := c.state["map_info"].(map[string]any)
 			objs, _ := c.state["objects"].([]map[string]any)
 			c.state["bombing_guidance"] = c.computeBombingGuidanceIfActive(tel, mi, objs)
+			if c.bombing != nil {
+				c.state["active_bombs"] = c.bombing.ActiveDropsSnapshot(time.Now())
+			}
 		}
 	}
 	c.publishStateLocked()
@@ -1577,6 +1629,11 @@ func (c *Client) buildTelemetry(indicators, st map[string]any) map[string]any {
 	if pVal, ok := firstFloatFromKeys(indicators, []string{"aviahorizon_pitch", "pitch"}); ok {
 		tel["pitch_deg"] = math.Round(pVal*10) / 10
 	}
+	if aosVal, ok := firstFloatFromKeys(st, []string{"AoS, deg"}); ok {
+		tel["aos_deg"] = math.Round(aosVal*10) / 10
+	} else if aosInd, ok := firstFloatFromKeys(indicators, []string{"sideslip", "aos"}); ok {
+		tel["aos_deg"] = math.Round(aosInd*10) / 10
+	}
 	applyFuelAndTempTelemetry(tel, indicators, st)
 	if c.offlineStore != nil {
 		if vehStr, ok := vehicleType.(string); ok && strings.TrimSpace(vehStr) != "" {
@@ -2306,6 +2363,10 @@ func (c *Client) pollOnce() bool {
 		airEnvelope = c.airEnvelopeFn(veh, ias, tas, mach, altM)
 	}
 	bombingGuidance := c.computeBombingGuidanceIfActive(telemetry, mi, objs)
+	var activeBombs []ActiveBombDrop
+	if c.bombing != nil && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV {
+		activeBombs = c.bombing.ActiveDropsSnapshot(now)
+	}
 
 	c.mu.Lock()
 	c.state = map[string]any{
@@ -2343,6 +2404,7 @@ func (c *Client) pollOnce() bool {
 		"tactical_danger":    dangerSnap,
 		"air_envelope":       airEnvelope,
 		"bombing_guidance":   bombingGuidance,
+		"active_bombs":       activeBombs,
 		"terrain_map":        tm,
 	}
 	c.publishStateLocked()

@@ -438,8 +438,20 @@
                 <input type="checkbox" id="chkFollowInGameMarker" checked>
                 <span>跟随游戏内标点</span>
               </label>
+              <label class="switch-label compact" for="chkStructuralWarn">
+                <input type="checkbox" id="chkStructuralWarn" checked>
+                <span>过载/极速保护</span>
+              </label>
             </div>
             <div class="air-band-controls">
+              <div class="alert-range-row">
+                <span class="alert-range-label">物理模式</span>
+                <select id="selFlightPhysicsMode" class="select-input select-compact" title="自动识别 Ny 过载环境，或手动锁定历史(RB)/街机(AB)">
+                  <option value="auto">自动识别 (RB/AB)</option>
+                  <option value="rb">历史性能 (RB)</option>
+                  <option value="ab">街机高机动 (AB)</option>
+                </select>
+              </div>
               <div class="alert-range-row">
                 <span class="alert-range-label">拉起告警</span>
                 <select id="selPullupAlertMode" class="select-input select-compact" title="防撞山与俯冲拉起告警模式">
@@ -450,13 +462,37 @@
               </div>
               <div class="alert-range-row">
                 <span class="alert-range-label">拉起余量</span>
-                <input type="range" id="rangePullupMargin" min="0.5" max="3.0" step="0.1" value="1.1" class="range-input">
+                <input type="range" id="rangePullupMargin" min="-0.3" max="3.0" step="0.1" value="1.1" class="range-input">
                 <span id="lblPullupMargin" class="alert-range-val">1.1s</span>
               </div>
               <div class="alert-range-row">
                 <span class="alert-range-label">投弹延迟</span>
-                <input type="range" id="rangeBombDelay" min="0" max="1.0" step="0.05" value="0.25" class="range-input">
+                <input type="range" id="rangeBombDelay" min="-0.2" max="1.0" step="0.05" value="0.25" class="range-input">
                 <span id="lblBombDelay" class="alert-range-val">0.25s</span>
+              </div>
+              <div class="alert-range-row">
+                <span class="alert-range-label">引信/按键</span>
+                <select id="selBombFuzeDelay" class="select-input select-compact" title="炸弹定时引信延迟（叠加到落弹倒计时）">
+                  <option value="0">瞬发 (0.0s)</option>
+                  <option value="1">1.0s 引信</option>
+                  <option value="1.5">1.5s 引信</option>
+                  <option value="2">2.0s 引信</option>
+                  <option value="3">3.0s 引信</option>
+                </select>
+                <select id="selBombReleaseKey" class="select-input select-compact" title="游戏内投弹键（全局只读快照触发落弹倒计时）">
+                  <option value="Space">Space</option>
+                  <option value="B">B</option>
+                  <option value="R">R</option>
+                  <option value="Mouse4">Mouse4</option>
+                  <option value="Mouse5">Mouse5</option>
+                </select>
+                <select id="selBombSeriesKey" class="select-input select-compact" title="可选投弹序列键">
+                  <option value="">序列:无</option>
+                  <option value="N">序列:N</option>
+                  <option value="G">序列:G</option>
+                  <option value="B">序列:B</option>
+                  <option value="Mouse5">序列:Mouse5</option>
+                </select>
               </div>
               <div class="alert-range-row">
                 <span class="alert-range-label">带宽度</span>
@@ -961,10 +997,12 @@
           </div>
           <input type="hidden" id="inputAirPresetId">
           <div class="ai-slot-fields">
-            <label class="ai-field-label">搜索机型（支持中英文名 / 代号，如 F-16C / 歼-10A / su_27sm）
-              <input type="text" id="inputAirAircraftSearch" class="text-input" autocomplete="off" placeholder="输入机型关键词搜索…">
+            <label class="ai-field-label">搜索机型（支持中英文名 / 代号，如 F18 / F-4S / 歼10A / su_27sm）
+              <div class="air-ac-wrap">
+                <input type="text" id="inputAirAircraftSearch" class="text-input" autocomplete="off" placeholder="输入机型关键词自动匹配…">
+                <div id="airAircraftSearchResults" class="air-ac-results hidden"></div>
+              </div>
             </label>
-            <div id="airAircraftSearchResults" class="air-ac-results hidden"></div>
 
             <div class="air-missiles-picker">
               <div class="air-missiles-head">
@@ -1037,7 +1075,24 @@
         <div class="air-lib-panel">
           <div class="air-lib-head">
             <span>内置主流战机预设库（10国顶喷/次顶喷）</span>
-            <input type="text" id="inputAirBuiltinSearch" class="text-input air-builtin-search" placeholder="筛选机型/国家…">
+            <div class="air-builtin-search-row">
+              <input type="text" id="inputAirBuiltinSearch" class="text-input air-builtin-search" autocomplete="off" placeholder="筛选机型/国家/导弹（回车搜索）…">
+              <button id="btnAirBuiltinSearch" class="btn btn-secondary btn-xs" type="button">搜索</button>
+              <button id="btnAirBuiltinClear" class="btn btn-secondary btn-xs" type="button">清空</button>
+            </div>
+            <div id="airBuiltinNationChips" class="air-nation-chips">
+              <button type="button" class="air-nation-chip active" data-nation="">全部</button>
+              <button type="button" class="air-nation-chip" data-nation="美">美</button>
+              <button type="button" class="air-nation-chip" data-nation="苏">苏</button>
+              <button type="button" class="air-nation-chip" data-nation="德">德</button>
+              <button type="button" class="air-nation-chip" data-nation="英">英</button>
+              <button type="button" class="air-nation-chip" data-nation="日">日</button>
+              <button type="button" class="air-nation-chip" data-nation="中">中</button>
+              <button type="button" class="air-nation-chip" data-nation="意">意</button>
+              <button type="button" class="air-nation-chip" data-nation="法">法</button>
+              <button type="button" class="air-nation-chip" data-nation="瑞">瑞</button>
+              <button type="button" class="air-nation-chip" data-nation="以">以</button>
+            </div>
           </div>
           <div id="airBuiltinLibraryList" class="air-lib-list"></div>
         </div>
@@ -1238,7 +1293,7 @@
   <div id="helpGuideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpGuideTitle">
     <div class="modal-card modal-wide help-guide-modal">
       <div class="modal-header">
-        <span id="helpGuideTitle" class="modal-title">WT_Tactical_Map 操作速查与功能说明书 (V3D-3)</span>
+        <span id="helpGuideTitle" class="modal-title">WT_Tactical_Map 操作速查与功能说明书 (V3D-4)</span>
         <button id="btnCloseHelpGuide" class="icon-btn" title="关闭">×</button>
       </div>
       <div class="help-guide-body">
@@ -1266,17 +1321,19 @@
             <li><b>外框锁定态（默认，透明穿透）</b>：点击热键 <code>Alt+L</code> 或桌面浮钮切换；游戏内全屏穿透，仅鼠标悬停在小地图区域时自动允许滚轮缩放、拖拽平移、双击回正与短点标靶。</li>
             <li><b>外框解锁态</b>：按 <code>Alt+L</code> 解锁，可拖动小地图/四角调整位置与大小，顶部调校条微调罗盘 Y 轴和透明度。</li>
             <li><b>显隐热键</b>：<code>Alt+O</code> 一键显示/隐藏悬浮窗；桌面独立浮钮支持左键锁/解锁、拖动移位、右键显隐。</li>
+            <li><b>多屏独立布局档案</b>：自动按显示器 EDID 设备指纹 + 分辨率隔离保存悬浮窗位置、尺寸与小地图/罗盘比例；拔插显示器或改分辨率时秒切档案并自动钳制，绝不飞出屏幕外。</li>
             <li><b>管理员提权说明</b>：主程序已嵌入 UAC <code>requireAdministrator</code> 清单以确保向管理员权限游戏窗口稳定置顶与热键响应，请使用边框无窗口（Fullscreen Window）模式运行游戏。</li>
           </ul>
         </section>
 
         <section class="help-sec">
-          <h4>3. 空战 24 扇区包线、全角度投弹与防撞山拉起</h4>
+          <h4>3. 空战 24 扇区包线、CCRP 节拍器投弹与结构/拉起保护</h4>
           <ul>
             <li><b>24 扇区真物理包线</b>：实时按海拔/马赫数双线性插值我方或假想敌导弹包线，含 3-9 点切向线与双黄线威胁带（<code>Shift+[ / ]</code> 偏移，<code>Shift+- / =</code> 宽度，<code>Shift+\</code> 归中）。</li>
-            <li><b>全角度定角投弹</b>：真 3D 速度矢量（强制 TAS）沿当前轨迹角迭代求解未来松手环；小地图十字标为实时 CCIP 落点，虚线环为稳定松手半径；HUD 内置<b>自动变焦偏航游标</b>（绿 ≤45m / 黄 45~100m / 红 &gt;100m 阻断投弹）与<b>投弹延迟提前量</b>（默认 0.25s，0~1.0s 可调）。</li>
-            <li><b>选靶优先级</b>：手动标点 &gt; 游戏内轰炸指示标（可在快捷栏开关跟随） &gt; 正前方最近敌方战区（最后 10s 内防跳锁滞回）。</li>
-            <li><b>防撞山与拉起三档</b>：区分<code>前方山体 PULL UP</code>（高差 ≥50m）与<code>俯冲拉起 PULL UP</code>；提供<code>实战/钻山谷</code>（1.1s）、<code>稳健/巡航</code>（2.7s）、<code>仅视觉静默</code>三档模式与大坡度/主动爬升离谷抑制。</li>
+            <li><b>CCRP 实时扫过 + 1.5s 节拍器</b>：进近窗口每帧用实时 CCIP 落点扫过触发，最后 1.5s 输出等距节拍音（<code>1.5s 嗒 — 1.0s 嗒 — 0.5s 嗒 — 0.0s 嘀</code>）并补偿 65ms 链路延迟（滑块支持 <code>-0.2s ~ +1.0s</code>）；融合 <code>AoS</code> 侧滑角与转弯角速度 <code>psi_dot</code> 预判横向落点，最终 2s 滚转过大时提示 <code>改平!</code>。</li>
+            <li><b>炸弹落点 / 引信倒计时</b>：投前显示 <code>滞空 x.xs</code>；在固定翼且游戏前台按下投弹键（默认 <code>Space</code>，可选投弹序列键）后自动挂载多波次 <code>落弹 x.xs</code> 胶囊并在小地图画收缩倒数圈，支持叠加引信延迟（<code>0~10s</code>）。</li>
+            <li><b>选靶优先级与战区常驻</b>：手动标点 &gt; 游戏内轰炸指示标 &gt; 正前方最近敌方战区；手动标点时地图上所有敌方战区图标保持常驻显示。</li>
+            <li><b>超速/过载与改平拉起包线</b>：轰炸超速仅在锁靶对准且 <code>T_release ≤ 12s</code> 触发；独立开启的高速过载（<code>过载·减速松杆</code>）与结构极速（<code>极速·减速</code>）在巡航期静默、逼近红线才告警。拉起警报采用空气动力学改平高度包线（平飞静默、移除大坡度静音、优先原生无线电高度），支持 <code>自动 / RB / AB</code> 物理模式与 <code>-0.3s ~ +3.0s</code> 反应余量。</li>
             <li><b>动态最佳爬升角</b>：固定翼起飞/爬升态自动在顶部 HUD 显示 <code>爬升 X° (建议 Y° ↑/↓)</code>，俯冲/狗斗/陆战自动隐藏。</li>
           </ul>
         </section>

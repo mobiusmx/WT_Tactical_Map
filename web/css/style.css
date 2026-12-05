@@ -3809,6 +3809,7 @@ html.mode-overlay.flight-hud-active .achievement-toast-layer.pos-top-center {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow: visible;
 }
 
 .ai-slot-header {
@@ -3828,6 +3829,7 @@ html.mode-overlay.flight-hud-active .achievement-toast-layer.pos-top-center {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  overflow: visible;
 }
 
 .ai-field-label {
@@ -3992,6 +3994,7 @@ html.mode-overlay #airPresetQuickBar {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 12px;
+  flex-shrink: 0;
 }
 
 @media (max-width: 760px) {
@@ -4008,6 +4011,8 @@ html.mode-overlay #airPresetQuickBar {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-height: 210px;
+  flex-shrink: 0;
 }
 
 .air-lib-head {
@@ -4026,14 +4031,52 @@ html.mode-overlay #airPresetQuickBar {
   gap: 5px;
 }
 
+.air-builtin-search-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
 .air-builtin-search {
-  width: 140px;
-  padding: 3px 8px;
-  font-size: 11px;
+  flex: 1 1 auto;
+  min-width: 120px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+.air-nation-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.air-nation-chip {
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.air-nation-chip:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #f8fafc;
+}
+
+.air-nation-chip.active {
+  background: rgba(14, 165, 233, 0.25);
+  border-color: rgba(56, 189, 248, 0.85);
+  color: #e0f2fe;
+  font-weight: 700;
 }
 
 .air-lib-list {
-  max-height: 170px;
+  min-height: 150px;
+  max-height: 230px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -4158,13 +4201,60 @@ html.mode-overlay #airPresetQuickBar {
   margin-left: 4px;
 }
 
+.fhud-bomb-roll {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(239, 68, 68, 0.28);
+  border: 1px solid rgba(248, 113, 113, 0.78);
+  color: #fecaca;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-left: 4px;
+}
+
+.fhud-bomb-drops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.fhud-bomb-drop {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.fhud-bomb-drop.is-det {
+  background: rgba(239, 68, 68, 0.36);
+  border-color: rgba(248, 113, 113, 0.9);
+  color: #fee2e2;
+  animation: fhudPulse 0.45s ease-in-out infinite alternate;
+}
+
 /* 3B Aircraft & Missile Picker */
+.air-ac-wrap {
+  position: relative;
+  z-index: 40;
+}
+
 .air-ac-results {
-  max-height: 150px;
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 9999;
+  max-height: 260px;
   overflow-y: auto;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 6px;
-  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.98);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -4176,12 +4266,14 @@ html.mode-overlay #airPresetQuickBar {
   border: none;
   color: #e2e8f0;
   font-size: 11.5px;
-  padding: 5px 8px;
-  border-radius: 4px;
+  padding: 6px 8px;
+  border-radius: 5px;
   cursor: pointer;
 }
-.air-ac-item:hover {
-  background: rgba(56, 189, 248, 0.18);
+.air-ac-item:hover,
+.air-ac-item.is-active {
+  background: rgba(56, 189, 248, 0.24);
+  color: #f8fafc;
 }
 .air-ac-empty {
   font-size: 11px;

@@ -69,6 +69,12 @@
       this.selectedMissileIDs = [];
       this.loadedMissilesForModel = [];
       this._acSearchTimer = 0;
+      this._acSearchSeq = 0;
+      this._acActiveIdx = -1;
+      this._acResultsList = [];
+      this._builtinNationFilter = "";
+      this._loadError = "";
+      this._isLoading = false;
       this.onRequestBombTargetPick =
         typeof opts?.onRequestBombTargetPick === "function" ? opts.onRequestBombTargetPick : () => {};
       this.currentModelRaw = "";
@@ -77,6 +83,9 @@
       this._lastQuickSig = "";
       this._cacheEls();
       this._bindEvents();
+      if (this.els.modal && typeof fetch === "function") {
+        this.load();
+      }
     }
 
     setUIStateSync(sync) {
@@ -119,6 +128,9 @@
         // Libraries & Backup
         userList: document.getElementById("airUserLibraryList"),
         builtinSearch: document.getElementById("inputAirBuiltinSearch"),
+        btnBuiltinSearch: document.getElementById("btnAirBuiltinSearch"),
+        btnBuiltinClear: document.getElementById("btnAirBuiltinClear"),
+        builtinNationChips: document.getElementById("airBuiltinNationChips"),
         builtinList: document.getElementById("airBuiltinLibraryList"),
         btnExport: document.getElementById("btnExportAirLoadouts"),
         btnImport: document.getElementById("btnImportAirLoadouts"),
@@ -152,14 +164,46 @@
       e.inputAircraftSearch?.addEventListener("input", () => {
         clearTimeout(this._acSearchTimer);
         const q = e.inputAircraftSearch.value.trim();
-        this._acSearchTimer = setTimeout(() => this._searchOfflineAircraft(q), 140);
+        this._acSearchTimer = setTimeout(() => this._searchOfflineAircraft(q), 60);
       });
       e.inputAircraftSearch?.addEventListener("focus", () => {
         const q = e.inputAircraftSearch.value.trim();
-        if (q || (e.aircraftSearchResults && e.aircraftSearchResults.children.length === 0)) {
-          this._searchOfflineAircraft(q);
-        } else {
-          e.aircraftSearchResults?.classList.remove("hidden");
+        this._searchOfflineAircraft(q);
+      });
+      e.inputAircraftSearch?.addEventListener("keydown", (ev) => {
+        const box = e.aircraftSearchResults;
+        if (!box || box.classList.contains("hidden") || !this._acResultsList.length) {
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            this._searchOfflineAircraft(e.inputAircraftSearch.value.trim());
+          }
+          return;
+        }
+        if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          this._acActiveIdx = (this._acActiveIdx + 1) % this._acResultsList.length;
+          this._syncAcActiveItem();
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          this._acActiveIdx =
+            this._acActiveIdx <= 0 ? this._acResultsList.length - 1 : this._acActiveIdx - 1;
+          this._syncAcActiveItem();
+        } else if (ev.key === "Enter") {
+          const idx = this._acActiveIdx >= 0 ? this._acActiveIdx : 0;
+          const item = this._acResultsList[idx];
+          if (item) {
+            ev.preventDefault();
+            this._selectOfflineAircraft(item);
+          }
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          box.classList.add("hidden");
+        }
+      });
+      document.addEventListener("click", (ev) => {
+        const wrap = e.inputAircraftSearch?.closest(".air-ac-wrap");
+        if (wrap && !wrap.contains(ev.target)) {
+          e.aircraftSearchResults?.classList.add("hidden");
         }
       });
 
@@ -211,6 +255,26 @@
       });
 
       e.builtinSearch?.addEventListener("input", () => this.renderBuiltinLibrary());
+      e.builtinSearch?.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          this.renderBuiltinLibrary();
+        }
+      });
+      e.btnBuiltinSearch?.addEventListener("click", () => this.renderBuiltinLibrary());
+      e.btnBuiltinClear?.addEventListener("click", () => {
+        if (e.builtinSearch) e.builtinSearch.value = "";
+        this._builtinNationFilter = "";
+        this._syncNationChipUI();
+        this.renderBuiltinLibrary();
+      });
+      e.builtinNationChips?.addEventListener("click", (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest(".air-nation-chip") : null;
+        if (!btn) return;
+        this._builtinNationFilter = btn.getAttribute("data-nation") || "";
+        this._syncNationChipUI();
+        this.renderBuiltinLibrary();
+      });
       e.btnExport?.addEventListener("click", () => {
         window.open("/api/air/loadouts/export", "_blank", "noopener");
       });
@@ -250,19 +314,34 @@
     }
 
     async load() {
+      this._isLoading = true;
+      this._loadError = "";
+      if (this.builtinLibrary.length === 0) {
+        this.renderBuiltinLibrary();
+      }
       try {
         const res = await fetch("/api/air/loadouts", { cache: "no-store" });
-        if (!res.ok) return null;
+        if (!res.ok) {
+          this._loadError = `加载预设库失败 (HTTP ${res.status})`;
+          this._isLoading = false;
+          this.renderBuiltinLibrary();
+          return null;
+        }
         const data = await res.json();
         this.userLibrary = Array.isArray(data.user_library) ? data.user_library : [];
         this.builtinLibrary = Array.isArray(data.builtin_library) ? data.builtin_library : [];
+        this._isLoading = false;
+        this._loadError = "";
         if (data.current_model) this.currentModelRaw = data.current_model;
         if (data.current_key) this.currentKey = data.current_key;
         if (data.current_envelope) this.currentEnvelope = data.current_envelope;
         this.renderUserLibrary();
         this.renderBuiltinLibrary();
         return data;
-      } catch (_) {
+      } catch (err) {
+        this._isLoading = false;
+        this._loadError = err && err.message ? `加载预设库失败：${err.message}` : "加载预设库失败（网络异常）";
+        this.renderBuiltinLibrary();
         return null;
       }
     }
@@ -596,16 +675,17 @@
 
         const selDelay = document.createElement("select");
         selDelay.className = "air-qbar-select";
-        selDelay.title = "投弹脱钩/反应延迟提前量补偿（默认 0.25s）";
-        for (const dVal of [0.0, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0]) {
+        selDelay.title = "投弹脱钩/反应延迟提前量补偿（默认 0.25s，支持 -0.2~+1.0s）";
+        for (const dVal of [-0.1, 0.0, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0]) {
           const opt = document.createElement("option");
           opt.value = String(dVal);
-          opt.textContent = `延迟+${dVal.toFixed(2)}s`;
+          opt.textContent = dVal >= 0 ? `延迟+${dVal.toFixed(2)}s` : `延迟${dVal.toFixed(2)}s`;
           if (Math.abs((bSt.releaseDelaySec ?? 0.25) - dVal) < 0.03) opt.selected = true;
           selDelay.appendChild(opt);
         }
         selDelay.addEventListener("change", () => {
-          this.uiStateSync?.patch({ bombing_release_delay_sec: Number(selDelay.value) || 0 });
+          const v = Number(selDelay.value);
+          this.uiStateSync?.patch({ bombing_release_delay_sec: Number.isFinite(v) ? v : 0.25 });
         });
         bar.appendChild(selDelay);
 
@@ -672,41 +752,105 @@
       bar.classList.remove("hidden");
     }
 
+    _stripSearchSymbols(s) {
+      return String(s || "")
+        .toLowerCase()
+        .replace(/[\s\-_./()（）[\]【】·:：]/g, "");
+    }
+
+    _syncNationChipUI() {
+      const chips = this.els.builtinNationChips;
+      if (!chips) return;
+      for (const btn of chips.querySelectorAll(".air-nation-chip")) {
+        const n = btn.getAttribute("data-nation") || "";
+        btn.classList.toggle("active", n === this._builtinNationFilter);
+      }
+    }
+
+    _syncAcActiveItem() {
+      const box = this.els.aircraftSearchResults;
+      if (!box) return;
+      const items = box.querySelectorAll(".air-ac-item");
+      items.forEach((el, i) => {
+        el.classList.toggle("is-active", i === this._acActiveIdx);
+        if (i === this._acActiveIdx && typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ block: "nearest" });
+        }
+      });
+    }
+
+    _selectOfflineAircraft(ac) {
+      if (!ac) return;
+      const zh = ac.name_zh || ac.name_en || ac.model_key;
+      if (this.els.inputModelKey) this.els.inputModelKey.value = ac.model_key;
+      if (this.els.inputDisplayName) this.els.inputDisplayName.value = zh;
+      if (this.els.inputAircraftSearch) this.els.inputAircraftSearch.value = zh;
+      if (this.els.inputPresetId) this.els.inputPresetId.value = "";
+      this.els.aircraftSearchResults?.classList.add("hidden");
+      this._loadAircraftMissiles(ac.model_key, zh);
+    }
+
     async _searchOfflineAircraft(q) {
       const box = this.els.aircraftSearchResults;
       if (!box) return;
+      const seq = ++this._acSearchSeq;
       try {
-        const res = await fetch(`/api/offline/aircraft?q=${encodeURIComponent(q || "")}&limit=25`, {
+        const res = await fetch(`/api/offline/aircraft?q=${encodeURIComponent(q || "")}&limit=30`, {
           cache: "no-store",
         });
-        if (!res.ok) return;
-        const data = await res.json();
-        const list = Array.isArray(data.aircraft) ? data.aircraft : [];
+        if (seq !== this._acSearchSeq) return;
+        let list = [];
+        if (res.ok) {
+          const data = await res.json();
+          if (seq !== this._acSearchSeq) return;
+          list = Array.isArray(data.aircraft) ? data.aircraft : [];
+        } else {
+          // Fallback to builtin library fuzzy match if offline API fails
+          const qNorm = this._stripSearchSymbols(q);
+          list = (this.builtinLibrary || [])
+            .filter((e) => {
+              if (!qNorm) return true;
+              const hay = this._stripSearchSymbols(`${e.model_key} ${e.display_name} ${(e.aliases || []).join(" ")}`);
+              return hay.includes(qNorm);
+            })
+            .slice(0, 20)
+            .map((e) => ({
+              model_key: e.model_key,
+              name_zh: e.display_name,
+              name_en: e.display_name,
+              br_rb: 0,
+              missile_count: (e.presets || []).length,
+            }));
+        }
+        this._acResultsList = list;
+        this._acActiveIdx = list.length > 0 ? 0 : -1;
         box.innerHTML = "";
         if (list.length === 0) {
-          box.innerHTML = '<div class="air-ac-empty">未匹配到离线机型，可在下方「高级微调」手动填写代号</div>';
+          box.innerHTML = `<div class="air-ac-empty">未匹配到“${q || ""}”相关离线机型，可尝试 F18 / J10 / Su27 或在下方「高级微调」手动填写代号</div>`;
           box.classList.remove("hidden");
           return;
         }
-        for (const ac of list) {
+        list.forEach((ac, idx) => {
           const row = document.createElement("button");
           row.type = "button";
-          row.className = "air-ac-item";
+          row.className = "air-ac-item" + (idx === 0 ? " is-active" : "");
           const zh = ac.name_zh || ac.name_en || ac.model_key;
+          const enSub = ac.name_en && ac.name_en !== zh ? ` (${ac.name_en})` : "";
           const mTag = ac.missile_count > 0 ? `${ac.missile_count}弹` : "无弹";
-          row.textContent = `${zh} [${ac.model_key}] · BR ${Number(ac.br_rb || 0).toFixed(1)} · ${mTag}`;
-          row.addEventListener("click", () => {
-            if (this.els.inputModelKey) this.els.inputModelKey.value = ac.model_key;
-            if (this.els.inputDisplayName) this.els.inputDisplayName.value = zh;
-            if (this.els.inputAircraftSearch) this.els.inputAircraftSearch.value = zh;
-            if (this.els.inputPresetId) this.els.inputPresetId.value = "";
-            box.classList.add("hidden");
-            this._loadAircraftMissiles(ac.model_key, zh);
+          const brStr = ac.br_rb > 0 ? ` · BR ${Number(ac.br_rb).toFixed(1)}` : "";
+          row.textContent = `${zh}${enSub} [${ac.model_key}]${brStr} · ${mTag}`;
+          row.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            this._selectOfflineAircraft(ac);
           });
           box.appendChild(row);
-        }
+        });
         box.classList.remove("hidden");
-      } catch (_) {}
+      } catch (_) {
+        if (seq !== this._acSearchSeq) return;
+        box.innerHTML = '<div class="air-ac-empty">机型搜索请求失败，请检查后端连接</div>';
+        box.classList.remove("hidden");
+      }
     }
 
     async _loadAircraftMissiles(modelKey, displayName) {
@@ -963,16 +1107,72 @@
       }
     }
 
+    _normalizeNationAliases(nation) {
+      const n = String(nation || "").trim();
+      const map = {
+        美: ["美", "美国", "美系", "us", "usa"],
+        "苏/俄": ["苏", "俄", "苏联", "俄罗斯", "苏系", "苏俄", "ussr", "ru", "russia"],
+        德: ["德", "德国", "德系", "de", "ger", "germany"],
+        英: ["英", "英国", "英系", "uk", "gb", "britain"],
+        日: ["日", "日本", "日系", "jp", "japan"],
+        中: ["中", "中国", "中系", "cn", "china", "plaaf"],
+        意: ["意", "意大利", "意系", "it", "italy"],
+        法: ["法", "法国", "法系", "fr", "france"],
+        瑞: ["瑞", "瑞典", "瑞典系", "se", "swe", "sweden"],
+        以: ["以", "以色列", "以系", "il", "israel"],
+      };
+      for (const [k, aliases] of Object.entries(map)) {
+        if (n === k || n.includes(k) || aliases.includes(n.toLowerCase())) {
+          return aliases.join(" ");
+        }
+      }
+      return n;
+    }
+
     renderBuiltinLibrary() {
       const list = this.els.builtinList;
       if (!list) return;
-      const q = (this.els.builtinSearch?.value || "").trim().toLowerCase();
+      const qRaw = (this.els.builtinSearch?.value || "").trim().toLowerCase();
+      const qSym = this._stripSearchSymbols(qRaw);
+      const nationChip = (this._builtinNationFilter || "").trim();
       list.innerHTML = "";
+      if (this._isLoading && (this.builtinLibrary || []).length === 0) {
+        list.innerHTML = '<div class="air-ac-empty">正在加载内置 10 国战机预设库…</div>';
+        return;
+      }
+      if (this._loadError && (this.builtinLibrary || []).length === 0) {
+        const errBox = document.createElement("div");
+        errBox.className = "air-ac-empty";
+        errBox.textContent = `${this._loadError} `;
+        const retryBtn = document.createElement("button");
+        retryBtn.type = "button";
+        retryBtn.className = "btn-mini";
+        retryBtn.textContent = "重试";
+        retryBtn.addEventListener("click", () => this.load());
+        errBox.appendChild(retryBtn);
+        list.appendChild(errBox);
+        return;
+      }
       const filtered = (this.builtinLibrary || []).filter((e) => {
-        if (!q) return true;
-        const hay = `${e.model_key} ${e.display_name} ${e.nation || ""} ${(e.aliases || []).join(" ")}`.toLowerCase();
-        return hay.includes(q);
+        if (nationChip) {
+          const entryNation = String(e.nation || "");
+          if (!entryNation.includes(nationChip)) return false;
+        }
+        if (!qRaw) return true;
+        const nationAliases = this._normalizeNationAliases(e.nation);
+        const presetNames = (e.presets || []).map((p) => p.name).join(" ");
+        const hayRaw = `${e.model_key} ${e.display_name} ${e.nation || ""} ${nationAliases} ${(e.aliases || []).join(" ")} ${presetNames}`.toLowerCase();
+        if (hayRaw.includes(qRaw)) return true;
+        if (qSym) {
+          const haySym = this._stripSearchSymbols(hayRaw);
+          if (haySym.includes(qSym)) return true;
+        }
+        return false;
       });
+      if (filtered.length === 0) {
+        list.innerHTML = '<div class="air-ac-empty">未找到匹配的内置战机预设（可点“清空”或切换上方国家标签）</div>';
+        return;
+      }
       for (const entry of filtered) {
         for (const pr of entry.presets || []) {
           const row = document.createElement("div");

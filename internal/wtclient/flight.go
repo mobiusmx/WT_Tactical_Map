@@ -22,8 +22,10 @@ type NearestAirfieldInfo struct {
 
 // FlightConfig controls user-tunable flight safety & pull-up sensitivity.
 type FlightConfig struct {
-	PullupAlertMode string  // "combat" | "cruise" | "visual_only"
-	PullupMarginSec float64 // 0.5 ~ 3.0 seconds
+	PullupAlertMode       string  // "combat" | "cruise" | "visual_only"
+	PullupMarginSec       float64 // -0.3 ~ 3.0 seconds
+	PhysicsMode           string  // "auto" | "rb" | "ab"
+	StructuralWarnEnabled bool    // high-G wing-rip & Vne structural overspeed protection
 }
 
 // ClimbAdvice provides dynamic optimal climb angle guidance for fixed-wing takeoff/climb.
@@ -59,6 +61,12 @@ type FlightTracker struct {
 	climbPositiveStreak int
 	smoothRecClimbDeg   float64
 	hasSmoothRecClimb   bool
+	abDetected          bool
+	abNyStreak          int
+	ridgeHitStreak      int
+	prevGLoad           float64
+	hasPrevG            bool
+	prevGAt             time.Time
 }
 
 func NewFlightTracker() *FlightTracker {
@@ -76,6 +84,12 @@ func (ft *FlightTracker) Reset() {
 	ft.climbPositiveStreak = 0
 	ft.smoothRecClimbDeg = 0
 	ft.hasSmoothRecClimb = false
+	ft.abDetected = false
+	ft.abNyStreak = 0
+	ft.ridgeHitStreak = 0
+	ft.prevGLoad = 0
+	ft.hasPrevG = false
+	ft.prevGAt = time.Time{}
 }
 
 func wrapDeg360(deg float64) float64 {
@@ -112,7 +126,7 @@ func firstFloatFromKeys(src map[string]any, keys []string) (float64, bool) {
 // /indicators reports an in-range echo. High-altitude zero-dropouts (0m while flying
 // well above ground) and out-of-range values are rejected so HUD falls back to ALT.
 func extractValidRadioAlt(indicators, tel map[string]any) (float64, bool) {
-	v, ok := firstFloatFromKeys(indicators, []string{"radio_altitude", "altitude_radar"})
+	v, ok := firstFloatFromKeys(indicators, []string{"radio_altitude", "altitude_radar", "radar_altitude"})
 	if !ok || v < 0 || v > maxValidRadioAltM {
 		return 0, false
 	}
@@ -197,18 +211,153 @@ func resolveFlightMarginSec(cfg FlightConfig) (mode string, margin float64) {
 		mode = "combat"
 	}
 	margin = cfg.PullupMarginSec
-	if math.IsNaN(margin) || math.IsInf(margin, 0) || margin <= 0 {
+	if math.IsNaN(margin) || math.IsInf(margin, 0) {
 		if mode == "cruise" {
 			margin = 2.7
 		} else {
 			margin = 1.1
 		}
-	} else if margin < 0.5 {
-		margin = 0.5
+	} else if margin < -0.3 {
+		margin = -0.3
 	} else if margin > 3.0 {
 		margin = 3.0
 	}
-	return mode, margin
+	return mode, math.Round(margin*10) / 10
+}
+
+func resolveEffectivePhysicsMode(cfg FlightConfig, abDetected bool) string {
+	pm := strings.TrimSpace(strings.ToLower(cfg.PhysicsMode))
+	switch pm {
+	case "rb":
+		return "rb"
+	case "ab":
+		return "ab"
+	default:
+		if abDetected {
+			return "ab"
+		}
+		return "rb"
+	}
+}
+
+func computePulloutEnvelopeParams(spec *offlinedata.AircraftSpec, effPhysicsMode string) (nEff, hFloor float64) {
+	refG := computeRefPulloutG(spec)
+	// High-maneuverability fighters (e.g. F/A-18C Late, F-16, Su-27) get tighter H_floor and higher n_eff;
+	// heavy bombers/attackers keep conservative buffers.
+	switch {
+	case refG >= 4.2:
+		nEff = refG * 1.05
+		hFloor = 12.0
+	case refG < 3.5:
+		nEff = refG * 0.90
+		hFloor = 28.0
+	default:
+		frac := (refG - 3.5) / 0.7
+		nEff = refG * (0.90 + 0.15*frac)
+		hFloor = 28.0 - 16.0*frac
+	}
+	if effPhysicsMode == "ab" {
+		nEff *= 1.42
+		if nEff > 9.5 {
+			nEff = 9.5
+		}
+		hFloor = math.Max(10.0, hFloor*0.72)
+	}
+	if nEff < 1.8 {
+		nEff = 1.8
+	}
+	return nEff, hFloor
+}
+
+// evaluateChinesePulloutEnvelope implements the aerodynamic level-off height envelope:
+// H_req = (V^2 / ((n_eff - 1) * g)) * (1 - cos(gamma)) + |Vy| * (t_margin + t_roll) + H_floor
+// Level flight (gamma ~ 0, Vy ~ 0) yields H_req = H_floor with Vy >= -1.5 silent gate -> naturally silent.
+func evaluateChinesePulloutEnvelope(trueAglM, tasMps, vy, rollAbsDeg, tMargin float64, spec *offlinedata.AircraftSpec, effPhysicsMode string) (level string, hReq float64, tti float64, tPullout float64) {
+	if vy >= -1.5 {
+		return "none", 0, 0, 0
+	}
+	v := math.Max(30.0, tasMps)
+	sinGamma := math.Min(0.99, math.Max(0.0, -vy/v))
+	cosGamma := math.Sqrt(math.Max(0.0, 1.0-sinGamma*sinGamma))
+
+	nEff, hFloor := computePulloutEnvelopeParams(spec, effPhysicsMode)
+	g := 9.80665
+	hArc := ((v * v) / ((nEff - 1.0) * g)) * (1.0 - cosGamma)
+
+	// High bank angles DO NOT suppress voice; instead add roll-recovery time margin.
+	tRoll := 0.0
+	if rollAbsDeg > 15.0 {
+		tRoll = (rollAbsDeg - 15.0) / 140.0
+		if tRoll > 0.85 {
+			tRoll = 0.85
+		}
+	}
+	effReact := tMargin + tRoll
+	hReact := math.Abs(vy) * effReact
+	hReq = math.Max(hFloor, hArc+hReact+hFloor)
+
+	tti = math.Max(0.1, (trueAglM-hFloor)/math.Abs(vy))
+	gammaDown := math.Asin(sinGamma)
+	tPullout = (v * gammaDown) / ((nEff - 1.0) * g)
+	if tPullout < 0.25 {
+		tPullout = 0.25
+	}
+
+	if trueAglM <= hReq {
+		return "critical", hReq, tti, tPullout
+	}
+	if vy < -3.0 && trueAglM <= hReq*1.30+25.0 {
+		return "caution", hReq, tti, tPullout
+	}
+	return "none", hReq, tti, tPullout
+}
+
+func estimateStructuralLimits(spec *offlinedata.AircraftSpec, effPhysicsMode string) (gPosRed, gNegRed, vneKmh, mne float64) {
+	gPosRed = 9.0
+	gNegRed = -3.5
+	vneKmh = 1280.0
+	mne = 1.65
+
+	if spec != nil {
+		if spec.MaxGPos > 2.0 {
+			gPosRed = spec.MaxGPos
+		}
+		role := strings.ToLower(spec.Role)
+		br := spec.BrRB
+		switch {
+		case br >= 10.0 || (spec.HasRWR && br >= 9.3):
+			vneKmh = 1440.0
+			mne = 2.05
+			if role == "strike" || role == "attacker" || role == "bomber" {
+				vneKmh = 1280.0
+				mne = 1.45
+			}
+		case br >= 6.7:
+			frac := math.Min(1.0, math.Max(0.0, (br-6.7)/3.3))
+			vneKmh = 1040.0 + frac*220.0
+			mne = 0.98 + frac*0.32
+			if role == "bomber" {
+				vneKmh -= 120.0
+				mne -= 0.12
+			}
+		default:
+			vneKmh = 760.0
+			if spec.StallSpeedKmh > 120 {
+				vneKmh = math.Max(720.0, math.Min(920.0, spec.StallSpeedKmh*4.2))
+			}
+			mne = 0.78
+			if role == "bomber" {
+				vneKmh -= 90.0
+			}
+		}
+	}
+	if effPhysicsMode == "ab" {
+		gPosRed *= 1.35
+		gNegRed *= 1.35
+		vneKmh *= 1.12
+		mne *= 1.12
+	}
+	return gPosRed, gNegRed, vneKmh, mne
 }
 
 func computeRefPulloutG(spec *offlinedata.AircraftSpec) float64 {
@@ -391,33 +540,17 @@ func evaluateForwardTerrainPullup(tel map[string]any, altM, effSpdKmh, climbMps 
 		return res
 	}
 
-	deltaE := math.Max(hitElev, aheadMax) - ground0
-	res.DeltaEM = math.Round(deltaE*10) / 10
-	if deltaE >= 50.0 {
-		res.Reason = "terrain_ridge"
-	} else {
-		res.Reason = "ground_dive"
-	}
-
 	tPullout := computeDynamicPulloutTimeSec(tasMps, vy, math.Max(hitElev, aheadMax), altM, horizMps, hitTTI, refPulloutG)
 	_, tMargin := resolveFlightMarginSec(ctx.Config)
-	tWindow := tPullout + tMargin
-
-	// Active canyon evasion suppression:
-	// 1) High bank angle (|roll| > 35 deg) turning along valley; or
-	// 2) Deliberate positive climb exceeding 85% of terrain slope.
-	rollAbs := 0.0
-	if r, ok := toFloat(tel["roll_deg"]); ok {
-		rollAbs = math.Abs(r)
+	// Decoupled forward ridge check: require close range, genuine steep rise above player altitude,
+	// and inability of current climb rate to clear the ridge.
+	maxRidgeWindow := math.Min(4.5, tPullout+math.Max(0.5, tMargin)+1.0)
+	deltaE := math.Max(hitElev, aheadMax) - ground0
+	if deltaE < 60.0 || aheadMax <= altM+15.0 || hitTTI > maxRidgeWindow {
+		return res
 	}
-	slopeRate := (hitElev - ground0) / math.Max(0.5, hitTTI)
-	evading := rollAbs > 35.0 || (vy > 3.0 && climbPosStreak >= 2 && vy >= slopeRate*0.85)
-
-	tWindowVoice := tWindow
-	if evading {
-		tWindowVoice = tPullout + math.Max(0.35, tMargin*0.45)
-	}
-
+	res.Reason = "terrain_ridge"
+	res.DeltaEM = math.Round(deltaE*10) / 10
 	res.TTISec = math.Round(hitTTI*10) / 10
 	res.TPulloutSec = math.Round(tPullout*10) / 10
 	impSec := int(math.Ceil(hitTTI))
@@ -426,15 +559,12 @@ func evaluateForwardTerrainPullup(tel map[string]any, altM, effSpdKmh, climbMps 
 	}
 	res.ImpactSec = impSec
 
-	if hitTTI <= tWindowVoice {
+	if hitTTI <= math.Min(3.6, tPullout+math.Max(0.3, tMargin)) {
 		res.Triggered = true
 		res.Level = "critical"
-	} else if hitTTI <= tWindow+2.5 {
+	} else {
 		res.Caution = true
 		res.Level = "caution"
-		if evading && hitTTI <= tWindow {
-			res.AudioSuppressed = true
-		}
 	}
 	return res
 }
@@ -621,6 +751,12 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		ft.climbPositiveStreak = 0
 		ft.smoothRecClimbDeg = 0
 		ft.hasSmoothRecClimb = false
+		ft.abDetected = false
+		ft.abNyStreak = 0
+		ft.ridgeHitStreak = 0
+		ft.prevGLoad = 0
+		ft.hasPrevG = false
+		ft.prevGAt = time.Time{}
 		ft.lastVehicleKey = vehKey
 	} else if vehKey != "" && ft.lastVehicleKey == "" {
 		ft.lastVehicleKey = vehKey
@@ -770,6 +906,7 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 	// 4. Flight safety risks (Air / Heli only)
 	stallRisk := false
 	overspeedRisk := false
+	highGRisk := false
 	pullupRisk := false
 
 	isFlight := subMode == SubModeAir || subMode == SubModeHeli
@@ -804,12 +941,18 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		pullupReason := ""
 		pullupCaution := false
 		pullupLevel := "none"
-		pullupAudioSuppressed := false
 		var acSpec *offlinedata.AircraftSpec
 		var flightCfg FlightConfig
 		if terrainCtx != nil {
 			acSpec = terrainCtx.AircraftSpec
 			flightCfg = terrainCtx.Config
+		} else {
+			flightCfg = FlightConfig{
+				PullupAlertMode:       "combat",
+				PullupMarginSec:       1.1,
+				PhysicsMode:           "auto",
+				StructuralWarnEnabled: true,
+			}
 		}
 		if acSpec == nil {
 			if sp, ok := tel["aircraft_spec"].(*offlinedata.AircraftSpec); ok {
@@ -819,6 +962,35 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		flightMode, tMargin := resolveFlightMarginSec(flightCfg)
 		pullupVoiceMuted := flightMode == "visual_only"
 
+		// Detect Arcade (AB) high-G physics automatically from /state Ny peaks
+		gNow, hasGNow := toFloat(gLoad)
+		refPullG := computeRefPulloutG(acSpec)
+		if hasGNow {
+			if math.Abs(gNow) > refPullG*1.15 {
+				ft.abNyStreak++
+				if ft.abNyStreak >= 2 || math.Abs(gNow) > refPullG*1.35 {
+					ft.abDetected = true
+				}
+			} else {
+				ft.abNyStreak = 0
+			}
+		}
+		effPhysicsMode := resolveEffectivePhysicsMode(flightCfg, ft.abDetected)
+		tel["physics_mode_effective"] = effPhysicsMode
+
+		var gDot float64
+		if hasGNow {
+			if ft.hasPrevG && !ft.prevGAt.IsZero() {
+				dtG := now.Sub(ft.prevGAt).Seconds()
+				if dtG >= 0.02 && dtG <= 1.0 {
+					gDot = (gNow - ft.prevGLoad) / dtG
+				}
+			}
+			ft.prevGLoad = gNow
+			ft.hasPrevG = true
+			ft.prevGAt = now
+		}
+
 		if subMode == SubModeAir {
 			if hasAlt && effAlt > 35.0 && hasSpd {
 				if (hasAoA && aoaVal >= 14.0 && effSpd < 290.0) ||
@@ -826,87 +998,135 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 					stallRisk = true
 				}
 			}
-			if (hasMach && machVal >= 0.96) ||
-				(hasSpd && effSpd >= 1180.0) ||
-				(hasSpd && effSpd >= 740.0 && hasMach && machVal < 0.72) {
-				overspeedRisk = true
+
+			// High-G wing-rip & Vne structural overspeed protection (independent from bombing overspeed)
+			gPosRed, gNegRed, vneKmh, mne := estimateStructuralLimits(acSpec, effPhysicsMode)
+			tel["g_limit_pos"] = math.Round(gPosRed*10) / 10
+			tel["vne_kmh"] = math.Round(vneKmh)
+			structuralMuted := !flightCfg.StructuralWarnEnabled
+			tel["structural_warn_muted"] = structuralMuted
+
+			rollAbs := 0.0
+			if r, ok := toFloat(tel["roll_deg"]); ok {
+				rollAbs = math.Abs(r)
 			}
 
-			applyAglFallback := func() {
-				if !hasAlt || effAlt <= 10.0 || effAlt > 900.0 || !hasClimb || climbMps > -12.0 || !hasSpd || effSpd < 220.0 {
-					return
-				}
-				tti := math.Max(0.1, (effAlt-20.0)/math.Abs(climbMps))
-				tasMps := effSpd / 3.6
-				if t, ok := toFloat(tel["tas_kmh"]); ok && t > 50 {
-					tasMps = t / 3.6
-				}
-				refG := computeRefPulloutG(acSpec)
-				tPull := computeDynamicPulloutTimeSec(tasMps, climbMps, 0, effAlt, tasMps, tti, refG)
-				tWin := tPull + tMargin
-				rollAbs := 0.0
-				if r, ok := toFloat(tel["roll_deg"]); ok {
-					rollAbs = math.Abs(r)
-				}
-				tWinVoice := tWin
-				if rollAbs > 35.0 {
-					tWinVoice = tPull + math.Max(0.35, tMargin*0.45)
-				}
-				impSec := int(math.Ceil(tti))
-				if impSec < 1 {
-					impSec = 1
-				}
-				if tti <= tWinVoice {
-					pullupRisk = true
-					pullupLevel = "critical"
-					pullupReason = "ground_dive"
-					tel["terrain_impact_sec"] = impSec
-					tel["pullup_tti_sec"] = math.Round(tti*10) / 10
-					tel["pullup_t_pullout_sec"] = math.Round(tPull*10) / 10
-				} else if tti <= tWin+2.5 {
-					pullupCaution = true
-					pullupLevel = "caution"
-					pullupReason = "ground_dive"
-					if rollAbs > 35.0 && tti <= tWin {
-						pullupAudioSuppressed = true
+			if !structuralMuted && hasSpd {
+				highSpeed := effSpd >= vneKmh*0.62 || (hasMach && machVal >= 0.78)
+				if highSpeed && hasGNow {
+					rollFactor := 1.0
+					if rollAbs > 35.0 {
+						rollFactor = 1.0 - math.Min(0.12, (rollAbs-35.0)/300.0)
 					}
-					tel["terrain_impact_sec"] = impSec
-					tel["pullup_tti_sec"] = math.Round(tti*10) / 10
-					tel["pullup_t_pullout_sec"] = math.Round(tPull*10) / 10
+					if gNow >= gPosRed*0.86*rollFactor || gNow <= gNegRed*0.85 || (gDot >= 5.5 && gNow >= gPosRed*0.72) {
+						highGRisk = true
+						tel["high_g_hint"] = "过载·减速松杆"
+					}
+				}
+				if effSpd >= vneKmh*0.93 || (hasMach && machVal >= mne*0.95) {
+					overspeedRisk = true
+					tel["vne_hint"] = "极速·减速"
 				}
 			}
 
 			silenced := isPullupSilenced(tel, indicators, st, effSpd, climbMps, terrainCtx)
 			baroAlt, hasBaroAlt := toFloat(tel["altitude_m"])
-			if !silenced && terrainCtx != nil && terrainCtx.QueryElevation != nil && hasBaroAlt && hasSpd {
-				tr := evaluateForwardTerrainPullup(tel, baroAlt, effSpd, climbMps, ft.climbPositiveStreak, terrainCtx)
+
+			// Resolve ground elevation and true AGL (radio altimeter > baro - terrain_3c > baro fallback)
+			trueAgl := 0.0
+			hasTrueAgl := false
+			aglSource := "baro_fallback"
+			if hasRadioAlt && radioAltVal >= 0 {
+				trueAgl = radioAltVal
+				hasTrueAgl = true
+				aglSource = "radio_alt"
+			}
+
+			var tr terrainPullupResult
+			if terrainCtx != nil && terrainCtx.QueryElevation != nil && hasBaroAlt && hasSpd {
+				tr = evaluateForwardTerrainPullup(tel, baroAlt, effSpd, climbMps, ft.climbPositiveStreak, terrainCtx)
 				if tr.HasGround {
 					tel["ground_elev_m"] = tr.GroundElevM
+					tel["terrain_elev_m"] = tr.GroundElevM
 					tel["terrain_agl_m"] = tr.TerrainAglM
 					tel["terrain_ahead_max_m"] = tr.AheadMaxM
 					tel["pullup_safe_margin_m"] = tr.SafeMarginM
 					tel["terrain_clearance_m"] = tr.MinClearM
+					if !hasTrueAgl {
+						trueAgl = tr.TerrainAglM
+						hasTrueAgl = true
+						aglSource = "terrain_3c"
+					}
 				}
+			}
+			if !hasTrueAgl && hasAlt {
+				trueAgl = effAlt
+				hasTrueAgl = true
+			}
+			if hasTrueAgl {
+				tel["true_agl_m"] = math.Round(trueAgl*10) / 10
+			}
+			tel["agl_source"] = aglSource
+
+			if !silenced && hasSpd {
+				// 1. Forward ridge collision requires 3 consecutive frames to eliminate single-frame spike false alarms
 				if tr.Triggered {
-					pullupRisk = true
-					pullupLevel = tr.Level
-					pullupReason = tr.Reason
-					tel["terrain_impact_sec"] = tr.ImpactSec
-					tel["pullup_tti_sec"] = tr.TTISec
-					tel["pullup_t_pullout_sec"] = tr.TPulloutSec
-				} else if tr.Caution {
-					pullupCaution = true
-					pullupLevel = tr.Level
-					pullupReason = tr.Reason
-					pullupAudioSuppressed = tr.AudioSuppressed
-					tel["terrain_impact_sec"] = tr.ImpactSec
-					tel["pullup_tti_sec"] = tr.TTISec
-					tel["pullup_t_pullout_sec"] = tr.TPulloutSec
-				} else if !tr.HasGround {
-					applyAglFallback()
+					ft.ridgeHitStreak++
+				} else {
+					ft.ridgeHitStreak = 0
 				}
-			} else if !silenced {
-				applyAglFallback()
+				if tr.Triggered && ft.ridgeHitStreak >= 3 {
+					pullupRisk = true
+					pullupLevel = "critical"
+					pullupReason = "terrain_ridge"
+					tel["terrain_impact_sec"] = tr.ImpactSec
+					tel["pullup_tti_sec"] = tr.TTISec
+					tel["pullup_t_pullout_sec"] = tr.TPulloutSec
+				} else {
+					// 2. Chinese-avionics level-off height envelope (silent in level flight, no |roll|>35 suppression)
+					tasMps := effSpd / 3.6
+					if t, ok := toFloat(tel["tas_kmh"]); ok && t > 50 {
+						tasMps = t / 3.6
+					}
+					if hasTrueAgl && hasClimb {
+						envLvl, hReq, tti, tPull := evaluateChinesePulloutEnvelope(trueAgl, tasMps, climbMps, rollAbs, tMargin, acSpec, effPhysicsMode)
+						if hReq > 0 {
+							tel["pullup_h_req_m"] = math.Round(hReq*10) / 10
+						}
+						if envLvl == "critical" {
+							pullupRisk = true
+							pullupLevel = "critical"
+							pullupReason = "ground_dive"
+							impSec := int(math.Ceil(tti))
+							if impSec < 1 {
+								impSec = 1
+							}
+							tel["terrain_impact_sec"] = impSec
+							tel["pullup_tti_sec"] = math.Round(tti*10) / 10
+							tel["pullup_t_pullout_sec"] = math.Round(tPull*10) / 10
+						} else if envLvl == "caution" || tr.Caution || (tr.Triggered && ft.ridgeHitStreak > 0) {
+							pullupCaution = true
+							pullupLevel = "caution"
+							if tr.Triggered || tr.Caution {
+								pullupReason = "terrain_ridge"
+								tel["terrain_impact_sec"] = tr.ImpactSec
+								tel["pullup_tti_sec"] = tr.TTISec
+								tel["pullup_t_pullout_sec"] = tr.TPulloutSec
+							} else {
+								pullupReason = "ground_dive"
+								impSec := int(math.Ceil(tti))
+								if impSec < 1 {
+									impSec = 1
+								}
+								tel["terrain_impact_sec"] = impSec
+								tel["pullup_tti_sec"] = math.Round(tti*10) / 10
+								tel["pullup_t_pullout_sec"] = math.Round(tPull*10) / 10
+							}
+						}
+					}
+				}
+			} else {
+				ft.ridgeHitStreak = 0
 			}
 			if ca := ft.computeClimbAdvice(tel, subMode, acSpec, pullupRisk, stallRisk); ca != nil {
 				tel["climb_advice"] = ca
@@ -923,15 +1143,18 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		tel["pullup_reason"] = pullupReason
 		tel["pullup_caution"] = pullupCaution
 		tel["pullup_level"] = pullupLevel
-		tel["pullup_audio_suppressed"] = pullupAudioSuppressed
+		tel["pullup_audio_suppressed"] = false
 		tel["pullup_voice_muted"] = pullupVoiceMuted
 	} else {
 		tel["climb_advice"] = nil
 	}
 
-	warnings := make([]string, 0, 5)
+	warnings := make([]string, 0, 6)
 	if pullupRisk {
 		warnings = append(warnings, "pullup")
+	}
+	if highGRisk {
+		warnings = append(warnings, "high_g")
 	}
 	if stallRisk {
 		warnings = append(warnings, "stall")
@@ -947,6 +1170,7 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 	}
 
 	tel["stall_risk"] = stallRisk
+	tel["high_g_risk"] = highGRisk
 	tel["overspeed_risk"] = overspeedRisk
 	tel["pullup_risk"] = pullupRisk
 	tel["flight_warnings"] = warnings

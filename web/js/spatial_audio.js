@@ -12,6 +12,9 @@
     flight_fuel: 25000,
     flight_overheat: 18000,
     flight_risk: 6000,
+    high_g: 4500,
+    vne_overspeed: 10000,
+    bomb_overspeed: 10000,
     voice: 6000,
   };
 
@@ -35,6 +38,7 @@
         allyLossSound: true,
         dangerZoneSound: true,
         flightAlertSound: true,
+        structuralWarnEnabled: true,
         bombingAudioEnabled: true,
         pullupAlertMode: "combat",
         voiceEnabled: false,
@@ -98,6 +102,9 @@
       }
       if (typeof partial.flight_alert_sound === "boolean") {
         this.settings.flightAlertSound = partial.flight_alert_sound;
+      }
+      if (typeof partial.structural_warn_enabled === "boolean") {
+        this.settings.structuralWarnEnabled = partial.structural_warn_enabled;
       }
       if (typeof partial.bombing_audio_enabled === "boolean") {
         this.settings.bombingAudioEnabled = partial.bombing_audio_enabled;
@@ -407,24 +414,45 @@
       if (errAbs > 25) {
         return false;
       }
+
+      // Bombing overspeed single-shot prompt inside final approach window
+      if (bg.bomb_overspeed && errAbs < 15) {
+        if (this._canTrigger("bomb_overspeed", false)) {
+          this._playToneBurst(
+            [
+              { type: "triangle", freq: 1240, offset: 0.0, duration: 0.06, gain: 0.24 },
+              { type: "triangle", freq: 980, offset: 0.09, duration: 0.07, gain: 0.24 },
+            ],
+            0,
+            false
+          );
+          this._speakBrief("超速，开减速板", false, {
+            avionics: true,
+            bypassVoiceToggle: true,
+            bypassCooldown: true,
+          });
+        }
+      }
+
       const tRel = typeof bg.time_to_release_sec === "number" ? bg.time_to_release_sec : null;
       if (tRel === null && !bg.in_release_window) {
         return false;
       }
 
+      // 1.5s equidistant metronome cadence: 1.5s Ta — 1.0s Ta — 0.5s Ta — 0.0s Di!
       let stage = "";
-      if (bg.in_release_window || (tRel !== null && tRel <= 0.35 && tRel >= -0.6)) {
+      if (bg.in_release_window || (tRel !== null && tRel <= 0.22 && tRel >= -0.45)) {
         if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
           return false;
         }
         stage = "drop";
-      } else if (tRel !== null && tRel > 0.35 && tRel <= 1.3) {
-        stage = "1";
-      } else if (tRel !== null && tRel > 1.3 && tRel <= 2.3) {
-        stage = "2";
-      } else if (tRel !== null && tRel > 2.3 && tRel <= 3.3) {
-        stage = "3";
-      } else if (tRel !== null && tRel > 4.5) {
+      } else if (tRel !== null && tRel > 0.22 && tRel <= 0.65) {
+        stage = "m05";
+      } else if (tRel !== null && tRel > 0.65 && tRel <= 1.15) {
+        stage = "m10";
+      } else if (tRel !== null && tRel > 1.15 && tRel <= 1.68) {
+        stage = "m15";
+      } else if (tRel !== null && tRel > 2.5) {
         this._bombingCueState.lastStage = "";
         return false;
       }
@@ -432,7 +460,7 @@
       if (!stage || stage === this._bombingCueState.lastStage) {
         return false;
       }
-      if (now - this._bombingCueState.lastAt < 250) {
+      if (now - this._bombingCueState.lastAt < 200) {
         return false;
       }
 
@@ -442,16 +470,16 @@
       if (stage === "drop") {
         return this._playToneBurst(
           [
-            { type: "sine", freq: 1420, offset: 0.0, duration: 0.075, gain: 0.34 },
-            { type: "sine", freq: 1780, offset: 0.085, duration: 0.11, gain: 0.36 },
+            { type: "sine", freq: 1560, offset: 0.0, duration: 0.07, gain: 0.34 },
+            { type: "sine", freq: 1960, offset: 0.075, duration: 0.12, gain: 0.36 },
           ],
           0,
           false
         );
       }
-      const freq = stage === "1" ? 1180 : stage === "2" ? 1040 : 920;
+      const freq = stage === "m05" ? 1180 : stage === "m10" ? 1080 : 980;
       return this._playToneBurst(
-        [{ type: "sine", freq, offset: 0.0, duration: 0.065, gain: 0.25 }],
+        [{ type: "sine", freq, offset: 0.0, duration: 0.055, gain: 0.24 }],
         0,
         false
       );
@@ -572,7 +600,7 @@
 
       if (kind === "flight_risk") {
         if (tel && tel.pullup_risk) {
-          if (!force && (this.settings.pullupAlertMode === "visual_only" || tel.pullup_voice_muted || tel.pullup_audio_suppressed)) {
+          if (!force && (this.settings.pullupAlertMode === "visual_only" || tel.pullup_voice_muted)) {
             return false;
           }
           const now = Date.now();
@@ -618,6 +646,48 @@
             });
           }
           return ok;
+        }
+
+        if (tel && tel.high_g_risk) {
+          if (!force && !this.settings.structuralWarnEnabled) return false;
+          if (!this._canTrigger("high_g", force)) return false;
+          const okG = this._playToneBurst(
+            [
+              { type: "square", freq: 1360, offset: 0.0, duration: 0.055, gain: 0.28 },
+              { type: "square", freq: 1620, offset: 0.08, duration: 0.065, gain: 0.30 },
+            ],
+            0,
+            force
+          );
+          if (okG) {
+            this._speakBrief("过载，减速松杆", force, {
+              avionics: true,
+              bypassVoiceToggle: true,
+              bypassCooldown: true,
+            });
+          }
+          return okG;
+        }
+
+        if (tel && tel.overspeed_risk && !tel.stall_risk) {
+          if (!force && !this.settings.structuralWarnEnabled) return false;
+          if (!this._canTrigger("vne_overspeed", force)) return false;
+          const okVne = this._playToneBurst(
+            [
+              { type: "triangle", freq: 1320, offset: 0.0, duration: 0.06, gain: 0.25 },
+              { type: "triangle", freq: 1120, offset: 0.095, duration: 0.07, gain: 0.25 },
+            ],
+            0,
+            force
+          );
+          if (okVne) {
+            this._speakBrief("极速，减速", force, {
+              avionics: true,
+              bypassVoiceToggle: true,
+              bypassCooldown: true,
+            });
+          }
+          return okVne;
         }
 
         if (!this._canTrigger("flight_risk", force)) return false;

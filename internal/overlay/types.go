@@ -46,10 +46,12 @@ type OverlayConfig struct {
 	AchievementEnabled      bool          `json:"achievement_enabled"`
 	AchievementSound        bool          `json:"achievement_sound"`
 	AchievementPosition     string        `json:"achievement_position"`
-	FloatButtonEnabled      bool          `json:"float_button_enabled"`
-	FloatButtonPosSet       bool          `json:"float_button_pos_set"`
-	FloatButtonX            int           `json:"float_button_x"`
-	FloatButtonY            int           `json:"float_button_y"`
+	FloatButtonEnabled      bool                            `json:"float_button_enabled"`
+	FloatButtonPosSet       bool                            `json:"float_button_pos_set"`
+	FloatButtonX            int                             `json:"float_button_x"`
+	FloatButtonY            int                             `json:"float_button_y"`
+	ActiveMonitorProfile    string                          `json:"active_monitor_profile,omitempty"`
+	MonitorProfiles         map[string]MonitorLayoutProfile `json:"monitor_profiles,omitempty"`
 }
 
 type FullscreenStatus struct {
@@ -708,6 +710,9 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 		cfg.FloatButtonY = -16000
 	} else if cfg.FloatButtonY > 16000 {
 		cfg.FloatButtonY = 16000
+	}
+	if cfg.MonitorProfiles == nil {
+		cfg.MonitorProfiles = make(map[string]MonitorLayoutProfile)
 	}
 	return cfg
 }

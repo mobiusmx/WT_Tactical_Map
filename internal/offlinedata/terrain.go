@@ -472,9 +472,9 @@ func (s *Store) ActiveTerrainLevelID() string {
 	return s.activeTerrain.meta.LevelID
 }
 
-// QueryElevation performs O(1) bilinear interpolation on the loaded heightmap.
-// Row 0 = world_max_z (north), matching tools/terrain_extract/query.py.
-func (s *Store) QueryElevation(worldX, worldZ float64) (float64, bool) {
+// QueryRawElevation performs O(1) bilinear interpolation on the loaded heightmap
+// without water-level clamping. Row 0 = world_max_z (north), matching tools/terrain_extract/query.py.
+func (s *Store) QueryRawElevation(worldX, worldZ float64) (float64, bool) {
 	if s == nil {
 		return 0, false
 	}
@@ -526,6 +526,22 @@ func (s *Store) QueryElevation(worldX, worldZ float64) (float64, bool) {
 	e1 := e01 + (e11-e01)*fx
 	norm := (e0 + (e1-e0)*fy) / 65535.0
 	return g.meta.MinHM + norm*(g.meta.MaxHM-g.meta.MinHM), true
+}
+
+// QueryElevation performs O(1) bilinear interpolation on the loaded heightmap
+// and clamps submerged seabed/riverbed values up to the map's water_level_m.
+func (s *Store) QueryElevation(worldX, worldZ float64) (float64, bool) {
+	elev, ok := s.QueryRawElevation(worldX, worldZ)
+	if !ok {
+		return 0, false
+	}
+	s.terrainMu.RLock()
+	g := s.activeTerrain
+	s.terrainMu.RUnlock()
+	if g != nil && elev < g.meta.WaterLevelM {
+		elev = g.meta.WaterLevelM
+	}
+	return elev, true
 }
 
 // NormalizedToWorld converts 8111 normalized minimap coordinates (nx, ny in [0,1])

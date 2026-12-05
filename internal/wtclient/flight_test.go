@@ -136,16 +136,16 @@ func TestFlightTrackerSafetyRisks(t *testing.T) {
 		t.Fatalf("expected stall_risk=true at high AoA & low speed")
 	}
 
-	// Low altitude high sink rate => pullup_risk
+	// Low altitude high sink rate => pullup_risk (105m AGL <= H_req ~110m)
 	telPull := emptyTelemetry()
 	telPull["valid"] = true
 	telPull["vehicle_type"] = "su_25"
-	telPull["altitude_m"] = 180.0
+	telPull["altitude_m"] = 135.0
 	telPull["ias_kmh"] = 580
 	telPull["climb_mps"] = -45.0
-	ft.EnrichTelemetry(telPull, map[string]any{"radio_altitude": 150.0}, nil, SubModeAir, "m3", t0.Add(4*time.Second))
+	ft.EnrichTelemetry(telPull, map[string]any{"radio_altitude": 105.0}, nil, SubModeAir, "m3", t0.Add(4*time.Second))
 	if telPull["pullup_risk"] != true {
-		t.Fatalf("expected pullup_risk=true at 150m AGL, -45 m/s")
+		t.Fatalf("expected pullup_risk=true at 105m AGL, -45 m/s")
 	}
 
 	// Overspeed Mach >= 0.96
@@ -309,18 +309,24 @@ func TestForwardTerrainPullupAndSilencing(t *testing.T) {
 		return tel
 	}
 
-	// 1. Flying North at 720 km/h (200 m/s), 600m MSL toward 900m mountain -> triggers terrain_profile
+	// 1. Flying North at 720 km/h (200 m/s), 600m MSL toward 900m mountain -> requires 3 consecutive frames
 	ft := NewFlightTracker()
 	t0 := time.Unix(1700000500, 0)
-	telHit := makeTel(600, 720, -2.0)
-	ft.EnrichTelemetryWithContext(telHit, nil, nil, SubModeAir, "m_cfit", t0, &FlightTerrainContext{
-		QueryElevation: queryMountain,
-		MapInfo:        mapInfo,
-		Objects:        objects,
-		AircraftSpec:   spec,
-	})
+	var telHit map[string]any
+	for f := 0; f < 3; f++ {
+		telHit = makeTel(600, 720, -2.0)
+		ft.EnrichTelemetryWithContext(telHit, nil, nil, SubModeAir, "m_cfit", t0.Add(time.Duration(f)*100*time.Millisecond), &FlightTerrainContext{
+			QueryElevation: queryMountain,
+			MapInfo:        mapInfo,
+			Objects:        objects,
+			AircraftSpec:   spec,
+		})
+		if f < 2 && telHit["pullup_risk"] != false {
+			t.Fatalf("frame %d: expected single/2-frame spike not to trigger critical pullup_risk yet", f+1)
+		}
+	}
 	if telHit["pullup_risk"] != true || telHit["pullup_reason"] != "terrain_ridge" {
-		t.Fatalf("expected terrain_ridge pullup_risk=true, got risk=%v reason=%v", telHit["pullup_risk"], telHit["pullup_reason"])
+		t.Fatalf("expected terrain_ridge pullup_risk=true after 3 frames, got risk=%v reason=%v", telHit["pullup_risk"], telHit["pullup_reason"])
 	}
 
 	// 2. Landing gear extended -> silenced
@@ -441,10 +447,10 @@ func TestPullupRidgeVsGroundDiveAndKineticWindow(t *testing.T) {
 		return tel
 	}
 
-	// 1. Flat terrain dive -> ground_dive (deltaE < 50m)
+	// 1. Flat terrain dive -> ground_dive (AGL 120m <= H_req ~129.5m at 720 km/h, -65 m/s)
 	ft := NewFlightTracker()
 	t0 := time.Unix(1700000600, 0)
-	telDive := makeTel(260, 720, -65.0, 0)
+	telDive := makeTel(220, 720, -65.0, 0)
 	ft.EnrichTelemetryWithContext(telDive, nil, nil, SubModeAir, "m_3d3_1", t0, &FlightTerrainContext{
 		QueryElevation: func(wx, wz float64) (float64, bool) { return 100.0, true },
 		MapInfo:        mapInfo,
@@ -456,14 +462,14 @@ func TestPullupRidgeVsGroundDiveAndKineticWindow(t *testing.T) {
 		t.Fatalf("expected ground_dive critical pullup, got risk=%v reason=%v", telDive["pullup_risk"], telDive["pullup_reason"])
 	}
 
-	// 2. Ridge ahead (deltaE >= 50m) outside voice window (caution only) vs inside window (critical)
+	// 2. Close ridge ahead (deltaE >= 60m, 2.1s ahead) -> single frame triggers caution, 3 frames trigger critical
 	queryRidge := func(wx, wz float64) (float64, bool) {
-		if wz > 750.0 {
+		if wz > 420.0 {
 			return 650.0, true
 		}
 		return 100.0, true
 	}
-	// At 200 m/s, 750m = 3.75s ahead; with RefPulloutG=5.5, T_pullout ~0.8s, T_window=1.9s -> 3.75s is in caution zone (1.9s .. 4.4s)
+	// At 200 m/s, 750m = 3.75s ahead; single frame triggers caution without critical
 	telCaution := makeTel(450, 720, 0.0, 0)
 	ft.EnrichTelemetryWithContext(telCaution, nil, nil, SubModeAir, "m_3d3_1", t0.Add(time.Second), &FlightTerrainContext{
 		QueryElevation: queryRidge,
@@ -477,48 +483,35 @@ func TestPullupRidgeVsGroundDiveAndKineticWindow(t *testing.T) {
 			telCaution["pullup_risk"], telCaution["pullup_caution"], telCaution["pullup_reason"])
 	}
 
-	// 3. Canyon active bank evasion (|roll| > 35 deg) tightens voice window & suppresses marginal alerts
-	queryCloseRidge := func(wx, wz float64) (float64, bool) {
-		if wz > 300.0 {
-			return 650.0, true
-		}
-		return 100.0, true
-	}
-	// Level wings -> critical
-	telCloseLevel := makeTel(450, 720, 0.0, 0)
-	ft.EnrichTelemetryWithContext(telCloseLevel, nil, nil, SubModeAir, "m_3d3_1", t0.Add(2*time.Second), &FlightTerrainContext{
-		QueryElevation: queryCloseRidge,
+	// 3. High bank dive (|roll| > 35 deg) MUST NOT suppress pull-up voice; instead adds roll recovery height margin
+	telBankDiveLevel := makeTel(160, 820, -55.0, 0.0)
+	ft.EnrichTelemetryWithContext(telBankDiveLevel, nil, nil, SubModeAir, "m_3d3_1", t0.Add(2*time.Second), &FlightTerrainContext{
+		QueryElevation: func(wx, wz float64) (float64, bool) { return 100.0, true },
 		MapInfo:        mapInfo,
 		Objects:        objects,
 		AircraftSpec:   spec,
-		Config:         FlightConfig{PullupAlertMode: "cruise", PullupMarginSec: 2.7},
+		Config:         FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.0, StructuralWarnEnabled: true},
 	})
-	if telCloseLevel["pullup_risk"] != true {
-		t.Fatalf("expected critical pullup in cruise mode at close ridge")
-	}
-
-	// Steep bank (|roll|=55 deg) -> suppressed to caution when TTI > T_pullout + 0.45*margin
-	// Ridge at 760m (~3.8s ahead): level cruise mode (T_window ~4.01s) triggers critical, while banking (T_windowVoice ~2.52s) suppresses audio
-	queryMidRidge := func(wx, wz float64) (float64, bool) {
-		if wz > 750.0 {
-			return 650.0, true
-		}
-		return 100.0, true
-	}
-	telBank := makeTel(450, 720, 0.0, 55.0)
-	ft.EnrichTelemetryWithContext(telBank, nil, nil, SubModeAir, "m_3d3_1", t0.Add(3*time.Second), &FlightTerrainContext{
-		QueryElevation: queryMidRidge,
+	telBankDiveSteep := makeTel(160, 820, -55.0, 65.0)
+	ft.EnrichTelemetryWithContext(telBankDiveSteep, nil, nil, SubModeAir, "m_3d3_1", t0.Add(3*time.Second), &FlightTerrainContext{
+		QueryElevation: func(wx, wz float64) (float64, bool) { return 100.0, true },
 		MapInfo:        mapInfo,
 		Objects:        objects,
 		AircraftSpec:   spec,
-		Config:         FlightConfig{PullupAlertMode: "cruise", PullupMarginSec: 2.7},
+		Config:         FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.0, StructuralWarnEnabled: true},
 	})
-	if telBank["pullup_risk"] != false || telBank["pullup_audio_suppressed"] != true {
-		t.Fatalf("expected bank evasion to suppress audio, got risk=%v suppressed=%v", telBank["pullup_risk"], telBank["pullup_audio_suppressed"])
+	hReqLevel, _ := toFloat(telBankDiveLevel["pullup_h_req_m"])
+	hReqBank, _ := toFloat(telBankDiveSteep["pullup_h_req_m"])
+	if hReqBank <= hReqLevel {
+		t.Fatalf("expected banked dive H_req (%.1f) > level dive H_req (%.1f)", hReqBank, hReqLevel)
+	}
+	if telBankDiveSteep["pullup_risk"] != true || telBankDiveSteep["pullup_audio_suppressed"] != false {
+		t.Fatalf("expected banked dive NOT to suppress pullup audio, got risk=%v suppressed=%v",
+			telBankDiveSteep["pullup_risk"], telBankDiveSteep["pullup_audio_suppressed"])
 	}
 
 	// 4. visual_only mode sets pullup_voice_muted=true while preserving HUD pullup_risk
-	telVis := makeTel(260, 720, -65.0, 0)
+	telVis := makeTel(220, 720, -65.0, 0)
 	ft.EnrichTelemetryWithContext(telVis, nil, nil, SubModeAir, "m_3d3_1", t0.Add(4*time.Second), &FlightTerrainContext{
 		QueryElevation: func(wx, wz float64) (float64, bool) { return 100.0, true },
 		MapInfo:        mapInfo,
@@ -600,5 +593,102 @@ func TestDynamicOptimalClimbAdvice(t *testing.T) {
 	ft.EnrichTelemetryWithContext(telHeli, nil, nil, SubModeHeli, "m_cl", t0.Add(3*time.Second), nil)
 	if telHeli["climb_advice"] != nil {
 		t.Fatalf("expected climb_advice hidden for helicopter")
+	}
+}
+
+func TestChineseEnvelopeABAdaptationAndStructuralProtection(t *testing.T) {
+	ft := NewFlightTracker()
+	t0 := time.Unix(1700000900, 0)
+	fa18Spec := &offlinedata.AircraftSpec{
+		ModelKey:      "fa_18c_late",
+		Category:      "fixed_wing",
+		Role:          "fighter",
+		BrRB:          14.0,
+		MaxGPos:       8.6,
+		RefPulloutG:   4.8,
+		StallSpeedKmh: 215,
+		HasRWR:        true,
+	}
+
+	// 1. Level supersonic cruise (Mach 1.15, IAS 1100, Ny 1.0, Vy 0) -> silent on pullup, high_g, overspeed
+	telCruise := emptyTelemetry()
+	telCruise["valid"] = true
+	telCruise["vehicle_type"] = "fa_18c_late"
+	telCruise["altitude_m"] = 2500.0
+	telCruise["ias_kmh"] = 1100.0
+	telCruise["tas_kmh"] = 1280.0
+	telCruise["mach"] = 1.15
+	telCruise["climb_mps"] = 0.0
+	ft.EnrichTelemetryWithContext(telCruise, map[string]any{"radio_altitude": 80.0}, map[string]any{"Ny": 1.0}, SubModeAir, "m_3d4", t0, &FlightTerrainContext{
+		AircraftSpec: fa18Spec,
+		Config:       FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.0, PhysicsMode: "auto", StructuralWarnEnabled: true},
+	})
+	if telCruise["pullup_risk"] != false || telCruise["high_g_risk"] != false || telCruise["overspeed_risk"] != false {
+		t.Fatalf("expected silent supersonic level cruise, got pullup=%v highG=%v overspeed=%v",
+			telCruise["pullup_risk"], telCruise["high_g_risk"], telCruise["overspeed_risk"])
+	}
+	if telCruise["agl_source"] != "radio_alt" || telCruise["true_agl_m"] != 80.0 {
+		t.Fatalf("expected radio_alt priority true_agl=80, got src=%v agl=%v", telCruise["agl_source"], telCruise["true_agl_m"])
+	}
+
+	// 2. High-speed sudden high-G pull in RB triggers high_g_risk at 7.6G;
+	// sustained Ny >> ref_pullout_g*1.15 auto-detects AB physics and raises redline.
+	telHighGRB := emptyTelemetry()
+	telHighGRB["valid"] = true
+	telHighGRB["vehicle_type"] = "fa_18c_late"
+	telHighGRB["altitude_m"] = 2500.0
+	telHighGRB["ias_kmh"] = 1050.0
+	telHighGRB["tas_kmh"] = 1150.0
+	telHighGRB["mach"] = 0.95
+	telHighGRB["climb_mps"] = 5.0
+	telHighGRB["roll_deg"] = 60.0
+	ft.EnrichTelemetryWithContext(telHighGRB, nil, map[string]any{"Ny": 7.6}, SubModeAir, "m_3d4", t0.Add(100*time.Millisecond), &FlightTerrainContext{
+		AircraftSpec: fa18Spec,
+		Config:       FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.5, PhysicsMode: "rb", StructuralWarnEnabled: true},
+	})
+	if telHighGRB["high_g_risk"] != true {
+		t.Fatalf("expected high_g_risk=true in RB at 1050 km/h 7.6G banked pull")
+	}
+
+	// Auto-detect AB physics on sustained high-G (> 4.8 * 1.15)
+	for i := 0; i < 2; i++ {
+		telAutoAB := emptyTelemetry()
+		telAutoAB["valid"] = true
+		telAutoAB["vehicle_type"] = "fa_18c_late"
+		telAutoAB["altitude_m"] = 2500.0
+		telAutoAB["ias_kmh"] = 1050.0
+		telAutoAB["tas_kmh"] = 1150.0
+		telAutoAB["mach"] = 0.95
+		telAutoAB["climb_mps"] = 5.0
+		telAutoAB["roll_deg"] = 60.0
+		ft.EnrichTelemetryWithContext(telAutoAB, nil, map[string]any{"Ny": 10.6}, SubModeAir, "m_3d4", t0.Add(time.Duration(i+2)*100*time.Millisecond), &FlightTerrainContext{
+			AircraftSpec: fa18Spec,
+			Config:       FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.5, PhysicsMode: "auto", StructuralWarnEnabled: true},
+		})
+		if i == 1 {
+			if telAutoAB["physics_mode_effective"] != "ab" {
+				t.Fatalf("expected auto physics_mode_effective='ab' after sustained Ny > ref_pullout_g*1.15, got %v", telAutoAB["physics_mode_effective"])
+			}
+			if telAutoAB["high_g_risk"] != true {
+				t.Fatalf("expected high_g_risk=true at 10.6G even in AB mode")
+			}
+		}
+	}
+
+	// 3. Approaching Vne redline -> triggers overspeed_risk
+	telVne := emptyTelemetry()
+	telVne["valid"] = true
+	telVne["vehicle_type"] = "fa_18c_late"
+	telVne["altitude_m"] = 500.0
+	telVne["ias_kmh"] = 1380.0
+	telVne["tas_kmh"] = 1400.0
+	telVne["mach"] = 1.14
+	telVne["climb_mps"] = 0.0
+	ft.EnrichTelemetryWithContext(telVne, nil, map[string]any{"Ny": 1.0}, SubModeAir, "m_3d4", t0.Add(time.Second), &FlightTerrainContext{
+		AircraftSpec: fa18Spec,
+		Config:       FlightConfig{PullupAlertMode: "combat", PullupMarginSec: 0.5, PhysicsMode: "rb", StructuralWarnEnabled: true},
+	})
+	if telVne["overspeed_risk"] != true {
+		t.Fatalf("expected overspeed_risk=true near Vne redline (1380 km/h RB)")
 	}
 }

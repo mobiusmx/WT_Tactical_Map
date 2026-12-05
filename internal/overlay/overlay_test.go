@@ -247,3 +247,58 @@ func TestFloatButtonLegacyDefaultAndMultiMonitorCoords(t *testing.T) {
 		t.Fatalf("reloaded float button config mismatch: %+v", snap2.Config)
 	}
 }
+
+func TestMonitorProfileKeyAndMultiScreenClamp(t *testing.T) {
+	k1 := BuildMonitorProfileKey(`\\?\DISPLAY#DELA123#5&1234abcd&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}`, `\\.\DISPLAY1`, 2560, 1440)
+	k2 := BuildMonitorProfileKey(`\\?\DISPLAY#BOE0912#4&5678ef01&0&UID8388688#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}`, `\\.\DISPLAY1`, 2560, 1440)
+	k3 := BuildMonitorProfileKey(`\\?\DISPLAY#DELA123#5&1234abcd&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}`, `\\.\DISPLAY1`, 1920, 1080)
+	if k1 == k2 {
+		t.Fatalf("expected distinct EDID monitors with same resolution to have distinct keys, got %q", k1)
+	}
+	if k1 == k3 {
+		t.Fatalf("expected same EDID monitor at different resolution to have distinct keys, got %q vs %q", k1, k3)
+	}
+
+	primary := MonitorDescriptor{
+		ProfileKey:  k3,
+		DeviceName:  `\\.\DISPLAY1`,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 1920, Bottom: 1080},
+		WorkRect:    ScreenRect{Left: 0, Top: 0, Right: 1920, Bottom: 1040},
+		Width:       1920,
+		Height:      1080,
+		IsPrimary:   true,
+	}
+
+	// Simulate unplugged external monitor bounds (x=2560) falling back onto primary 1920x1080
+	offscreen := OverlayBounds{X: 2560, Y: 0, Width: 2560, Height: 1440}
+	clamped := ClampBoundsToMonitor(offscreen, primary)
+	if clamped.X != 0 || clamped.Y != 0 || clamped.Width != 1920 || clamped.Height != 1080 {
+		t.Fatalf("expected offscreen bounds reset to primary 1920x1080, got %+v", clamped)
+	}
+
+	// Unknown monitor proportional initialization & inner minimap clamp
+	defProf := BuildDefaultMonitorProfile(primary)
+	if defProf.MinimapSize < 220 || defProf.MinimapOffsetX+defProf.MinimapSize > primary.Width || defProf.MinimapOffsetY+defProf.MinimapSize > primary.Height {
+		t.Fatalf("expected default minimap within bounds, got %+v", defProf)
+	}
+
+	// Force out-of-bounds minimap offsets and verify ClampInnerLayoutToBounds pulls them back inside
+	cfg := DefaultOverlayConfig()
+	cfg.Bounds = OverlayBounds{X: 0, Y: 0, Width: 1280, Height: 720}
+	cfg.MinimapSize = 900
+	cfg.MinimapOffsetX = 2000
+	cfg.MinimapOffsetY = 1500
+	cfg.CompassOffsetY = 999
+	smallMon := MonitorDescriptor{
+		ProfileKey:  "TEST_SMALL@1280x720",
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 1280, Bottom: 720},
+		Width:       1280,
+		Height:      720,
+		IsPrimary:   true,
+	}
+	prof := ProfileFromConfig(cfg, smallMon)
+	ApplyMonitorProfile(&cfg, prof, smallMon)
+	if cfg.MinimapSize > 696 || cfg.MinimapOffsetX+cfg.MinimapSize > 1280 || cfg.MinimapOffsetY+cfg.MinimapSize > 720 || cfg.CompassOffsetY > 300 {
+		t.Fatalf("expected inner layout clamped within 1280x720, got size=%d x=%d y=%d compY=%d", cfg.MinimapSize, cfg.MinimapOffsetX, cfg.MinimapOffsetY, cfg.CompassOffsetY)
+	}
+}

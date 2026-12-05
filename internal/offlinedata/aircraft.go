@@ -1,6 +1,10 @@
 package offlinedata
 
-import "strings"
+import (
+	"sort"
+	"strings"
+	"unicode"
+)
 
 // LookupAircraft resolves an 8111 indicators.type string to an offline AircraftSpec.
 func (s *Store) LookupAircraft(rawType string) (*AircraftSpec, bool) {
@@ -67,7 +71,148 @@ type AircraftMissileDetail struct {
 	Hi6kM11HeadRMaxM float64 `json:"hi6k_m11_head_r_max_m"`
 }
 
+func stripSearchSymbols(raw string) string {
+	s := strings.ToLower(cleanText(raw))
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		if r >= 0xE000 && r <= 0xF8FF {
+			// Skip War Thunder private-use nation/premium icons
+			continue
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+var chineseAircraftAliases = []struct {
+	zhPrefix string
+	tokens   []string
+	country  string
+}{
+	{"歼", []string{"j", "歼"}, "china"},
+	{"苏", []string{"su", "苏"}, ""},
+	{"米格", []string{"mig", "米格"}, ""},
+	{"大黄蜂", []string{"fa18", "f18"}, ""},
+	{"战隼", []string{"f16"}, ""},
+	{"雄猫", []string{"f14"}, ""},
+	{"鬼怪", []string{"f4"}, ""},
+	{"幻影", []string{"mirage"}, ""},
+	{"阵风", []string{"rafale"}, ""},
+	{"台风", []string{"typhoon", "ef2000"}, ""},
+	{"鹰狮", []string{"jas39", "gripen"}, ""},
+}
+
+func aircraftSearchTokens(spec *AircraftSpec) []string {
+	raws := make([]string, 0, 4+len(spec.Aliases))
+	raws = append(raws, spec.NameEn, spec.NameZh, spec.ModelKey, spec.RawID)
+	raws = append(raws, spec.Aliases...)
+
+	seen := make(map[string]struct{}, len(raws)*2)
+	tokens := make([]string, 0, len(raws)*2)
+	addTok := func(t string) {
+		if t == "" {
+			return
+		}
+		if _, ok := seen[t]; !ok {
+			seen[t] = struct{}{}
+			tokens = append(tokens, t)
+		}
+	}
+	for _, r := range raws {
+		st := stripSearchSymbols(r)
+		if st == "" {
+			continue
+		}
+		addTok(st)
+		// Normalize F/A-18 -> fa18... AND f18... so "F18" matches "F/A-18C Late"
+		if strings.HasPrefix(st, "fa18") {
+			addTok("f18" + st[4:])
+		}
+	}
+	return tokens
+}
+
+func scoreAircraftMatch(spec *AircraftSpec, qRaw, qStrip string, missileCount int) (int, bool) {
+	if qStrip == "" {
+		score := spec.BrRB
+		if missileCount > 0 {
+			score += 20
+		}
+		if strings.Contains(strings.ToLower(spec.ModelKey), "killstreak") {
+			score -= 50
+		}
+		return int(score * 10), true
+	}
+
+	tokens := aircraftSearchTokens(spec)
+	bestTier := 0
+	for _, tok := range tokens {
+		if tok == qStrip {
+			if bestTier < 120 {
+				bestTier = 120
+			}
+			break
+		}
+		if strings.HasPrefix(tok, qStrip) {
+			if bestTier < 85 {
+				bestTier = 85
+			}
+		} else if strings.Contains(tok, qStrip) {
+			if bestTier < 35 {
+				bestTier = 35
+			}
+		}
+	}
+
+	// Chinese aviation alias expansion (e.g. "歼" -> J-series, "苏" -> Su-series)
+	if bestTier == 0 {
+		for _, al := range chineseAircraftAliases {
+			if strings.Contains(qRaw, al.zhPrefix) {
+				if al.country != "" && spec.Country != al.country {
+					continue
+				}
+				rem := stripSearchSymbols(strings.ReplaceAll(qRaw, al.zhPrefix, ""))
+				for _, pt := range al.tokens {
+					target := pt + rem
+					for _, tok := range tokens {
+						if tok == target {
+							if bestTier < 110 {
+								bestTier = 110
+							}
+						} else if strings.HasPrefix(tok, target) {
+							if bestTier < 80 {
+								bestTier = 80
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if bestTier == 0 {
+		return 0, false
+	}
+
+	score := float64(bestTier) + spec.BrRB*1.5
+	if missileCount > 0 {
+		score += 15
+	}
+	mkLow := strings.ToLower(spec.ModelKey)
+	if strings.Contains(mkLow, "killstreak") || strings.Contains(mkLow, "missile_test") {
+		score -= 55
+	}
+	return int(score * 10), true
+}
+
 // SearchAircraft searches offline aircraft_specs by Chinese/English name, model_key, raw_id, or aliases.
+// Performs symbol-stripped fuzzy matching (F18 -> F/A-18C, F4S -> F-4S, J10 -> J-10A) and relevance ranking.
 func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []AircraftSearchItem {
 	if s == nil || len(s.aircraftList) == 0 {
 		return nil
@@ -76,8 +221,13 @@ func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []Aircra
 		limit = 40
 	}
 	qLow := strings.ToLower(cleanText(q))
-	qNorm := NormalizeKey(qLow)
-	out := make([]AircraftSearchItem, 0, limit)
+	qStrip := stripSearchSymbols(qLow)
+
+	type scoredItem struct {
+		item  AircraftSearchItem
+		score int
+	}
+	matches := make([]scoredItem, 0, 64)
 	for _, spec := range s.aircraftList {
 		if spec == nil {
 			continue
@@ -85,41 +235,45 @@ func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []Aircra
 		if fixedWingOnly && spec.Category != "" && spec.Category != "fixed_wing" {
 			continue
 		}
-		if qLow != "" {
-			matched := strings.Contains(strings.ToLower(spec.ModelKey), qLow) ||
-				strings.Contains(strings.ToLower(spec.RawID), qLow) ||
-				strings.Contains(strings.ToLower(spec.NameEn), qLow) ||
-				strings.Contains(strings.ToLower(spec.NameZh), qLow) ||
-				(qNorm != "" && strings.Contains(NormalizeKey(spec.ModelKey), qNorm))
-			if !matched {
-				for _, al := range spec.Aliases {
-					if strings.Contains(strings.ToLower(al), qLow) {
-						matched = true
-						break
-					}
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
 		mCnt := 0
 		if acM, ok := s.LookupAircraftMissiles(spec.ModelKey); ok && acM != nil {
 			mCnt = len(acM.Missiles)
 		}
-		out = append(out, AircraftSearchItem{
-			ModelKey:     spec.ModelKey,
-			RawID:        spec.RawID,
-			NameEn:       spec.NameEn,
-			NameZh:       spec.NameZh,
-			Country:      spec.Country,
-			Role:         spec.Role,
-			BrRB:         spec.BrRB,
-			MissileCount: mCnt,
-		})
-		if len(out) >= limit {
-			break
+		sc, matched := scoreAircraftMatch(spec, qLow, qStrip, mCnt)
+		if !matched {
+			continue
 		}
+		matches = append(matches, scoredItem{
+			score: sc,
+			item: AircraftSearchItem{
+				ModelKey:     spec.ModelKey,
+				RawID:        spec.RawID,
+				NameEn:       spec.NameEn,
+				NameZh:       spec.NameZh,
+				Country:      spec.Country,
+				Role:         spec.Role,
+				BrRB:         spec.BrRB,
+				MissileCount: mCnt,
+			},
+		})
+	}
+
+	sort.Slice(matches, func(i, j int) bool {
+		if matches[i].score != matches[j].score {
+			return matches[i].score > matches[j].score
+		}
+		if matches[i].item.BrRB != matches[j].item.BrRB {
+			return matches[i].item.BrRB > matches[j].item.BrRB
+		}
+		return matches[i].item.ModelKey < matches[j].item.ModelKey
+	})
+
+	if len(matches) > limit {
+		matches = matches[:limit]
+	}
+	out := make([]AircraftSearchItem, len(matches))
+	for i := range matches {
+		out[i] = matches[i].item
 	}
 	return out
 }
