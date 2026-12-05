@@ -22,6 +22,20 @@
     return `${Math.round(m)}m`;
   }
 
+  function formatBombShortBadge(bg) {
+    if (!bg) return "[炸弹]";
+    if (typeof bg.bomb_short_tag === "string" && bg.bomb_short_tag.trim()) {
+      return `[${bg.bomb_short_tag.trim()}]`;
+    }
+    const nm = String(bg.bomb_name || bg.bomb_id || "炸弹")
+      .replace(/\b(2000|1000|500|250)\s*lb\b/gi, "")
+      .replace(/\bLDGP\b/gi, "")
+      .trim()
+      .replace(/\s+/g, " ");
+    const shortNm = nm ? nm.slice(0, 12) : "炸弹";
+    return `[${shortNm}${bg.is_retarded && !shortNm.includes("高阻") ? "·高阻" : ""}]`;
+  }
+
   function formatVehicleShortName(raw) {
     if (!raw || typeof raw !== "string") return "";
     let s = raw.trim();
@@ -307,7 +321,7 @@
               : bg.target_source === "auto_base"
                 ? `${bg.target_name || "轰炸目标·敌方基地"}${tgtDistTag}·${elevTag}`
                 : `CCIP·${elevTag}`;
-        const bombTag = `${bg.bomb_name || "炸弹"}${bg.is_retarded ? "[高阻]" : ""}`;
+        const bombTag = formatBombShortBadge(bg);
         const dropM = bg.valid && typeof bg.drop_range_m === "number" ? Math.round(bg.drop_range_m) : null;
         const relM = bg.valid && typeof bg.release_range_m === "number" && bg.release_range_m > 0 ? Math.round(bg.release_range_m) : null;
         const dropStr =
@@ -383,7 +397,8 @@
         bombHtml =
           `<span class="${bombCls}">` +
           `<span class="fhud-bomb-tgt">${tgtText}</span>` +
-          `<span class="fhud-bomb-spec">${bombTag} ${dropStr}${tofStr}</span>` +
+          `<span class="fhud-bomb-tag">${bombTag}</span>` +
+          `<span class="fhud-bomb-spec">${dropStr}${tofStr}</span>` +
           cdiHtml +
           rollCueHtml +
           errHtml +

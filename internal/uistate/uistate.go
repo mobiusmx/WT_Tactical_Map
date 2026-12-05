@@ -57,12 +57,15 @@ type UIState struct {
 	AirThreatBandWidthPct  int               `json:"air_threat_band_width_pct"`
 	AirThreatBandOffsetPct int               `json:"air_threat_band_offset_pct"`
 	ShowCasCorridors       bool              `json:"show_cas_corridors"`
-	BombingGuideEnabled        bool              `json:"bombing_guide_enabled"`
-	BombingSelectedBombID      string            `json:"bombing_selected_bomb_id"`
-	BombingManualTargetX       *float64          `json:"bombing_manual_target_x"`
+	BombingGuideEnabled        bool                `json:"bombing_guide_enabled"`
+	BombingSelectedBombID      string              `json:"bombing_selected_bomb_id"`
+	BombingBombByVehicle       map[string]string   `json:"bombing_bomb_by_vehicle"`
+	BombingBombsByVehicle      map[string][]string `json:"bombing_bombs_by_vehicle"`
+	BombingManualTargetX       *float64            `json:"bombing_manual_target_x"`
 	BombingManualTargetY       *float64          `json:"bombing_manual_target_y"`
 	BombingAudioEnabled        bool              `json:"bombing_audio_enabled"`
 	BombingReleaseDelaySec     float64           `json:"bombing_release_delay_sec"`
+	BombingReleaseLeadMs       int               `json:"bombing_release_lead_ms"`
 	BombingFollowInGameMarker  bool              `json:"bombing_follow_ingame_marker"`
 	PullupAlertMode            string            `json:"pullup_alert_mode"`
 	PullupMarginSec            float64           `json:"pullup_margin_sec"`
@@ -122,10 +125,13 @@ func DefaultUIState() UIState {
 		ShowCasCorridors:       true,
 		BombingGuideEnabled:       false,
 		BombingSelectedBombID:     "",
+		BombingBombByVehicle:      make(map[string]string),
+		BombingBombsByVehicle:     make(map[string][]string),
 		BombingManualTargetX:      nil,
 		BombingManualTargetY:      nil,
 		BombingAudioEnabled:       true,
-		BombingReleaseDelaySec:    0.25,
+		BombingReleaseDelaySec:    0.0,
+		BombingReleaseLeadMs:      180,
 		BombingFollowInGameMarker: true,
 		PullupAlertMode:           "combat",
 		PullupMarginSec:           1.1,
@@ -166,6 +172,24 @@ func cloneUIState(st UIState) UIState {
 	} else {
 		st.AirSelectedPresets = make(map[string]string)
 	}
+	if st.BombingBombByVehicle != nil {
+		cp := make(map[string]string, len(st.BombingBombByVehicle))
+		for k, v := range st.BombingBombByVehicle {
+			cp[k] = v
+		}
+		st.BombingBombByVehicle = cp
+	} else {
+		st.BombingBombByVehicle = make(map[string]string)
+	}
+	if st.BombingBombsByVehicle != nil {
+		cp := make(map[string][]string, len(st.BombingBombsByVehicle))
+		for k, list := range st.BombingBombsByVehicle {
+			cp[k] = append([]string(nil), list...)
+		}
+		st.BombingBombsByVehicle = cp
+	} else {
+		st.BombingBombsByVehicle = make(map[string][]string)
+	}
 	if st.BombingManualTargetX != nil {
 		v := *st.BombingManualTargetX
 		st.BombingManualTargetX = &v
@@ -175,6 +199,34 @@ func cloneUIState(st UIState) UIState {
 		st.BombingManualTargetY = &v
 	}
 	return st
+}
+
+func normalizeVehicleKey(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	prevUnderscore := false
+	for _, r := range s {
+		switch r {
+		case '-', ' ', '/', '\\', '[', ']', '(', ')', '.':
+			if !prevUnderscore && b.Len() > 0 {
+				b.WriteByte('_')
+				prevUnderscore = true
+			}
+		case '_':
+			if !prevUnderscore && b.Len() > 0 {
+				b.WriteByte('_')
+				prevUnderscore = true
+			}
+		default:
+			b.WriteRune(r)
+			prevUnderscore = false
+		}
+	}
+	return strings.Trim(b.String(), "_")
 }
 
 func normalizeUIState(st *UIState) {
@@ -266,6 +318,19 @@ func normalizeUIState(st *UIState) {
 		st.AirThreatBandOffsetPct = 30
 	}
 	st.BombingSelectedBombID = strings.TrimSpace(strings.ToLower(st.BombingSelectedBombID))
+	if st.BombingBombByVehicle == nil {
+		st.BombingBombByVehicle = make(map[string]string)
+	} else {
+		normBombs := make(map[string]string, len(st.BombingBombByVehicle))
+		for rawK, rawV := range st.BombingBombByVehicle {
+			nk := normalizeVehicleKey(rawK)
+			nv := strings.TrimSpace(strings.ToLower(rawV))
+			if nk != "" && nv != "" {
+				normBombs[nk] = nv
+			}
+		}
+		st.BombingBombByVehicle = normBombs
+	}
 	if st.BombingManualTargetX == nil || st.BombingManualTargetY == nil ||
 		math.IsNaN(*st.BombingManualTargetX) || math.IsInf(*st.BombingManualTargetX, 0) ||
 		math.IsNaN(*st.BombingManualTargetY) || math.IsInf(*st.BombingManualTargetY, 0) {
@@ -288,13 +353,48 @@ func normalizeUIState(st *UIState) {
 		st.BombingManualTargetY = &cy
 	}
 	if math.IsNaN(st.BombingReleaseDelaySec) || math.IsInf(st.BombingReleaseDelaySec, 0) {
-		st.BombingReleaseDelaySec = 0.25
+		st.BombingReleaseDelaySec = 0.0
 	} else if st.BombingReleaseDelaySec < -0.2 {
 		st.BombingReleaseDelaySec = -0.2
 	} else if st.BombingReleaseDelaySec > 1.0 {
 		st.BombingReleaseDelaySec = 1.0
 	}
 	st.BombingReleaseDelaySec = math.Round(st.BombingReleaseDelaySec*100) / 100
+
+	if st.BombingBombsByVehicle == nil {
+		st.BombingBombsByVehicle = make(map[string][]string)
+	} else {
+		cleanedBombs := make(map[string][]string, len(st.BombingBombsByVehicle))
+		for rawK, list := range st.BombingBombsByVehicle {
+			vk := normalizeVehicleKey(rawK)
+			if vk == "" {
+				continue
+			}
+			var clean []string
+			seen := make(map[string]bool, len(list))
+			for _, rawB := range list {
+				bid := strings.TrimSpace(strings.ToLower(rawB))
+				if bid != "" && !seen[bid] {
+					seen[bid] = true
+					clean = append(clean, bid)
+					if len(clean) >= 12 {
+						break
+					}
+				}
+			}
+			if len(clean) > 0 {
+				cleanedBombs[vk] = clean
+			}
+		}
+		st.BombingBombsByVehicle = cleanedBombs
+	}
+
+	if st.BombingReleaseLeadMs < 0 {
+		st.BombingReleaseLeadMs = 0
+	} else if st.BombingReleaseLeadMs > 500 {
+		st.BombingReleaseLeadMs = 500
+	}
+	st.BombingReleaseLeadMs = int(math.Round(float64(st.BombingReleaseLeadMs)/10.0)) * 10
 
 	switch strings.TrimSpace(strings.ToLower(st.PullupAlertMode)) {
 	case "cruise", "visual_only":
@@ -635,6 +735,21 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 		}
 	}
 
+	if v, ok := patch["bombing_release_lead_ms"]; ok {
+		if f, ok := asFloat(v); ok {
+			if f < 0 {
+				f = 0
+			} else if f > 500 {
+				f = 500
+			}
+			n := int(math.Round(f/10.0)) * 10
+			if next.BombingReleaseLeadMs != n {
+				next.BombingReleaseLeadMs = n
+				changed = true
+			}
+		}
+	}
+
 	if v, ok := patch["bombing_fuze_delay_sec"]; ok {
 		if f, ok := asFloat(v); ok {
 			if f < 0 {
@@ -741,6 +856,113 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 			if next.BombingSelectedBombID != cand {
 				next.BombingSelectedBombID = cand
 				changed = true
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_bomb_by_vehicle"]; ok {
+		if rawMap, ok := v.(map[string]any); ok {
+			if next.BombingBombByVehicle == nil {
+				next.BombingBombByVehicle = make(map[string]string)
+			}
+			for rawK, rawBid := range rawMap {
+				vk := normalizeVehicleKey(rawK)
+				if vk == "" {
+					continue
+				}
+				if rawBid == nil {
+					if _, exists := next.BombingBombByVehicle[vk]; exists {
+						delete(next.BombingBombByVehicle, vk)
+						changed = true
+					}
+					continue
+				}
+				bid, okS := asString(rawBid)
+				if !okS {
+					continue
+				}
+				bid = strings.TrimSpace(strings.ToLower(bid))
+				if bid == "" {
+					if _, exists := next.BombingBombByVehicle[vk]; exists {
+						delete(next.BombingBombByVehicle, vk)
+						changed = true
+					}
+				} else if prev, exists := next.BombingBombByVehicle[vk]; !exists || prev != bid {
+					next.BombingBombByVehicle[vk] = bid
+					changed = true
+				}
+			}
+		}
+	}
+
+	if v, ok := patch["bombing_bombs_by_vehicle"]; ok {
+		if rawMap, ok := v.(map[string]any); ok {
+			if next.BombingBombsByVehicle == nil {
+				next.BombingBombsByVehicle = make(map[string][]string)
+			}
+			for rawK, rawList := range rawMap {
+				vk := normalizeVehicleKey(rawK)
+				if vk == "" {
+					continue
+				}
+				if rawList == nil {
+					if _, exists := next.BombingBombsByVehicle[vk]; exists {
+						delete(next.BombingBombsByVehicle, vk)
+						changed = true
+					}
+					continue
+				}
+				var clean []string
+				seen := make(map[string]bool)
+				switch arr := rawList.(type) {
+				case []any:
+					for _, item := range arr {
+						if sItem, okS := asString(item); okS {
+							bid := strings.TrimSpace(strings.ToLower(sItem))
+							if bid != "" && !seen[bid] {
+								seen[bid] = true
+								clean = append(clean, bid)
+								if len(clean) >= 12 {
+									break
+								}
+							}
+						}
+					}
+				case []string:
+					for _, sItem := range arr {
+						bid := strings.TrimSpace(strings.ToLower(sItem))
+						if bid != "" && !seen[bid] {
+							seen[bid] = true
+							clean = append(clean, bid)
+							if len(clean) >= 12 {
+								break
+							}
+						}
+					}
+				default:
+					continue
+				}
+				if len(clean) == 0 {
+					if _, exists := next.BombingBombsByVehicle[vk]; exists {
+						delete(next.BombingBombsByVehicle, vk)
+						changed = true
+					}
+				} else {
+					prev := next.BombingBombsByVehicle[vk]
+					same := len(prev) == len(clean)
+					if same {
+						for i := range clean {
+							if prev[i] != clean[i] {
+								same = false
+								break
+							}
+						}
+					}
+					if !same {
+						next.BombingBombsByVehicle[vk] = clean
+						changed = true
+					}
+				}
 			}
 		}
 	}

@@ -993,10 +993,20 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				if missiles == nil {
 					missiles = []offlinedata.AircraftMissileDetail{}
 				}
+				bombKey := model
+				if spec != nil && spec.ModelKey != "" {
+					bombKey = spec.ModelKey
+				}
+				ironBombs, defBombID := s.offlineData.ResolveIronBombOptionsForAircraft(bombKey)
+				if ironBombs == nil {
+					ironBombs = []offlinedata.BombSpec{}
+				}
 				writeJSON(w, r, http.StatusOK, map[string]any{
-					"model":    model,
-					"spec":     spec,
-					"missiles": missiles,
+					"model":           model,
+					"spec":            spec,
+					"missiles":        missiles,
+					"iron_bombs":      ironBombs,
+					"default_bomb_id": defBombID,
 				})
 				return
 			}
@@ -1019,18 +1029,22 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/offline/bombs":
 			if s.offlineData == nil {
 				writeJSON(w, r, http.StatusOK, map[string]any{
-					"current_model":   "",
-					"recommended":     []any{},
-					"default_bomb_id": "",
-					"total_bombs":     0,
-					"bombs":           []any{},
+					"current_model":     "",
+					"current_model_key": "",
+					"aircraft_name":     "",
+					"recommended":       []any{},
+					"iron_recommended":  []any{},
+					"default_bomb_id":   "",
+					"total_bombs":       0,
+					"bombs":             []any{},
 				})
 				return
 			}
 			q := strings.TrimSpace(r.URL.Query().Get("q"))
 			cat := strings.TrimSpace(r.URL.Query().Get("category"))
+			hasModelParam := r.URL.Query().Has("model")
 			model := strings.TrimSpace(r.URL.Query().Get("model"))
-			if model == "" && s.wtClient != nil {
+			if !hasModelParam && model == "" && s.wtClient != nil {
 				st := s.wtClient.GetState()
 				if tel, ok := st["telemetry"].(map[string]any); ok && tel != nil {
 					model, _ = tel["vehicle_type"].(string)
@@ -1042,20 +1056,47 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 					limit = lVal
 				}
 			}
+			modelKey := offlinedata.NormalizeKey(model)
+			aircraftName := ""
+			if model != "" {
+				if spec, ok := s.offlineData.LookupAircraft(model); ok && spec != nil {
+					if spec.ModelKey != "" {
+						modelKey = spec.ModelKey
+					}
+					if spec.NameZh != "" {
+						aircraftName = spec.NameZh
+					} else if spec.NameEn != "" {
+						aircraftName = spec.NameEn
+					}
+				}
+			}
 			recommended, defBombID := s.offlineData.ResolveBombOptionsForAircraft(model)
 			if recommended == nil {
 				recommended = []offlinedata.BombSpec{}
 			}
-			bombs := s.offlineData.SearchBombs(q, cat, limit)
-			if bombs == nil {
-				bombs = []offlinedata.BombSpec{}
+			ironRecommended, ironDefID := s.offlineData.ResolveIronBombOptionsForAircraft(model)
+			if ironRecommended == nil {
+				ironRecommended = []offlinedata.BombSpec{}
+			}
+			if model != "" {
+				defBombID = ironDefID
+			}
+			bombs := []offlinedata.BombSpec{}
+			includeAll := r.URL.Query().Get("include_all") == "1"
+			if q != "" || includeAll || model == "" {
+				if found := s.offlineData.SearchBombs(q, cat, limit); found != nil {
+					bombs = found
+				}
 			}
 			writeJSON(w, r, http.StatusOK, map[string]any{
-				"current_model":   model,
-				"recommended":     recommended,
-				"default_bomb_id": defBombID,
-				"total_bombs":     len(s.offlineData.ListBombs()),
-				"bombs":           bombs,
+				"current_model":     model,
+				"current_model_key": modelKey,
+				"aircraft_name":     aircraftName,
+				"recommended":       recommended,
+				"iron_recommended":  ironRecommended,
+				"default_bomb_id":   defBombID,
+				"total_bombs":       len(s.offlineData.ListBombs()),
+				"bombs":             bombs,
 			})
 			return
 
@@ -1768,6 +1809,47 @@ func (s *serverCtx) handlePatchUIStateBody(w http.ResponseWriter, r *http.Reques
 	if nested, ok := body["patch"].(map[string]any); ok && nested != nil {
 		patch = nested
 	}
+	if s.airLoadouts != nil {
+		if rawPresets, ok := patch["air_selected_presets"].(map[string]any); ok {
+			for rawMK, rawPid := range rawPresets {
+				mk := strings.TrimSpace(rawMK)
+				pid, okS := rawPid.(string)
+				pid = strings.TrimSpace(pid)
+				if mk == "" || !okS || pid == "" || strings.HasPrefix(pid, "phys:") {
+					continue
+				}
+				preset, found := s.airLoadouts.FindPreset(mk, pid)
+				if !found || (preset.DefaultBombID == "" && len(preset.BombIDs) == 0) {
+					continue
+				}
+				defBomb := preset.DefaultBombID
+				if defBomb == "" {
+					defBomb = preset.BombIDs[0]
+				}
+				byVeh, _ := patch["bombing_bomb_by_vehicle"].(map[string]any)
+				if byVeh == nil {
+					byVeh = make(map[string]any)
+					patch["bombing_bomb_by_vehicle"] = byVeh
+				}
+				if _, hasExplicit := byVeh[mk]; !hasExplicit {
+					byVeh[mk] = defBomb
+				}
+				if _, hasSel := patch["bombing_selected_bomb_id"]; !hasSel {
+					patch["bombing_selected_bomb_id"] = ""
+				}
+				if len(preset.BombIDs) > 0 {
+					listByVeh, _ := patch["bombing_bombs_by_vehicle"].(map[string]any)
+					if listByVeh == nil {
+						listByVeh = make(map[string]any)
+						patch["bombing_bombs_by_vehicle"] = listByVeh
+					}
+					if _, hasExplicitList := listByVeh[mk]; !hasExplicitList {
+						listByVeh[mk] = preset.BombIDs
+					}
+				}
+			}
+		}
+	}
 	snap, changed, err := s.uiStore.Patch(patch, clientID)
 	if err != nil {
 		writeJSON(w, r, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -2194,6 +2276,8 @@ func main() {
 	}
 
 	client := wtclient.NewClient(appCfg, rs, *mockFlag)
+	client.SetBombDropLogPath(filepath.Join(baseDir, "logs", "bomb_drops.log"))
+	defer client.CloseBombDropLog()
 	client.Start()
 	defer client.Stop()
 	if pc := client.GetProxyCheck(); pc.ProxySuspected {
@@ -2344,13 +2428,16 @@ func main() {
 	attachAirEnvelopeResolver(client, airLoadouts, offlineData, uiStore)
 	client.SetBombingConfigProvider(func() wtclient.BombingConfig {
 		snap := uiStore.Snapshot()
+		leadMs := snap.BombingReleaseLeadMs
 		return wtclient.BombingConfig{
 			Enabled:            snap.BombingGuideEnabled,
 			SelectedBombID:     snap.BombingSelectedBombID,
+			BombByVehicle:      snap.BombingBombByVehicle,
 			ManualTargetX:      snap.BombingManualTargetX,
 			ManualTargetY:      snap.BombingManualTargetY,
 			ShowCasCorridors:   snap.ShowCasCorridors,
-			ReleaseDelaySec:    snap.BombingReleaseDelaySec,
+			ReleaseDelaySec:    0.0,
+			ReleaseLeadMs:      &leadMs,
 			FuzeDelaySec:       snap.BombingFuzeDelaySec,
 			FollowInGameMarker: snap.BombingFollowInGameMarker,
 		}

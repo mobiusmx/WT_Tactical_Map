@@ -1,8 +1,11 @@
 package wtclient
 
 import (
+	"encoding/json"
 	"math"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -748,5 +751,242 @@ func TestBombingMixedMapScaleConsistencyAndMatchReset(t *testing.T) {
 	}, t0.Add(300*time.Millisecond))
 	if bt.hasManualWorld || bt.hasLastManualRaw || bt.hasLockedBase {
 		t.Fatalf("expected MatchID change to clear manualWorld & lockedBase caches")
+	}
+}
+
+func TestBombingFeedforwardLeadAndDropBlackBoxLog(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	mapInfo := map[string]any{
+		"map_min": []any{-32768.0, -32768.0},
+		"map_max": []any{32768.0, 32768.0},
+	}
+	objs := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.65},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.50}, // ~9830m North
+	}
+	t0 := time.Unix(1700040000, 0)
+
+	lead0 := 0
+	lead180 := 180
+
+	// 1. High-speed (320 m/s = 1152 km/h) vs low-speed (120 m/s = 432 km/h) adaptive lead distance
+	gFast0 := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead0},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 4000.0, "tas_kmh": 1152.0, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	gFast180 := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead180},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 4000.0, "tas_kmh": 1152.0, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	fastDiff := gFast180.ReleaseRangeM - gFast0.ReleaseRangeM
+	if fastDiff < 55.0 || fastDiff > 70.0 {
+		t.Fatalf("expected 320m/s @ 180ms lead ~57.6m (55..70m), got %.1fm", fastDiff)
+	}
+
+	gSlow0 := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead0},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "a_20g", "altitude_m": 4000.0, "tas_kmh": 432.0, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	gSlow180 := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead180},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "a_20g", "altitude_m": 4000.0, "tas_kmh": 432.0, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	slowDiff := gSlow180.ReleaseRangeM - gSlow0.ReleaseRangeM
+	if slowDiff < 18.0 || slowDiff > 26.0 {
+		t.Fatalf("expected 120m/s @ 180ms lead ~21.6m (18..26m), got %.1fm", slowDiff)
+	}
+
+	// 2. Longitudinal acceleration (+4 m/s^2) increases ReleaseRangeM smoothly and records black-box log
+	logDir := t.TempDir()
+	logPath := filepath.Join(logDir, "bomb_drops.log")
+	bt := NewBombingTracker()
+	bt.SetDropLogPath(logPath)
+	var gAccel *BombingGuidance
+	for i := 0; i < 12; i++ {
+		tasMps := 280.0 + float64(i)*0.4 // +4.0 m/s^2 at 10Hz
+		gAccel = bt.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead180},
+			Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 4000.0, "tas_kmh": tasMps * 3.6, "climb_mps": 0.0, "heading_deg": 0.0},
+			MapInfo:      mapInfo,
+			Objects:      objs,
+		}, t0.Add(time.Duration(i)*100*time.Millisecond))
+	}
+	if gAccel == nil || !gAccel.Valid || gAccel.SmoothLongAccelMps2 <= 1.0 || gAccel.ReleaseLeadMs != 180 {
+		t.Fatalf("expected positive SmoothLongAccelMps2 and ReleaseLeadMs=180, got %+v", gAccel)
+	}
+
+	bt.RecordDrop(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead180},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 4000.0, "tas_kmh": 284.4 * 3.6, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	}, "Space", t0.Add(1200*time.Millisecond))
+	bt.CloseDropLog()
+
+	rawLog, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("expected bomb_drops.log written: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(rawLog)), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("expected 1 JSONL entry, got %d: %q", len(lines), string(rawLog))
+	}
+	var entry BombDropLogEntry
+	if err := json.Unmarshal([]byte(lines[0]), &entry); err != nil {
+		t.Fatalf("invalid JSONL entry: %v", err)
+	}
+	if entry.Vehicle != "fa_18c_late" || entry.BombID != "us_500lb_mk_82_ldgp" || entry.ReleaseLeadMs != 180 ||
+		entry.CdaM2 <= 0 || entry.DropRangeM <= 0 || entry.DistToTargetM == nil || entry.DistToReleaseM == nil || entry.TimeToReleaseS == nil {
+		t.Fatalf("incomplete BombDropLogEntry: %+v", entry)
+	}
+
+	// 3. Verify 2 MiB automatic log rotation
+	rotPath := filepath.Join(logDir, "rot_drops.log")
+	if err := os.WriteFile(rotPath, make([]byte, maxBombDropLogBytes+128), 0o644); err != nil {
+		t.Fatalf("seed oversized log: %v", err)
+	}
+	btRot := NewBombingTracker()
+	btRot.SetDropLogPath(rotPath)
+	btRot.RecordDrop(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseLeadMs: &lead180},
+		Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 4000.0, "tas_kmh": 1000.0, "climb_mps": 0.0, "heading_deg": 0.0},
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	}, "Space", t0)
+	btRot.CloseDropLog()
+
+	if _, err := os.Stat(rotPath + ".1"); err != nil {
+		t.Fatalf("expected rotated backup .1 file: %v", err)
+	}
+	if info, err := os.Stat(rotPath); err != nil || info.Size() <= 0 || info.Size() >= 4096 {
+		t.Fatalf("expected fresh small rot_drops.log after rotation, err=%v info=%v", err, info)
+	}
+}
+
+func TestSelectBombSpecPerVehicleMemoryAndPriority(t *testing.T) {
+	st := loadTestOfflineStore(t)
+
+	// 1. F/A-18C Late with no user selection defaults to heaviest conventional bomb: us_2000lb_mk_84_ldgp
+	defFA18 := selectBombSpec(st, "fa_18c_late", "", nil)
+	if defFA18.BombID != "us_2000lb_mk_84_ldgp" {
+		t.Fatalf("expected F/A-18C default bomb us_2000lb_mk_84_ldgp, got %s", defFA18.BombID)
+	}
+	// Unknown vehicle falls back to us_500lb_mk_82_ldgp
+	defUnknown := selectBombSpec(st, "unknown_jet_xyz", "", nil)
+	if defUnknown.BombID != "us_500lb_mk_82_ldgp" {
+		t.Fatalf("expected unknown vehicle fallback us_500lb_mk_82_ldgp, got %s", defUnknown.BombID)
+	}
+
+	// 2. Per-vehicle memory overrides default & global preferredID, without leaking to other aircraft
+	mem := map[string]string{
+		"fa_18c_late": "us_1000lb_mk_83_ldgp",
+	}
+	selFA18 := selectBombSpec(st, "FA-18C Late", "us_500lb_mk_82_ldgp", mem)
+	if selFA18.BombID != "us_1000lb_mk_83_ldgp" {
+		t.Fatalf("expected per-vehicle memory us_1000lb_mk_83_ldgp, got %s", selFA18.BombID)
+	}
+	selSu25 := selectBombSpec(st, "su_25", "", mem)
+	if selSu25.BombID == "us_1000lb_mk_83_ldgp" {
+		t.Fatalf("expected su_25 not to inherit fa_18c_late memory, got %s", selSu25.BombID)
+	}
+
+	// 3. BombShortTag & BombDragLabel & black-box log reflect selected per-vehicle bomb
+	mapInfo := map[string]any{
+		"map_min": []any{-32768.0, -32768.0},
+		"map_max": []any{32768.0, 32768.0},
+	}
+	objs := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.65},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.50},
+	}
+	logPath := filepath.Join(t.TempDir(), "per_veh_drops.log")
+	bt := NewBombingTracker()
+	bt.SetDropLogPath(logPath)
+	t0 := time.Unix(1700045000, 0)
+	lead180 := 180
+	cfg := BombingConfig{
+		Enabled:       true,
+		BombByVehicle: mem,
+		ReleaseLeadMs: &lead180,
+	}
+	tel := map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 5000.0, "tas_kmh": 1080.0, "climb_mps": 0.0, "heading_deg": 0.0}
+	g := bt.Evaluate(BombingEvalInput{OfflineStore: st, Config: cfg, Telemetry: tel, MapInfo: mapInfo, Objects: objs}, t0)
+	if g == nil || !g.Valid || g.BombID != "us_1000lb_mk_83_ldgp" || g.BombShortTag != "Mk83" || g.BombDragLabel != "低阻" {
+		t.Fatalf("expected Mk83 低阻 guidance from per-vehicle memory, got %+v", g)
+	}
+	bt.RecordDrop(BombingEvalInput{OfflineStore: st, Config: cfg, Telemetry: tel, MapInfo: mapInfo, Objects: objs}, "Space", t0)
+	bt.CloseDropLog()
+
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read per_veh_drops.log failed: %v", err)
+	}
+	var entry BombDropLogEntry
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(raw))), &entry); err != nil {
+		t.Fatalf("unmarshal log failed: %v", err)
+	}
+	if entry.BombID != "us_1000lb_mk_83_ldgp" {
+		t.Fatalf("expected black-box log to record us_1000lb_mk_83_ldgp, got %s", entry.BombID)
+	}
+}
+
+func TestNoDoubleDelayStackingWithReleaseLeadMs(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	mapInfo := map[string]any{
+		"map_min": []any{-32768.0, -32768.0},
+		"map_max": []any{32768.0, 32768.0},
+	}
+	objs := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.65},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.50},
+	}
+	tel := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   4000.0,
+		"tas_kmh":      1008.0,
+		"climb_mps":    0.0,
+		"heading_deg":  0.0,
+	}
+	lead180 := 180
+	gClean := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_2000lb_mk_84_ldgp", ReleaseDelaySec: 0.0, ReleaseLeadMs: &lead180},
+		Telemetry:    tel,
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	gLegacyStale := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_2000lb_mk_84_ldgp", ReleaseDelaySec: 0.25, ReleaseLeadMs: &lead180},
+		Telemetry:    tel,
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	})
+	if gClean == nil || gLegacyStale == nil || !gClean.Valid || !gLegacyStale.Valid {
+		t.Fatalf("expected valid guidance")
+	}
+	if gLegacyStale.ReleaseDelaySec != 0.0 {
+		t.Fatalf("expected ReleaseDelaySec forced to 0.0 when ReleaseLeadMs is active, got %.2f", gLegacyStale.ReleaseDelaySec)
+	}
+	if math.Abs(gClean.ReleaseRangeM-gLegacyStale.ReleaseRangeM) > 1e-6 ||
+		*gClean.TimeToReleaseS != *gLegacyStale.TimeToReleaseS {
+		t.Fatalf("stale ReleaseDelaySec=0.25 must not stack onto ReleaseLeadMs=180ms: clean=(%.2fm, %.2fs) stale=(%.2fm, %.2fs)",
+			gClean.ReleaseRangeM, *gClean.TimeToReleaseS, gLegacyStale.ReleaseRangeM, *gLegacyStale.TimeToReleaseS)
 	}
 }

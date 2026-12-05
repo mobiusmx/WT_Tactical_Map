@@ -34,10 +34,11 @@ type Store struct {
 	acMissilesByKey map[string]*AircraftMissileEntry
 	acMissileKeys   []string
 
-	bombsByID     map[string]BombSpec
-	bombsList     []BombSpec
-	acBombsByKey  map[string]*AircraftBombEntry
-	acBombKeys    []string
+	bombsByID       map[string]BombSpec
+	bombsList       []BombSpec
+	bombsUniqueList []BombSpec
+	acBombsByKey    map[string]*AircraftBombEntry
+	acBombKeys      []string
 
 	envMu         sync.RWMutex
 	envelopeCache map[string]*rawEnvelopeFile
@@ -373,6 +374,7 @@ func (s *Store) loadBombsPhysics() {
 		return list[i].BombID < list[j].BombID
 	})
 	s.bombsList = list
+	s.bombsUniqueList = dedupBombSpecs(list)
 	s.stats.BombsPhysics = ModuleLoadStat{
 		Loaded: true,
 		Count:  len(list),

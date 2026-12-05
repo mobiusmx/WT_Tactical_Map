@@ -53,21 +53,30 @@
       this.allBombs = [];
       this._bombsFetched = false;
       this.recommendedBombs = [];
+      this.ironRecommendedBombs = [];
       this.defaultBombId = "";
       this._bombsModelKey = "";
+      this._bombsNormModelKey = "";
       this.bombingUIState = {
         enabled: false,
         selectedBombId: "",
+        bombByVehicle: {},
+        bombsByVehicle: {},
         hasManualTarget: false,
         audioEnabled: true,
         followInGameMarker: true,
-        releaseDelaySec: 0.25,
+        releaseLeadMs: 180,
         pullupAlertMode: "combat",
         pullupMarginSec: 1.1,
         pickActive: false,
       };
       this.selectedMissileIDs = [];
       this.loadedMissilesForModel = [];
+      this.loadedIronBombsForModel = [];
+      this.selectedBombIDs = [];
+      this.activeBombID = "";
+      this._loadedModelKey = "";
+      this._loadedDisplayName = "";
       this._acSearchTimer = 0;
       this._acSearchSeq = 0;
       this._acActiveIdx = -1;
@@ -108,6 +117,9 @@
         aircraftSearchResults: document.getElementById("airAircraftSearchResults"),
         missilesBox: document.getElementById("airAircraftMissilesBox"),
         lblSelectedSpec: document.getElementById("lblAirSelectedSpec"),
+        bombsBox: document.getElementById("airAircraftBombsBox"),
+        lblSelectedBombs: document.getElementById("lblAirSelectedBombs"),
+        btnApplyBombsNow: document.getElementById("btnAirApplyBombsNow"),
         manualFold: document.getElementById("airManualOverrideFold"),
         inputModelKey: document.getElementById("inputAirModelKey"),
         inputDisplayName: document.getElementById("inputAirDisplayName"),
@@ -208,6 +220,7 @@
       });
 
       e.btnSavePreset?.addEventListener("click", () => this.saveForm());
+      e.btnApplyBombsNow?.addEventListener("click", () => this._applySelectedBombsToVehicle(true));
       e.btnJumpAiHub?.addEventListener("click", () => {
         this.onOpenAiHub();
       });
@@ -399,6 +412,12 @@
       if (typeof st.bombing_selected_bomb_id === "string") {
         this.bombingUIState.selectedBombId = st.bombing_selected_bomb_id;
       }
+      if (st.bombing_bomb_by_vehicle && typeof st.bombing_bomb_by_vehicle === "object") {
+        this.bombingUIState.bombByVehicle = { ...st.bombing_bomb_by_vehicle };
+      }
+      if (st.bombing_bombs_by_vehicle && typeof st.bombing_bombs_by_vehicle === "object") {
+        this.bombingUIState.bombsByVehicle = { ...st.bombing_bombs_by_vehicle };
+      }
       if ("bombing_manual_target_x" in st || "bombing_manual_target_y" in st) {
         this.bombingUIState.hasManualTarget =
           typeof st.bombing_manual_target_x === "number" && typeof st.bombing_manual_target_y === "number";
@@ -409,8 +428,8 @@
       if (typeof st.bombing_follow_ingame_marker === "boolean") {
         this.bombingUIState.followInGameMarker = st.bombing_follow_ingame_marker;
       }
-      if (typeof st.bombing_release_delay_sec === "number" && Number.isFinite(st.bombing_release_delay_sec)) {
-        this.bombingUIState.releaseDelaySec = st.bombing_release_delay_sec;
+      if (typeof st.bombing_release_lead_ms === "number" && Number.isFinite(st.bombing_release_lead_ms)) {
+        this.bombingUIState.releaseLeadMs = Math.round(Math.min(500, Math.max(0, st.bombing_release_lead_ms)) / 10) * 10;
       }
       if (typeof st.pullup_alert_mode === "string") {
         this.bombingUIState.pullupAlertMode = st.pullup_alert_mode;
@@ -442,7 +461,9 @@
         if (!res.ok) return;
         const data = await res.json();
         this.recommendedBombs = Array.isArray(data.recommended) ? data.recommended : [];
+        this.ironRecommendedBombs = Array.isArray(data.iron_recommended) ? data.iron_recommended : [];
         this.defaultBombId = data.default_bomb_id || "";
+        this._bombsNormModelKey = data.current_model_key || "";
         if (Array.isArray(data.bombs) && data.bombs.length > 0) {
           this.allBombs = data.bombs;
           this._bombsFetched = true;
@@ -491,7 +512,9 @@
       }
 
       const bSt = this.bombingUIState;
-      const activeBombId = bSt.selectedBombId || this.defaultBombId || "";
+      const vehNorm = this._bombsNormModelKey || this.currentKey || "";
+      const vehSavedBomb = vehNorm && bSt.bombByVehicle ? bSt.bombByVehicle[vehNorm] || "" : "";
+      const activeBombId = vehSavedBomb || bSt.selectedBombId || this.defaultBombId || "";
       const envSig = hasMissileEnv
         ? `${mode}|${threatId}|${this.allMissiles.length}|${env.model_key}|${env.active_preset_id}|${env.presets.map((p) => `${p.id}:${p.name}:${p.outer_radius_m}`).join(",")}`
         : `nobomb_env:${this.currentModelRaw}`;
@@ -501,7 +524,7 @@
         typeof activeBg.target_x === "number" && typeof activeBg.target_y === "number"
           ? activeBg.target_source
           : "";
-      const bombSig = `${bSt.enabled ? 1 : 0}|${activeBombId}|${bSt.hasManualTarget ? 1 : 0}|${activeTargetSource}|${bSt.audioEnabled ? 1 : 0}|${bSt.followInGameMarker ? 1 : 0}|${bSt.releaseDelaySec}|${bSt.pullupAlertMode}|${bSt.pullupMarginSec}|${bSt.pickActive ? 1 : 0}|${this.recommendedBombs.length}|${this.allBombs.length}`;
+      const bombSig = `${bSt.enabled ? 1 : 0}|${activeBombId}|${(bSt.bombsByVehicle?.[vehNorm] || []).join(",")}|${bSt.hasManualTarget ? 1 : 0}|${activeTargetSource}|${bSt.audioEnabled ? 1 : 0}|${bSt.followInGameMarker ? 1 : 0}|${bSt.releaseLeadMs}|${bSt.pullupAlertMode}|${bSt.pullupMarginSec}|${bSt.pickActive ? 1 : 0}|${this.ironRecommendedBombs.length}`;
       const sig = `${envSig}||${bombSig}`;
       if (sig === this._lastQuickSig) return;
       this._lastQuickSig = sig;
@@ -591,10 +614,20 @@
             btn.textContent = `${typeTag}${pr.name} (${fmtRadiusKm(pr.outer_radius_m)})`;
             btn.title = `内圈 NEZ ${fmtRadiusKm(pr.inner_radius_m)} / 外圈 ${fmtRadiusKm(pr.outer_radius_m)}`;
             btn.addEventListener("click", () => {
-              this.uiStateSync?.patch({
+              const patch = {
                 air_envelope_mode: "own",
                 air_selected_presets: { [env.model_key]: pr.id },
-              });
+              };
+              const pBombs = Array.isArray(pr.bomb_ids) ? pr.bomb_ids.filter(Boolean) : [];
+              const pDef = pr.default_bomb_id || pBombs[0] || "";
+              if (pDef) {
+                patch.bombing_bomb_by_vehicle = { [env.model_key]: pDef };
+                patch.bombing_selected_bomb_id = "";
+              }
+              if (pBombs.length > 0) {
+                patch.bombing_bombs_by_vehicle = { [env.model_key]: pBombs };
+              }
+              this.uiStateSync?.patch(patch);
             });
             bar.appendChild(btn);
           }
@@ -623,50 +656,52 @@
       if (bSt.enabled) {
         const selBomb = document.createElement("select");
         selBomb.className = "air-qbar-select";
-        selBomb.title = "选择当前挂载炸弹（用于 RK4 气动弹道解算）";
+        selBomb.title = "选择当前机型合法铁炸弹（用于 RK4 气动弹道解算）";
 
         const fmtBombLabel = (b) => {
-          const catTag = b.category === "retarded" ? "[高阻]" : b.category === "guided" ? "[制导]" : "";
+          const catTag = b.category === "retarded" ? "高阻" : b.category === "guided" ? "制导" : "低阻";
           const nm = b.name_zh || b.name_en || b.bomb_id;
-          return `${catTag}${nm} (${Math.round(b.mass_kg)}kg)`;
+          return `[${catTag}] ${nm} (${Math.round(b.mass_kg)}kg)`;
         };
 
-        const seenIds = new Set();
-        if (this.recommendedBombs.length > 0) {
-          const ogRec = document.createElement("optgroup");
-          ogRec.label = "本机推荐挂载";
-          for (const b of this.recommendedBombs) {
-            seenIds.add(b.bomb_id);
+        const recList = this.ironRecommendedBombs;
+        const pinnedIds = Array.isArray(bSt.bombsByVehicle?.[vehNorm]) ? bSt.bombsByVehicle[vehNorm] : [];
+        let quickBombs = recList;
+        if (pinnedIds.length > 0) {
+          const byId = new Map(recList.map((b) => [b.bomb_id, b]));
+          const pinnedSpecs = pinnedIds.map((id) => byId.get(id)).filter(Boolean);
+          if (pinnedSpecs.length > 0) {
+            quickBombs = pinnedSpecs;
+          }
+        }
+        if (quickBombs.length > 0) {
+          for (const b of quickBombs) {
             const opt = document.createElement("option");
             opt.value = b.bomb_id;
             opt.textContent = fmtBombLabel(b);
             if (b.bomb_id === activeBombId) opt.selected = true;
-            ogRec.appendChild(opt);
+            selBomb.appendChild(opt);
           }
-          selBomb.appendChild(ogRec);
-        }
-        if (this.allBombs.length > 0) {
-          const ogAll = document.createElement("optgroup");
-          ogAll.label = "全库炸弹";
-          for (const b of this.allBombs) {
-            if (seenIds.has(b.bomb_id)) continue;
-            const opt = document.createElement("option");
-            opt.value = b.bomb_id;
-            opt.textContent = fmtBombLabel(b);
-            if (b.bomb_id === activeBombId) opt.selected = true;
-            ogAll.appendChild(opt);
-          }
-          selBomb.appendChild(ogAll);
-        }
-        if (selBomb.options.length === 0) {
+        } else {
           const opt = document.createElement("option");
-          opt.value = activeBombId || "";
-          opt.textContent = "加载炸弹库中…";
+          opt.value = "";
+          opt.textContent = "本机无铁炸弹";
+          opt.disabled = true;
+          opt.selected = true;
           selBomb.appendChild(opt);
+          selBomb.disabled = true;
         }
         selBomb.addEventListener("change", () => {
           if (selBomb.value) {
-            this.uiStateSync?.patch({ bombing_selected_bomb_id: selBomb.value });
+            const mk = this._bombsNormModelKey || this.currentKey || "";
+            if (mk) {
+              this.uiStateSync?.patch({
+                bombing_bomb_by_vehicle: { [mk]: selBomb.value },
+                bombing_selected_bomb_id: "",
+              });
+            } else {
+              this.uiStateSync?.patch({ bombing_selected_bomb_id: selBomb.value });
+            }
           }
         });
         bar.appendChild(selBomb);
@@ -681,21 +716,21 @@
         });
         bar.appendChild(btnFollowMarker);
 
-        const selDelay = document.createElement("select");
-        selDelay.className = "air-qbar-select";
-        selDelay.title = "投弹脱钩/反应延迟提前量补偿（默认 0.25s，支持 -0.2~+1.0s）";
-        for (const dVal of [-0.1, 0.0, 0.15, 0.25, 0.35, 0.5, 0.75, 1.0]) {
+        const selLeadMs = document.createElement("select");
+        selLeadMs.className = "air-qbar-select";
+        selLeadMs.title = "投弹提前量 (ms)：含链路与按键/挂架反应总提前量（默认 180ms）";
+        for (const msVal of [0, 100, 140, 180, 220, 280, 350]) {
           const opt = document.createElement("option");
-          opt.value = String(dVal);
-          opt.textContent = dVal >= 0 ? `延迟+${dVal.toFixed(2)}s` : `延迟${dVal.toFixed(2)}s`;
-          if (Math.abs((bSt.releaseDelaySec ?? 0.25) - dVal) < 0.03) opt.selected = true;
-          selDelay.appendChild(opt);
+          opt.value = String(msVal);
+          opt.textContent = `提前${msVal}ms`;
+          if (Math.abs((bSt.releaseLeadMs ?? 180) - msVal) <= 15) opt.selected = true;
+          selLeadMs.appendChild(opt);
         }
-        selDelay.addEventListener("change", () => {
-          const v = Number(selDelay.value);
-          this.uiStateSync?.patch({ bombing_release_delay_sec: Number.isFinite(v) ? v : 0.25 });
+        selLeadMs.addEventListener("change", () => {
+          const v = Number(selLeadMs.value);
+          this.uiStateSync?.patch({ bombing_release_lead_ms: Number.isFinite(v) ? v : 180 });
         });
-        bar.appendChild(selDelay);
+        bar.appendChild(selLeadMs);
 
         const btnPick = document.createElement("button");
         btnPick.type = "button";
@@ -863,8 +898,9 @@
           const zh = ac.name_zh || ac.name_en || ac.model_key;
           const enSub = ac.name_en && ac.name_en !== zh ? ` (${ac.name_en})` : "";
           const mTag = ac.missile_count > 0 ? `${ac.missile_count}弹` : "无弹";
+          const bTag = ac.iron_bomb_count > 0 ? ` · ${ac.iron_bomb_count}炸弹` : "";
           const brStr = ac.br_rb > 0 ? ` · BR ${Number(ac.br_rb).toFixed(1)}` : "";
-          row.textContent = `${zh}${enSub} [${ac.model_key}]${brStr} · ${mTag}`;
+          row.textContent = `${zh}${enSub} [${ac.model_key}]${brStr} · ${mTag}${bTag}`;
           row.addEventListener("mousedown", (ev) => {
             ev.preventDefault();
             this._selectOfflineAircraft(ac);
@@ -879,10 +915,151 @@
       }
     }
 
-    async _loadAircraftMissiles(modelKey, displayName) {
+    _bombDragLabel(b) {
+      if (!b) return "常规";
+      if (b.category === "retarded" || (typeof b.brake_cx_k === "number" && b.brake_cx_k >= 1)) return "高阻";
+      if (b.category === "guided") return "制导";
+      const fin = b.caliber_m > 0 && b.length_m > 0 ? b.length_m / b.caliber_m : 0;
+      const idLow = String(b.bomb_id || "").toLowerCase();
+      if (fin >= 6.5 || idLow.includes("ldgp") || idLow.includes("mk_82") || idLow.includes("mk_83") || idLow.includes("mk_84")) {
+        return "低阻";
+      }
+      return "常规";
+    }
+
+    _formatBombCapsuleLabel(b) {
+      const dragTag = this._bombDragLabel(b);
+      let nm = String(b.name_zh || b.name_en || b.bomb_id || "").trim();
+      if (/^MK(\d+)/i.test(nm)) {
+        nm = nm.replace(/^MK(\d+)/i, "Mk $1");
+      }
+      const lbMatch = nm.match(/\b(\d{3,5}\s*lb)\b/i);
+      if (lbMatch) {
+        const base = nm.replace(lbMatch[0], "").trim();
+        return `[${dragTag}] ${base} · ${lbMatch[1].replace(/\s+/g, "").toLowerCase()}`;
+      }
+      if (b.category === "retarded" || (typeof b.mass_kg === "number" && /\d+\s*kg/i.test(nm))) {
+        return `[${dragTag}] ${nm}`;
+      }
+      const wt = typeof b.mass_kg === "number" && b.mass_kg > 0 ? ` · ${Math.round(b.mass_kg)}kg` : "";
+      return `[${dragTag}] ${nm}${wt}`;
+    }
+
+    _syncSelectedBombsHeader() {
+      const lbl = this.els.lblSelectedBombs;
+      const btnApply = this.els.btnApplyBombsNow;
+      const hasAny = this.selectedBombIDs.length > 0 && this.loadedIronBombsForModel.length > 0;
+      if (btnApply) btnApply.disabled = !hasAny;
+      if (!lbl) return;
+      if (this.loadedIronBombsForModel.length === 0) {
+        lbl.textContent = "0 颗可用";
+        return;
+      }
+      if (!hasAny) {
+        lbl.textContent = `可选 ${this.loadedIronBombsForModel.length} 款`;
+        return;
+      }
+      const actSpec = this.loadedIronBombsForModel.find((x) => x.bomb_id === this.activeBombID) || this.loadedIronBombsForModel[0];
+      const actName = actSpec ? actSpec.name_zh || actSpec.name_en || actSpec.bomb_id : this.activeBombID;
+      lbl.textContent = `已选 ${this.selectedBombIDs.length} 款 · 主计算: ${actName}`;
+    }
+
+    _renderBombCapsules() {
+      const box = this.els.bombsBox;
+      if (!box) return;
+      const ironBombs = this.loadedIronBombsForModel || [];
+      box.innerHTML = "";
+      if (ironBombs.length === 0) {
+        box.innerHTML = '<span class="meta-line">该机型无铁炸弹挂载</span>';
+        this._syncSelectedBombsHeader();
+        return;
+      }
+      for (const b of ironBombs) {
+        const isSelected = this.selectedBombIDs.includes(b.bomb_id);
+        const isPrimary = isSelected && this.activeBombID === b.bomb_id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "air-missile-chip air-bomb-chip" + (isSelected ? " active" : "") + (isPrimary ? " is-primary" : "");
+        btn.setAttribute("data-bomb-id", b.bomb_id);
+        btn.title = `${b.name_zh || b.name_en || b.bomb_id} (${Math.round(b.mass_kg || 0)}kg · ${this._bombDragLabel(b)})`;
+
+        const textSpan = document.createElement("span");
+        textSpan.className = "air-bomb-label";
+        textSpan.textContent = this._formatBombCapsuleLabel(b);
+
+        const starSpan = document.createElement("span");
+        starSpan.className = "air-bomb-star" + (isPrimary ? " active" : "");
+        starSpan.textContent = isPrimary ? "★" : "☆";
+        starSpan.title = "设为主计算弹种 (RK4)";
+        starSpan.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          if (!this.selectedBombIDs.includes(b.bomb_id)) {
+            this.selectedBombIDs.push(b.bomb_id);
+          }
+          this.activeBombID = b.bomb_id;
+          this._renderBombCapsules();
+          this._applySelectedBombsToVehicle(false);
+        });
+
+        btn.appendChild(textSpan);
+        btn.appendChild(starSpan);
+        btn.addEventListener("click", () => {
+          const idx = this.selectedBombIDs.indexOf(b.bomb_id);
+          if (idx >= 0) {
+            this.selectedBombIDs.splice(idx, 1);
+            if (this.activeBombID === b.bomb_id) {
+              this.activeBombID = this.selectedBombIDs[0] || "";
+            }
+          } else {
+            this.selectedBombIDs.push(b.bomb_id);
+            if (!this.activeBombID) {
+              this.activeBombID = b.bomb_id;
+            }
+          }
+          this._renderBombCapsules();
+          this._applySelectedBombsToVehicle(false);
+        });
+        box.appendChild(btn);
+      }
+      this._syncSelectedBombsHeader();
+    }
+
+    _applySelectedBombsToVehicle(showToastFlag) {
+      const mk = this._loadedModelKey || this.els.inputModelKey?.value.trim() || "";
+      if (!mk) {
+        if (showToastFlag) this.showToast("请先选择机型", true);
+        return;
+      }
+      if (this.loadedIronBombsForModel.length === 0) {
+        if (showToastFlag) this.showToast("该机型无合法铁炸弹可应用", true);
+        return;
+      }
+      const list = this.selectedBombIDs.slice();
+      const primary = this.activeBombID || list[0] || "";
+      const patch = {};
+      if (primary) {
+        patch.bombing_bomb_by_vehicle = { [mk]: primary };
+        patch.bombing_selected_bomb_id = "";
+      } else {
+        patch.bombing_bomb_by_vehicle = { [mk]: "" };
+      }
+      patch.bombing_bombs_by_vehicle = { [mk]: list };
+      this.uiStateSync?.patch(patch);
+      if (showToastFlag) {
+        const spec = this.loadedIronBombsForModel.find((x) => x.bomb_id === primary);
+        const nm = spec ? spec.name_zh || spec.name_en || spec.bomb_id : primary || "默认";
+        this.showToast(`已应用到 ${this._loadedDisplayName || mk}：主弹 ${nm}（共 ${list.length} 款）`);
+      }
+    }
+
+    async _loadAircraftMissiles(modelKey, displayName, presetOverride) {
       const box = this.els.missilesBox;
-      if (!box || !modelKey) return;
-      box.innerHTML = '<span class="meta-line">正在读取 3B 离线导弹库…</span>';
+      const bombBox = this.els.bombsBox;
+      if (!modelKey) return;
+      this._loadedModelKey = modelKey;
+      this._loadedDisplayName = displayName || modelKey;
+      if (box) box.innerHTML = '<span class="meta-line">正在读取 3B 离线导弹库…</span>';
+      if (bombBox) bombBox.innerHTML = '<span class="meta-line">正在读取该机型合法铁炸弹…</span>';
       try {
         const res = await fetch(`/api/offline/aircraft?model=${encodeURIComponent(modelKey)}`, {
           cache: "no-store",
@@ -890,57 +1067,127 @@
         if (!res.ok) return;
         const data = await res.json();
         const spec = data.spec || null;
+        const canonicalKey = (spec && spec.model_key) || modelKey;
+        this._loadedModelKey = canonicalKey;
+        if (this.els.inputModelKey && canonicalKey) {
+          this.els.inputModelKey.value = canonicalKey;
+        }
         const missiles = Array.isArray(data.missiles) ? data.missiles : [];
+        let ironBombs = Array.isArray(data.iron_bombs) ? data.iron_bombs : null;
+        let defBombId = typeof data.default_bomb_id === "string" ? data.default_bomb_id : "";
+        if (ironBombs === null) {
+          try {
+            const bRes = await fetch(`/api/offline/bombs?model=${encodeURIComponent(canonicalKey)}`, {
+              cache: "no-store",
+            });
+            if (bRes.ok) {
+              const bData = await bRes.json();
+              ironBombs = Array.isArray(bData.iron_recommended) ? bData.iron_recommended : [];
+              defBombId = bData.default_bomb_id || "";
+            }
+          } catch (_) {
+            ironBombs = [];
+          }
+        }
+        ironBombs = Array.isArray(ironBombs) ? ironBombs : [];
+
         this.loadedMissilesForModel = missiles;
-        this.selectedMissileIDs = [];
+        const presetMissiles = Array.isArray(presetOverride?.missile_ids) ? presetOverride.missile_ids : [];
+        this.selectedMissileIDs = presetMissiles.filter((id) => missiles.some((m) => m.id === id));
 
         if (this.els.lblSelectedSpec) {
           if (spec) {
             const nm = spec.name_zh || spec.name_en || spec.model_key;
+            this._loadedDisplayName = nm;
             if (this.els.inputDisplayName && !this.els.inputDisplayName.value.trim()) {
               this.els.inputDisplayName.value = nm;
             }
-            this.els.lblSelectedSpec.textContent = `BR ${Number(spec.br_rb || 0).toFixed(1)} · ${missiles.length}款导弹`;
+            this.els.lblSelectedSpec.textContent = `BR ${Number(spec.br_rb || 0).toFixed(1)} · ${missiles.length}款导弹 · ${ironBombs.length}款铁炸弹`;
           } else {
             this.els.lblSelectedSpec.textContent = displayName || modelKey;
           }
         }
 
-        box.innerHTML = "";
-        if (missiles.length === 0) {
-          box.innerHTML = '<span class="meta-line">该机型在离线库暂无空空导弹记录，可展开下方「高级微调」手动填写或使用右侧 AI 识图</span>';
-          return;
+        if (box) {
+          box.innerHTML = "";
+          if (missiles.length === 0) {
+            box.innerHTML = '<span class="meta-line">该机型在离线库暂无空空导弹记录，可展开下方「高级微调」手动填写或使用右侧 AI 识图</span>';
+          } else {
+            for (const m of missiles) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "air-missile-chip" + (this.selectedMissileIDs.includes(m.id) ? " active" : "");
+              const nm = m.name_en || m.name_zh || m.id;
+              const rngKm = m.sl_m09_head_r_max_m > 0 ? ` · ${(m.sl_m09_head_r_max_m / 1000).toFixed(1)}km` : "";
+              btn.textContent = `[${m.guidance_type || "?"}] ${nm}${rngKm}`;
+              btn.title = `${m.name_zh || nm} (${m.id})`;
+              btn.addEventListener("click", () => {
+                const idx = this.selectedMissileIDs.indexOf(m.id);
+                if (idx >= 0) {
+                  this.selectedMissileIDs.splice(idx, 1);
+                  btn.classList.remove("active");
+                } else {
+                  this.selectedMissileIDs.push(m.id);
+                  btn.classList.add("active");
+                }
+                const pickedNames = this.selectedMissileIDs.map((id) => {
+                  const found = missiles.find((x) => x.id === id);
+                  return found ? found.name_en || found.name_zh || found.id : id;
+                });
+                if (this.els.inputPresetName) {
+                  this.els.inputPresetName.value = pickedNames.join(" + ");
+                }
+              });
+              box.appendChild(btn);
+            }
+          }
         }
 
-        for (const m of missiles) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "air-missile-chip";
-          const nm = m.name_en || m.name_zh || m.id;
-          const rngKm = m.sl_m09_head_r_max_m > 0 ? ` · ${(m.sl_m09_head_r_max_m / 1000).toFixed(1)}km` : "";
-          btn.textContent = `[${m.guidance_type || "?"}] ${nm}${rngKm}`;
-          btn.title = `${m.name_zh || nm} (${m.id})`;
-          btn.addEventListener("click", () => {
-            const idx = this.selectedMissileIDs.indexOf(m.id);
-            if (idx >= 0) {
-              this.selectedMissileIDs.splice(idx, 1);
-              btn.classList.remove("active");
-            } else {
-              this.selectedMissileIDs.push(m.id);
-              btn.classList.add("active");
+        // Populate aircraft-specific iron bombs
+        this.loadedIronBombsForModel = ironBombs;
+        const validBombIds = new Set(ironBombs.map((b) => b.bomb_id));
+        const presetBombs = Array.isArray(presetOverride?.bomb_ids)
+          ? presetOverride.bomb_ids.filter((id) => validBombIds.has(id))
+          : [];
+        const savedList = Array.isArray(this.bombingUIState.bombsByVehicle?.[canonicalKey])
+          ? this.bombingUIState.bombsByVehicle[canonicalKey].filter((id) => validBombIds.has(id))
+          : [];
+        const savedDef = this.bombingUIState.bombByVehicle?.[canonicalKey] || "";
+
+        if (ironBombs.length === 0) {
+          this.selectedBombIDs = [];
+          this.activeBombID = "";
+        } else if (presetBombs.length > 0 || (presetOverride?.default_bomb_id && validBombIds.has(presetOverride.default_bomb_id))) {
+          const pDef = presetOverride?.default_bomb_id && validBombIds.has(presetOverride.default_bomb_id) ? presetOverride.default_bomb_id : "";
+          this.selectedBombIDs = presetBombs.slice();
+          if (pDef && !this.selectedBombIDs.includes(pDef)) {
+            this.selectedBombIDs.unshift(pDef);
+          }
+          this.activeBombID = pDef || this.selectedBombIDs[0] || "";
+        } else if (savedList.length > 0) {
+          this.selectedBombIDs = savedList.slice();
+          if (savedDef && validBombIds.has(savedDef)) {
+            if (!this.selectedBombIDs.includes(savedDef)) {
+              this.selectedBombIDs.unshift(savedDef);
             }
-            const pickedNames = this.selectedMissileIDs.map((id) => {
-              const found = missiles.find((x) => x.id === id);
-              return found ? found.name_en || found.name_zh || found.id : id;
-            });
-            if (this.els.inputPresetName) {
-              this.els.inputPresetName.value = pickedNames.join(" + ");
-            }
-          });
-          box.appendChild(btn);
+            this.activeBombID = savedDef;
+          } else {
+            this.activeBombID = this.selectedBombIDs[0] || "";
+          }
+        } else if (savedDef && validBombIds.has(savedDef)) {
+          this.selectedBombIDs = [savedDef];
+          this.activeBombID = savedDef;
+        } else if (defBombId && validBombIds.has(defBombId)) {
+          this.selectedBombIDs = [defBombId];
+          this.activeBombID = defBombId;
+        } else {
+          this.selectedBombIDs = [ironBombs[0].bomb_id];
+          this.activeBombID = ironBombs[0].bomb_id;
         }
+        this._renderBombCapsules();
       } catch (_) {
-        box.innerHTML = '<span class="meta-line">读取导弹列表失败</span>';
+        if (box) box.innerHTML = '<span class="meta-line">读取导弹列表失败</span>';
+        if (bombBox) bombBox.innerHTML = '<span class="meta-line">读取铁炸弹列表失败</span>';
       }
     }
 
@@ -949,7 +1196,7 @@
       const modelKey = e.inputModelKey?.value.trim() || "";
       const displayName = e.inputDisplayName?.value.trim() || "";
       const presetId = e.inputPresetId?.value.trim() || "";
-      const presetName = e.inputPresetName?.value.trim() || "";
+      let presetName = e.inputPresetName?.value.trim() || "";
       const manualOpen = Boolean(e.manualFold && e.manualFold.open);
       const innerM = Number(e.inputInnerRadius?.value) || 0;
       const outerM = Number(e.inputOuterRadius?.value) || 0;
@@ -958,9 +1205,16 @@
         this.showToast("请先搜索选择机型或点「带入当前机型」", true);
         return;
       }
-      if (this.selectedMissileIDs.length === 0 && (innerM < 100 || outerM < 100)) {
-        this.showToast("请至少点选一款导弹，或展开「高级微调」填写射程半径（≥100m）", true);
+      if (this.selectedMissileIDs.length === 0 && this.selectedBombIDs.length === 0 && (innerM < 100 || outerM < 100)) {
+        this.showToast("请至少点选一款导弹/铁炸弹，或展开「高级微调」填写射程半径（≥100m）", true);
         return;
+      }
+      if (!presetName && this.selectedBombIDs.length > 0) {
+        const bNames = this.selectedBombIDs.map((id) => {
+          const found = this.loadedIronBombsForModel.find((x) => x.bomb_id === id);
+          return found ? found.name_zh || found.name_en || found.bomb_id : id;
+        });
+        presetName = bNames.join(" + ");
       }
 
       const payload = {
@@ -969,6 +1223,8 @@
         preset_id: presetId,
         preset_name: presetName || "自定义挂载",
         missile_ids: this.selectedMissileIDs.slice(),
+        bomb_ids: this.selectedBombIDs.slice(),
+        default_bomb_id: this.activeBombID || this.selectedBombIDs[0] || "",
       };
       if (manualOpen || this.selectedMissileIDs.length === 0) {
         payload.inner_radius_m = Math.round(innerM);
@@ -989,6 +1245,9 @@
         this.userLibrary = Array.isArray(data.user_library) ? data.user_library : [];
         if (e.inputPresetId) e.inputPresetId.value = "";
         this.renderUserLibrary();
+        if (this.selectedBombIDs.length > 0) {
+          this._applySelectedBombsToVehicle(false);
+        }
         this.showToast("空战挂载已保存到 user_extensions/air_loadouts.json");
       } catch (err) {
         this.showToast(`保存失败: ${err?.message || "网络异常"}`, true);
@@ -1091,10 +1350,14 @@
       const e = this.els;
       if (e.inputModelKey) e.inputModelKey.value = entry.model_key || "";
       if (e.inputDisplayName) e.inputDisplayName.value = entry.display_name || "";
+      if (e.inputAircraftSearch) e.inputAircraftSearch.value = entry.display_name || entry.model_key || "";
       if (e.inputPresetId) e.inputPresetId.value = entry.source === "user" ? preset.id || "" : "";
       if (e.inputPresetName) e.inputPresetName.value = preset.name || "";
       if (e.inputInnerRadius) e.inputInnerRadius.value = String(preset.inner_radius_m || 3500);
       if (e.inputOuterRadius) e.inputOuterRadius.value = String(preset.outer_radius_m || 22000);
+      if (entry.model_key) {
+        this._loadAircraftMissiles(entry.model_key, entry.display_name || entry.model_key, preset);
+      }
     }
 
     renderUserLibrary() {
@@ -1111,7 +1374,8 @@
           row.className = "air-lib-row";
           const info = document.createElement("span");
           info.className = "air-lib-info";
-          info.textContent = `${entry.display_name || entry.model_key} [${pr.name}] · 内 ${fmtRadiusKm(pr.inner_radius_m)} / 外 ${fmtRadiusKm(pr.outer_radius_m)}`;
+          const bombTag = Array.isArray(pr.bomb_ids) && pr.bomb_ids.length > 0 ? ` · ${pr.bomb_ids.length}款铁炸弹` : "";
+          info.textContent = `${entry.display_name || entry.model_key} [${pr.name}] · 内 ${fmtRadiusKm(pr.inner_radius_m)} / 外 ${fmtRadiusKm(pr.outer_radius_m)}${bombTag}`;
           const ops = document.createElement("div");
           ops.className = "air-lib-ops";
           const btnEdit = document.createElement("button");

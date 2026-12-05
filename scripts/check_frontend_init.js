@@ -729,6 +729,173 @@ function createOverlayControllerEnv(searchStr) {
   ovMap.updateLiveState({ status: "standby", in_match: false, objects: [] });
   assert.strictEqual(ovMap._recentPings.length, 0, "Exiting match must clear _recentPings");
   assert.strictEqual(ovMap.waypoint, null, "Exiting match must clear waypoint");
+
+  // Verify slimmed desktop sidebar (no global bomb search/dropdown or duplicate release-delay slider),
+  // unified airLoadoutModal bomb capsules, and FlightHud short bomb badge.
+  const indexHtml = fs.readFileSync(path.join(rootDir, "web", "index.html"), "utf8");
+  assert(!indexHtml.includes('id="selSidebarBomb"'), "index.html must remove legacy global selSidebarBomb");
+  assert(!indexHtml.includes('id="inputSidebarBombSearch"'), "index.html must remove legacy inputSidebarBombSearch");
+  assert(!indexHtml.includes('id="rangeBombDelay"'), "index.html must remove duplicate rangeBombDelay slider");
+  assert(!indexHtml.includes("对地铁炸弹型号请在桌面端"), "airLoadoutModal must remove obsolete iron-bomb hint");
+  assert(indexHtml.includes('id="sidebarBombChips"'), "index.html must include slim sidebarBombChips");
+  assert(indexHtml.includes('id="rangeBombLeadMs"'), "index.html must include unified rangeBombLeadMs");
+  assert(indexHtml.includes("空战机型与挂载数据管理"), "airLoadoutModal must update title to 空战机型与挂载数据管理");
+  assert(indexHtml.includes('id="airAircraftBombsBox"'), "airLoadoutModal must include airAircraftBombsBox");
+  assert(indexHtml.includes('id="btnAirApplyBombsNow"'), "airLoadoutModal must include btnAirApplyBombsNow");
+
+  // Instantiate WTAirLoadoutModal and verify per-aircraft iron bomb capsules, multi-select + star sync, and empty-state prompt
+  {
+    const mById = new Map();
+    const mIds = [
+      "airLoadoutModal",
+      "btnOpenAirLoadoutModal",
+      "btnCloseAirLoadoutModal",
+      "btnCloseAirLoadoutFooter",
+      "airLoadoutCurrentBadge",
+      "airPresetQuickBar",
+      "inputAirAircraftSearch",
+      "airAircraftSearchResults",
+      "airAircraftMissilesBox",
+      "lblAirSelectedSpec",
+      "airAircraftBombsBox",
+      "lblAirSelectedBombs",
+      "btnAirApplyBombsNow",
+      "airManualOverrideFold",
+      "inputAirModelKey",
+      "inputAirDisplayName",
+      "inputAirPresetId",
+      "inputAirPresetName",
+      "inputAirInnerRadius",
+      "inputAirOuterRadius",
+      "btnAirUseCurrentModel",
+      "btnSaveAirPreset",
+      "airVisionDropZone",
+      "inputAirVisionFile",
+      "btnPickAirVisionFile",
+      "lblAirVisionStatus",
+      "btnAirJumpToAiHub",
+      "airUserLibraryList",
+      "inputAirBuiltinSearch",
+      "btnAirBuiltinSearch",
+      "btnAirBuiltinClear",
+      "airBuiltinNationChips",
+      "airBuiltinLibraryList",
+      "btnExportAirLoadouts",
+      "btnImportAirLoadouts",
+      "inputAirImportFile",
+    ];
+    for (const id of mIds) {
+      mById.set(id, createDomElementStub(id.startsWith("input") ? "input" : id.startsWith("btn") ? "button" : "div", id));
+    }
+    const patches = [];
+    const modalEnv = {
+      console,
+      Math,
+      Date,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      Set,
+      Map,
+      JSON,
+      encodeURIComponent,
+      setTimeout,
+      clearTimeout,
+      fetch: async (url) => {
+        if (url === "/api/air/loadouts") {
+          return { ok: true, json: async () => ({ user_library: [], builtin_library: [] }) };
+        }
+        if (url.includes("/api/offline/aircraft?model=fa_18c_late")) {
+          return {
+            ok: true,
+            json: async () => ({
+              model: "fa_18c_late",
+              spec: { model_key: "fa_18c_late", name_zh: "F/A-18C 后期型", br_rb: 14.0 },
+              missiles: [{ id: "us_aim_120c_5", name_en: "AIM-120C-5", guidance_type: "ARH", sl_m09_head_r_max_m: 38000 }],
+              iron_bombs: [
+                { bomb_id: "us_2000lb_mk_84_ldgp", name_zh: "MK84 2000 lb", name_en: "MK84 2000 lb", category: "conventional", mass_kg: 893.6, caliber_m: 0.457, length_m: 3.848 },
+                { bomb_id: "us_500lb_mk_82_ldgp", name_zh: "MK82 500 lb", name_en: "MK82 500 lb", category: "conventional", mass_kg: 240.9, caliber_m: 0.273, length_m: 2.207 },
+                { bomb_id: "us_500lb_mk_82_ldgp_snakeye", name_zh: "Mk 82 Snakeye", name_en: "Mk 82 Snakeye", category: "retarded", mass_kg: 254.0, brake_cx_k: 120 },
+              ],
+              default_bomb_id: "us_2000lb_mk_84_ldgp",
+            }),
+          };
+        }
+        if (url.includes("/api/offline/aircraft?model=fa_18c_finland")) {
+          return {
+            ok: true,
+            json: async () => ({
+              model: "fa_18c_finland",
+              spec: { model_key: "fa_18c_finland", name_zh: "F-18C (芬兰)", br_rb: 14.0 },
+              missiles: [],
+              iron_bombs: [],
+              default_bomb_id: "",
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      },
+      document: {
+        getElementById: (id) => mById.get(id) || null,
+        createElement: (tag) => createDomElementStub(tag, ""),
+        addEventListener: () => {},
+      },
+    };
+    modalEnv.window = modalEnv;
+    modalEnv.window.addEventListener = () => {};
+    modalEnv.globalThis = modalEnv;
+    const mCtx = vm.createContext(modalEnv);
+    const alPath = path.join(jsDir, "air_loadout.js");
+    vm.runInContext(fs.readFileSync(alPath, "utf8"), mCtx, { filename: alPath });
+
+    const modal = new modalEnv.WTAirLoadoutModal({
+      uiStateSync: { patch: (p) => patches.push(p) },
+      showToast: () => {},
+    });
+    modal._loadAircraftMissiles("fa_18c_late", "F/A-18C 后期型").then(() => {
+      const chips = mById.get("airAircraftBombsBox").children;
+      assert.strictEqual(chips.length, 3, "F/A-18C Late must render exactly 3 iron bomb capsules");
+      // Click Mk 82 capsule (multi-select) then click its star to promote as primary RK4 bomb
+      chips[1].dispatchEvent({ type: "click" });
+      assert(modal.selectedBombIDs.includes("us_500lb_mk_82_ldgp"), "Clicking bomb capsule must toggle multi-select");
+      chips[1].children[1].dispatchEvent({ type: "click" });
+      assert.strictEqual(modal.activeBombID, "us_500lb_mk_82_ldgp", "Clicking star must set active primary RK4 bomb");
+      const lastPatch = patches[patches.length - 1];
+      assert.strictEqual(lastPatch.bombing_bomb_by_vehicle.fa_18c_late, "us_500lb_mk_82_ldgp");
+      assert.strictEqual(
+        JSON.stringify(lastPatch.bombing_bombs_by_vehicle.fa_18c_late),
+        JSON.stringify(["us_2000lb_mk_84_ldgp", "us_500lb_mk_82_ldgp"])
+      );
+
+      return modal._loadAircraftMissiles("fa_18c_finland", "F-18C (芬兰)");
+    }).then(() => {
+      assert(mById.get("airAircraftBombsBox").innerHTML.includes("该机型无铁炸弹挂载"), "Pure fighter must show empty iron-bomb hint");
+      assert.strictEqual(mById.get("btnAirApplyBombsNow").disabled, true, "Apply button must be disabled when aircraft has no iron bombs");
+    }).catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+  }
+
+  hud.update(
+    {
+      status: "active",
+      in_match: true,
+      lifecycle: { sub_mode: "air" },
+      telemetry: { valid: true, vehicle_type: "fa_18c_late", ias_kmh: 950, altitude_m: 5000 },
+      bombing_guidance: {
+        ...sharedGuidance,
+        bomb_id: "us_2000lb_mk_84_ldgp",
+        bomb_name: "MK84 2000 lb",
+        bomb_short_tag: "Mk84",
+      },
+    },
+    { isCasMode: true }
+  );
+  assert(hudEl.innerHTML.includes("[Mk84]"), "FlightHud must display [Mk84] short tag");
+  assert(!/<(?:select|input)\b/i.test(hudEl.innerHTML), "FlightHud must stay free of heavy form controls");
 }
 
 console.log("check_frontend_init: ALL CHECKS PASSED");

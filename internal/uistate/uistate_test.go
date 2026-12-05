@@ -2,8 +2,10 @@ package uistate
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
@@ -281,7 +283,7 @@ func Test3D3FieldsDefaultsClampAndPersistence(t *testing.T) {
 	st := NewStore(dir, DefaultUIState())
 	snap := st.Snapshot()
 	if snap.PullupAlertMode != "combat" || snap.PullupMarginSec != 1.1 ||
-		snap.BombingReleaseDelaySec != 0.25 || !snap.BombingFollowInGameMarker ||
+		snap.BombingReleaseDelaySec != 0.0 || !snap.BombingFollowInGameMarker ||
 		snap.GroundCompassMode != "tape" {
 		t.Fatalf("unexpected 3D-3 legacy defaults: %+v", snap)
 	}
@@ -352,5 +354,141 @@ func Test3D4FieldsDefaultsZeroNegativeMarginAndPersistence(t *testing.T) {
 	if reloaded.PullupMarginSec != -0.3 || reloaded.FlightPhysicsMode != "ab" || reloaded.StructuralWarnEnabled ||
 		reloaded.BombingFuzeDelaySec != 1.5 || reloaded.BombingReleaseKey != "B" || reloaded.BombingSeriesKey != "N" {
 		t.Fatalf("reloaded 3D-4 state mismatch: %+v", reloaded)
+	}
+}
+
+func TestBombingReleaseLeadMsDefaultsClampStepAndZeroPersistence(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `{"version": 8, "bombing_guide_enabled": true}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	if got := st.Snapshot().BombingReleaseLeadMs; got != 180 {
+		t.Fatalf("expected legacy json to inherit default bombing_release_lead_ms=180, got %d", got)
+	}
+
+	upStep, chStep, err := st.Patch(map[string]any{"bombing_release_lead_ms": 214}, "pc")
+	if err != nil || !chStep || upStep.BombingReleaseLeadMs != 210 {
+		t.Fatalf("expected step-10 rounding 214->210, got %d changed=%v err=%v", upStep.BombingReleaseLeadMs, chStep, err)
+	}
+
+	upMax, chMax, err := st.Patch(map[string]any{"bombing_release_lead_ms": 999}, "pc")
+	if err != nil || !chMax || upMax.BombingReleaseLeadMs != 500 {
+		t.Fatalf("expected clamp 999->500, got %d changed=%v err=%v", upMax.BombingReleaseLeadMs, chMax, err)
+	}
+
+	upMin, chMin, err := st.Patch(map[string]any{"bombing_release_lead_ms": -50}, "pc")
+	if err != nil || !chMin || upMin.BombingReleaseLeadMs != 0 {
+		t.Fatalf("expected clamp -50->0, got %d changed=%v err=%v", upMin.BombingReleaseLeadMs, chMin, err)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.BombingReleaseLeadMs != 0 {
+		t.Fatalf("expected explicit 0ms to persist across reload, got %d", reloaded.BombingReleaseLeadMs)
+	}
+}
+
+func TestBombingBombByVehiclePersistenceAndConcurrency(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `{"version": 9, "bombing_guide_enabled": true}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	if st.Snapshot().BombingBombByVehicle == nil {
+		t.Fatalf("expected non-nil BombingBombByVehicle map on legacy load")
+	}
+
+	up, ch, err := st.Patch(map[string]any{
+		"bombing_bomb_by_vehicle": map[string]any{
+			"FA-18C Late": "US_1000LB_MK_83_LDGP",
+			"su-25":       "su_fab500",
+		},
+	}, "pc-web")
+	if err != nil || !ch {
+		t.Fatalf("patch bombing_bomb_by_vehicle failed: changed=%v err=%v", ch, err)
+	}
+	if up.BombingBombByVehicle["fa_18c_late"] != "us_1000lb_mk_83_ldgp" || up.BombingBombByVehicle["su_25"] != "su_fab500" {
+		t.Fatalf("unexpected normalized bombing_bomb_by_vehicle: %+v", up.BombingBombByVehicle)
+	}
+
+	// Mutating returned snapshot map must not affect store internal state
+	up.BombingBombByVehicle["fa_18c_late"] = "mutated_outside"
+	if got := st.Snapshot().BombingBombByVehicle["fa_18c_late"]; got != "us_1000lb_mk_83_ldgp" {
+		t.Fatalf("expected deep-copied map, store was mutated to %q", got)
+	}
+
+	// Clear single vehicle entry with empty string
+	up2, ch2, err := st.Patch(map[string]any{
+		"bombing_bomb_by_vehicle": map[string]any{
+			"su_25": "",
+		},
+	}, "pc-web")
+	if err != nil || !ch2 {
+		t.Fatalf("clear single vehicle entry failed: changed=%v err=%v", ch2, err)
+	}
+	if _, exists := up2.BombingBombByVehicle["su_25"]; exists {
+		t.Fatalf("expected su_25 deleted from bombing_bomb_by_vehicle")
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.BombingBombByVehicle["fa_18c_late"] != "us_1000lb_mk_83_ldgp" {
+		t.Fatalf("expected reloaded bombing_bomb_by_vehicle preserved, got %+v", reloaded.BombingBombByVehicle)
+	}
+
+	// Concurrent read/write stress test (16 readers + 8 writers)
+	var wg sync.WaitGroup
+	for r := 0; r < 16; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 40; i++ {
+				snap := st.Snapshot()
+				_ = snap.BombingBombByVehicle["fa_18c_late"]
+				_ = st.SnapshotJSON()
+			}
+		}()
+	}
+	for w := 0; w < 8; w++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				_, _, _ = st.Patch(map[string]any{
+					"bombing_bomb_by_vehicle": map[string]any{
+						fmt.Sprintf("veh_%d", id): fmt.Sprintf("bomb_%d", i),
+					},
+				}, "stress")
+			}
+		}(w)
+	}
+	wg.Wait()
+}
+
+func TestBombingBombsByVehiclePersistence(t *testing.T) {
+	dir := t.TempDir()
+	st := NewStore(dir, DefaultUIState())
+	up, changed, err := st.Patch(map[string]any{
+		"bombing_bomb_by_vehicle": map[string]any{
+			"F/A-18C Late": "us_2000lb_mk_84_ldgp",
+		},
+		"bombing_bombs_by_vehicle": map[string]any{
+			"F/A-18C Late": []any{"us_2000lb_mk_84_ldgp", "us_500lb_mk_82_ldgp", "US_2000LB_MK_84_LDGP"},
+		},
+	}, "pc")
+	if err != nil || !changed {
+		t.Fatalf("patch bombing_bombs_by_vehicle failed: changed=%v err=%v", changed, err)
+	}
+	got := up.BombingBombsByVehicle["f_a_18c_late"]
+	if len(got) != 2 || got[0] != "us_2000lb_mk_84_ldgp" || got[1] != "us_500lb_mk_82_ldgp" {
+		t.Fatalf("expected normalized deduplicated bombing_bombs_by_vehicle, got %v", got)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if len(reloaded.BombingBombsByVehicle["f_a_18c_late"]) != 2 {
+		t.Fatalf("expected persisted bombing_bombs_by_vehicle, got %+v", reloaded.BombingBombsByVehicle)
 	}
 }

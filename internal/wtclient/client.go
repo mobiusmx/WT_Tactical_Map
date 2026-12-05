@@ -677,6 +677,18 @@ func (c *Client) SetBombingConfigProvider(fn func() BombingConfig) {
 	c.mu.Unlock()
 }
 
+func (c *Client) SetBombDropLogPath(path string) {
+	if c != nil && c.bombing != nil {
+		c.bombing.SetDropLogPath(path)
+	}
+}
+
+func (c *Client) CloseBombDropLog() {
+	if c != nil && c.bombing != nil {
+		c.bombing.CloseDropLog()
+	}
+}
+
 func (c *Client) SetFlightConfigProvider(fn func() FlightConfig) {
 	c.mu.Lock()
 	c.flightCfgFn = fn

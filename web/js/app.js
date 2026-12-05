@@ -125,8 +125,13 @@
   const selPullupAlertMode = document.getElementById("selPullupAlertMode");
   const rangePullupMargin = document.getElementById("rangePullupMargin");
   const lblPullupMargin = document.getElementById("lblPullupMargin");
-  const rangeBombDelay = document.getElementById("rangeBombDelay");
-  const lblBombDelay = document.getElementById("lblBombDelay");
+  const rangeBombLeadMs = document.getElementById("rangeBombLeadMs");
+  const numBombLeadMs = document.getElementById("numBombLeadMs");
+  const lblBombLeadMs = document.getElementById("lblBombLeadMs");
+  const sidebarBombChips = document.getElementById("sidebarBombChips");
+  const lblSidebarBombModel = document.getElementById("lblSidebarBombModel");
+  const btnSidebarConfigBombs = document.getElementById("btnSidebarConfigBombs");
+  const lblSidebarBombSpec = document.getElementById("lblSidebarBombSpec");
   const selBombFuzeDelay = document.getElementById("selBombFuzeDelay");
   const selBombReleaseKey = document.getElementById("selBombReleaseKey");
   const selBombSeriesKey = document.getElementById("selBombSeriesKey");
@@ -928,13 +933,26 @@
     if (typeof st.flight_physics_mode === "string" && selFlightPhysicsMode) {
       selFlightPhysicsMode.value = st.flight_physics_mode;
     }
-    if (typeof st.bombing_release_delay_sec === "number") {
-      const bd = Math.min(1.0, Math.max(-0.2, Number(st.bombing_release_delay_sec)));
-      if (rangeBombDelay && document.activeElement !== rangeBombDelay) {
-        rangeBombDelay.value = String(bd);
+    if (typeof st.bombing_release_lead_ms === "number" && Number.isFinite(st.bombing_release_lead_ms)) {
+      const leadMs = Math.round(Math.min(500, Math.max(0, Number(st.bombing_release_lead_ms))) / 10) * 10;
+      if (rangeBombLeadMs && document.activeElement !== rangeBombLeadMs) {
+        rangeBombLeadMs.value = String(leadMs);
       }
-      if (lblBombDelay) lblBombDelay.textContent = `${bd >= 0 ? "" : ""}${bd.toFixed(2)}s`;
+      if (numBombLeadMs && document.activeElement !== numBombLeadMs) {
+        numBombLeadMs.value = String(leadMs);
+      }
+      if (lblBombLeadMs) lblBombLeadMs.textContent = `${leadMs}ms`;
     }
+    if (typeof st.bombing_selected_bomb_id === "string") {
+      sidebarBombState.selectedBombId = st.bombing_selected_bomb_id;
+    }
+    if (st.bombing_bomb_by_vehicle && typeof st.bombing_bomb_by_vehicle === "object") {
+      sidebarBombState.bombByVehicle = { ...st.bombing_bomb_by_vehicle };
+    }
+    if (st.bombing_bombs_by_vehicle && typeof st.bombing_bombs_by_vehicle === "object") {
+      sidebarBombState.bombsByVehicle = { ...st.bombing_bombs_by_vehicle };
+    }
+    renderSidebarBombSelector();
     if (typeof st.bombing_fuze_delay_sec === "number" && selBombFuzeDelay) {
       selBombFuzeDelay.value = String(st.bombing_fuze_delay_sec);
     }
@@ -2214,6 +2232,34 @@
     }
     overlayController?.onLiveState(live);
     airLoadoutModal?.onLiveState(live);
+    const liveLc = live && live.lifecycle ? live.lifecycle : null;
+    const isFixedWing = Boolean(
+      live &&
+        live.status === "active" &&
+        liveLc &&
+        liveLc.sub_mode === "air" &&
+        !liveLc.is_uav
+    );
+    const liveVeh = live && live.telemetry && typeof live.telemetry.vehicle_type === "string" ? live.telemetry.vehicle_type.trim() : "";
+    const envDisp = live && live.air_envelope && live.air_envelope.display_name ? live.air_envelope.display_name : "";
+    if (isFixedWing && liveVeh) {
+      sidebarBombState.isFixedWing = true;
+      if (envDisp) sidebarBombState.aircraftName = envDisp;
+      if (liveVeh !== sidebarBombState.modelRaw) {
+        refreshSidebarBombsForModel(liveVeh);
+      } else {
+        renderSidebarBombSelector();
+      }
+    } else if (sidebarBombState.isFixedWing || sidebarBombState.modelRaw !== "") {
+      sidebarBombState.isFixedWing = false;
+      sidebarBombState.modelRaw = "";
+      sidebarBombState.modelKey = "";
+      sidebarBombState.aircraftName = "";
+      sidebarBombState.ironRecommended = [];
+      sidebarBombState.defaultBombId = "";
+      sidebarBombState.lastSig = "";
+      renderSidebarBombSelector();
+    }
     if (spatialAudio) {
       spatialAudio.setOverlayRunning(Boolean(live?.overlay?.running));
       refreshAudioOutputStatus();
@@ -3419,18 +3465,229 @@
     });
   }
 
-  if (rangeBombDelay) {
-    rangeBombDelay.addEventListener("input", () => {
-      const raw = Number(rangeBombDelay.value);
-      const v = Number.isFinite(raw) ? Math.min(1.0, Math.max(-0.2, raw)) : 0;
-      if (lblBombDelay) lblBombDelay.textContent = `${v.toFixed(2)}s`;
+  let bombLeadPatchTimer = 0;
+  function normalizeBombLeadMs(raw) {
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return 180;
+    return Math.round(Math.min(500, Math.max(0, n)) / 10) * 10;
+  }
+  function applyBombLeadUI(ms, immediatePatch) {
+    const v = normalizeBombLeadMs(ms);
+    if (rangeBombLeadMs && document.activeElement !== rangeBombLeadMs) rangeBombLeadMs.value = String(v);
+    if (numBombLeadMs && document.activeElement !== numBombLeadMs) numBombLeadMs.value = String(v);
+    if (lblBombLeadMs) lblBombLeadMs.textContent = `${v}ms`;
+    if (immediatePatch) {
+      if (bombLeadPatchTimer) {
+        clearTimeout(bombLeadPatchTimer);
+        bombLeadPatchTimer = 0;
+      }
+      uiStateSync?.patch({ bombing_release_lead_ms: v });
+    } else {
+      if (bombLeadPatchTimer) clearTimeout(bombLeadPatchTimer);
+      bombLeadPatchTimer = setTimeout(() => {
+        bombLeadPatchTimer = 0;
+        uiStateSync?.patch({ bombing_release_lead_ms: v });
+      }, 80);
+    }
+  }
+  if (rangeBombLeadMs) {
+    rangeBombLeadMs.addEventListener("input", () => {
+      if (numBombLeadMs) numBombLeadMs.value = String(normalizeBombLeadMs(rangeBombLeadMs.value));
+      applyBombLeadUI(rangeBombLeadMs.value, false);
     });
-    rangeBombDelay.addEventListener("change", () => {
-      const raw = Number(rangeBombDelay.value);
-      const v = Number.isFinite(raw) ? Math.min(1.0, Math.max(-0.2, raw)) : 0;
-      uiStateSync?.patch({ bombing_release_delay_sec: v });
+    rangeBombLeadMs.addEventListener("change", () => {
+      applyBombLeadUI(rangeBombLeadMs.value, true);
     });
   }
+  if (numBombLeadMs) {
+    numBombLeadMs.addEventListener("input", () => {
+      const n = Number(numBombLeadMs.value);
+      if (Number.isFinite(n) && n >= 0 && n <= 500) {
+        const v = normalizeBombLeadMs(n);
+        if (rangeBombLeadMs) rangeBombLeadMs.value = String(v);
+        if (lblBombLeadMs) lblBombLeadMs.textContent = `${v}ms`;
+        if (bombLeadPatchTimer) clearTimeout(bombLeadPatchTimer);
+        bombLeadPatchTimer = setTimeout(() => {
+          bombLeadPatchTimer = 0;
+          uiStateSync?.patch({ bombing_release_lead_ms: v });
+        }, 120);
+      }
+    });
+    numBombLeadMs.addEventListener("change", () => {
+      const v = normalizeBombLeadMs(numBombLeadMs.value);
+      numBombLeadMs.value = String(v);
+      applyBombLeadUI(v, true);
+    });
+  }
+
+  const sidebarBombState = {
+    isFixedWing: false,
+    modelRaw: "",
+    modelKey: "",
+    aircraftName: "",
+    ironRecommended: [],
+    defaultBombId: "",
+    bombByVehicle: {},
+    bombsByVehicle: {},
+    selectedBombId: "",
+    loaded: false,
+    fetchSeq: 0,
+    lastSig: "",
+  };
+
+  function bombDragTypeLabel(b) {
+    if (!b) return "常规";
+    if (b.category === "retarded" || (typeof b.brake_cx_k === "number" && b.brake_cx_k >= 1)) return "高阻";
+    if (b.category === "guided") return "制导";
+    const fin = b.caliber_m > 0 && b.length_m > 0 ? b.length_m / b.caliber_m : 0;
+    const idLow = String(b.bomb_id || "").toLowerCase();
+    if (fin >= 6.5 || idLow.includes("ldgp") || idLow.includes("mk_82") || idLow.includes("mk_83") || idLow.includes("mk_84")) {
+      return "低阻";
+    }
+    return "常规";
+  }
+
+  function formatSidebarBombChipLabel(b) {
+    const dragTag = bombDragTypeLabel(b);
+    let nm = String(b.name_zh || b.name_en || b.bomb_id || "").trim();
+    if (/^MK(\d+)/i.test(nm)) nm = nm.replace(/^MK(\d+)/i, "Mk $1");
+    const lbMatch = nm.match(/\b(\d{3,5}\s*lb)\b/i);
+    if (lbMatch) {
+      const base = nm.replace(lbMatch[0], "").trim();
+      return `[${dragTag}] ${base} · ${lbMatch[1].replace(/\s+/g, "").toLowerCase()}`;
+    }
+    if (b.category === "retarded" || (typeof b.mass_kg === "number" && /\d+\s*kg/i.test(nm))) {
+      return `[${dragTag}] ${nm}`;
+    }
+    const wt = typeof b.mass_kg === "number" && b.mass_kg > 0 ? ` · ${Math.round(b.mass_kg)}kg` : "";
+    return `[${dragTag}] ${nm}${wt}`;
+  }
+
+  function resolveActiveSidebarBombId() {
+    const mk = sidebarBombState.modelKey;
+    const byVeh = mk && sidebarBombState.bombByVehicle ? sidebarBombState.bombByVehicle[mk] || "" : "";
+    return byVeh || sidebarBombState.selectedBombId || sidebarBombState.defaultBombId || "";
+  }
+
+  function findBombById(id) {
+    if (!id) return null;
+    for (const b of sidebarBombState.ironRecommended) {
+      if (b.bomb_id === id) return b;
+    }
+    return null;
+  }
+
+  function renderSidebarBombSelector() {
+    if (!sidebarBombChips) return;
+    const mk = sidebarBombState.modelKey;
+    if (!sidebarBombState.isFixedWing || !mk) {
+      if (lblSidebarBombModel) {
+        lblSidebarBombModel.textContent = "未驾驶战机";
+        lblSidebarBombModel.className = "badge badge-muted";
+      }
+      if (sidebarBombState.lastSig !== "standby") {
+        sidebarBombState.lastSig = "standby";
+        sidebarBombChips.innerHTML = "";
+      }
+      if (lblSidebarBombSpec) {
+        lblSidebarBombSpec.textContent = "未驾驶战机 · 点下方「空战机型与挂载数据管理」按机型配置";
+      }
+      return;
+    }
+
+    if (lblSidebarBombModel) {
+      lblSidebarBombModel.textContent = sidebarBombState.aircraftName || mk;
+      lblSidebarBombModel.className = "badge badge-cyan";
+    }
+
+    const recList = sidebarBombState.ironRecommended || [];
+    const pinnedIds = Array.isArray(sidebarBombState.bombsByVehicle?.[mk]) ? sidebarBombState.bombsByVehicle[mk] : [];
+    const activeId = resolveActiveSidebarBombId();
+    const byId = new Map(recList.map((b) => [b.bomb_id, b]));
+
+    let quickBombs = [];
+    if (pinnedIds.length >= 2) {
+      quickBombs = pinnedIds.map((id) => byId.get(id)).filter(Boolean).slice(0, 6);
+    } else if (pinnedIds.length === 1) {
+      const first = byId.get(pinnedIds[0]);
+      if (first) quickBombs.push(first);
+      for (const b of recList) {
+        if (b.bomb_id !== pinnedIds[0] && quickBombs.length < 6) {
+          quickBombs.push(b);
+        }
+      }
+    } else {
+      quickBombs = recList.slice(0, 6);
+    }
+
+    const sig = `air|${mk}|${activeId}|${quickBombs.map((b) => b.bomb_id).join(",")}|${sidebarBombState.loaded ? 1 : 0}`;
+    if (sig !== sidebarBombState.lastSig) {
+      sidebarBombState.lastSig = sig;
+      sidebarBombChips.innerHTML = "";
+      if (!sidebarBombState.loaded) {
+        sidebarBombChips.innerHTML = '<span class="meta-line">正在读取本机铁炸弹…</span>';
+      } else if (quickBombs.length === 0) {
+        sidebarBombChips.innerHTML = '<span class="meta-line">当前机型无铁炸弹挂载</span>';
+      } else {
+        for (const b of quickBombs) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "sidebar-bomb-chip" + (b.bomb_id === activeId ? " active" : "");
+          btn.textContent = formatSidebarBombChipLabel(b);
+          btn.title = `${b.name_zh || b.name_en || b.bomb_id} (${Math.round(b.mass_kg || 0)}kg · ${bombDragTypeLabel(b)})`;
+          btn.addEventListener("click", () => {
+            uiStateSync?.patch({
+              bombing_bomb_by_vehicle: { [mk]: b.bomb_id },
+              bombing_selected_bomb_id: "",
+            });
+          });
+          sidebarBombChips.appendChild(btn);
+        }
+      }
+    }
+
+    if (lblSidebarBombSpec) {
+      if (recList.length === 0 && sidebarBombState.loaded) {
+        lblSidebarBombSpec.textContent = "该机型无合法铁炸弹（纯制空/仅制导）";
+      } else {
+        const spec = findBombById(activeId) || recList[0] || null;
+        const isVehMem = Boolean(mk && sidebarBombState.bombByVehicle && sidebarBombState.bombByVehicle[mk]);
+        const srcTag = isVehMem ? "本机记忆" : "机型默认";
+        if (spec) {
+          const cxStr = typeof spec.drag_cx === "number" ? ` · Cx ${spec.drag_cx}` : "";
+          lblSidebarBombSpec.textContent = `[${srcTag}] ${spec.name_zh || spec.name_en || spec.bomb_id} · ${Math.round(spec.mass_kg)}kg · ${bombDragTypeLabel(spec)}${cxStr}`;
+        } else {
+          lblSidebarBombSpec.textContent = "请点选上方本机炸弹或打开挂载管理";
+        }
+      }
+    }
+  }
+
+  async function refreshSidebarBombsForModel(modelRaw) {
+    const m = String(modelRaw || "").trim();
+    sidebarBombState.modelRaw = m;
+    if (!m) return;
+    sidebarBombState.loaded = false;
+    const seq = ++sidebarBombState.fetchSeq;
+    try {
+      const res = await fetch(`/api/offline/bombs?model=${encodeURIComponent(m)}`, { cache: "no-store" });
+      if (!res.ok || seq !== sidebarBombState.fetchSeq) return;
+      const data = await res.json();
+      if (seq !== sidebarBombState.fetchSeq) return;
+      sidebarBombState.modelKey = data.current_model_key || "";
+      if (data.aircraft_name) sidebarBombState.aircraftName = data.aircraft_name;
+      sidebarBombState.ironRecommended = Array.isArray(data.iron_recommended) ? data.iron_recommended : [];
+      sidebarBombState.defaultBombId = data.default_bomb_id || "";
+      sidebarBombState.loaded = true;
+      sidebarBombState.lastSig = "";
+      renderSidebarBombSelector();
+    } catch (_) {}
+  }
+
+  btnSidebarConfigBombs?.addEventListener("click", () => {
+    airLoadoutModal?.open();
+  });
+  renderSidebarBombSelector();
 
   if (selBombFuzeDelay) {
     selBombFuzeDelay.addEventListener("change", () => {

@@ -26,10 +26,12 @@ const (
 type BombingConfig struct {
 	Enabled            bool
 	SelectedBombID     string
+	BombByVehicle      map[string]string
 	ManualTargetX      *float64
 	ManualTargetY      *float64
 	ShowCasCorridors   bool
 	ReleaseDelaySec    float64
+	ReleaseLeadMs      *int
 	FuzeDelaySec       float64
 	FollowInGameMarker bool
 }
@@ -57,6 +59,9 @@ type BombingGuidance struct {
 	Valid                bool     `json:"valid"`
 	BombID               string   `json:"bomb_id"`
 	BombName             string   `json:"bomb_name"`
+	BombShortTag         string   `json:"bomb_short_tag,omitempty"`
+	BombMassKg           float64  `json:"bomb_mass_kg,omitempty"`
+	BombDragLabel        string   `json:"bomb_drag_label,omitempty"`
 	BombCategory         string   `json:"bomb_category"`
 	IsRetarded           bool     `json:"is_retarded"`
 	DropRangeM           float64  `json:"drop_range_m"`
@@ -96,6 +101,8 @@ type BombingGuidance struct {
 	SweepMode            bool     `json:"sweep_mode"`
 	SweepRemainM         *float64 `json:"sweep_remain_m,omitempty"`
 	SystemLatencyMs      int      `json:"system_latency_ms,omitempty"`
+	ReleaseLeadMs        int      `json:"release_lead_ms"`
+	SmoothLongAccelMps2  float64  `json:"smooth_long_accel_mps2,omitempty"`
 	RollLevelCue         string   `json:"roll_level_cue,omitempty"`
 	TurnRateDegS         *float64 `json:"turn_rate_deg_s,omitempty"`
 	PredictedTrackDeg    *float64 `json:"predicted_track_deg,omitempty"`
@@ -197,6 +204,12 @@ type BombingTracker struct {
 	lastDropRangeM    float64
 	hasLastDropR      bool
 	dropRangeRate     float64
+	prevHorizMps      float64
+	hasPrevHorizMps   bool
+	smoothLongAccel   float64
+	prevTasMps        float64
+	hasPrevTasMps     bool
+	smoothTasAccel    float64
 	lockedBaseX       float64
 	lockedBaseY       float64
 	hasLockedBase     bool
@@ -211,6 +224,7 @@ type BombingTracker struct {
 	hasLastBounds     bool
 	nextDropID        int
 	activeDrops       []ActiveBombDrop
+	dropLogger        *BombDropLogger
 }
 
 func NewBombingTracker() *BombingTracker {
@@ -241,6 +255,12 @@ func (bt *BombingTracker) resetMatchStateLocked() {
 	bt.lastDropRangeM = 0
 	bt.hasLastDropR = false
 	bt.dropRangeRate = 0
+	bt.prevHorizMps = 0
+	bt.hasPrevHorizMps = false
+	bt.smoothLongAccel = 0
+	bt.prevTasMps = 0
+	bt.hasPrevTasMps = false
+	bt.smoothTasAccel = 0
 	bt.lockedBaseX = 0
 	bt.lockedBaseY = 0
 	bt.hasLockedBase = false
@@ -261,6 +281,38 @@ func (bt *BombingTracker) Reset() {
 	defer bt.mu.Unlock()
 	bt.lastMatchID = ""
 	bt.resetMatchStateLocked()
+}
+
+// SetDropLogPath enables asynchronous JSONL bomb drop black-box logging to path.
+func (bt *BombingTracker) SetDropLogPath(path string) {
+	if bt == nil {
+		return
+	}
+	bt.mu.Lock()
+	old := bt.dropLogger
+	if path != "" {
+		bt.dropLogger = NewBombDropLogger(path)
+	} else {
+		bt.dropLogger = nil
+	}
+	bt.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
+}
+
+// CloseDropLog flushes and closes the bomb drop black-box logger.
+func (bt *BombingTracker) CloseDropLog() {
+	if bt == nil {
+		return
+	}
+	bt.mu.Lock()
+	old := bt.dropLogger
+	bt.dropLogger = nil
+	bt.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
 }
 
 // BombingEvalInput aggregates live telemetry, map context, and user config.
@@ -456,8 +508,91 @@ func defaultFallbackBombSpec() offlinedata.BombSpec {
 	}
 }
 
-func selectBombSpec(store *offlinedata.Store, vehType, preferredID string) offlinedata.BombSpec {
+func bombDragLabel(spec offlinedata.BombSpec) string {
+	if strings.EqualFold(spec.Category, "retarded") || (spec.BrakeCxK != nil && *spec.BrakeCxK >= 1.0) {
+		return "高阻"
+	}
+	if strings.EqualFold(spec.Category, "guided") {
+		return "制导"
+	}
+	cal := spec.CaliberM
+	if cal > 0 && spec.LengthM > 0 && (spec.LengthM/cal) >= 6.5 {
+		return "低阻"
+	}
+	low := strings.ToLower(spec.BombID + " " + spec.NameEn)
+	if strings.Contains(low, "ldgp") || strings.Contains(low, "mk_82") || strings.Contains(low, "mk_83") || strings.Contains(low, "mk_84") {
+		return "低阻"
+	}
+	return "常规"
+}
+
+func formatBombShortTag(spec offlinedata.BombSpec) string {
+	idLow := strings.ToLower(spec.BombID)
+	nameLow := strings.ToLower(spec.NameEn + " " + spec.NameZh)
+	isRet := strings.EqualFold(spec.Category, "retarded") || (spec.BrakeCxK != nil && *spec.BrakeCxK >= 1.0)
+	var tag string
+	switch {
+	case strings.Contains(idLow, "mk_84") || strings.Contains(idLow, "mk84") || strings.Contains(nameLow, "mk84"):
+		tag = "Mk84"
+	case strings.Contains(idLow, "mk_83") || strings.Contains(idLow, "mk83") || strings.Contains(nameLow, "mk83"):
+		tag = "Mk83"
+	case strings.Contains(idLow, "mk_82") || strings.Contains(idLow, "mk82") || strings.Contains(nameLow, "mk82"):
+		tag = "Mk82"
+	case strings.Contains(idLow, "anm65") || strings.Contains(idLow, "an_m65"):
+		tag = "AN-M65"
+	case strings.Contains(idLow, "anm64") || strings.Contains(idLow, "an_m64"):
+		tag = "AN-M64"
+	case strings.Contains(idLow, "fab_500") || strings.Contains(idLow, "fab500"):
+		tag = "FAB-500"
+	case strings.Contains(idLow, "fab_250") || strings.Contains(idLow, "fab250"):
+		tag = "FAB-250"
+	case strings.Contains(idLow, "sc_500") || strings.Contains(idLow, "sc500"):
+		tag = "SC500"
+	case strings.Contains(idLow, "sc_250") || strings.Contains(idLow, "sc250"):
+		tag = "SC250"
+	default:
+		base := strings.TrimSpace(spec.NameEn)
+		if base == "" {
+			base = strings.TrimSpace(spec.NameZh)
+		}
+		if base == "" {
+			base = spec.BombID
+		}
+		for _, drop := range []string{"2000 lb", "1000 lb", "500 lb", "250 lb", "LDGP", "Snakeye"} {
+			base = strings.ReplaceAll(base, drop, "")
+		}
+		base = strings.Join(strings.Fields(base), " ")
+		runes := []rune(base)
+		if len(runes) > 14 {
+			base = string(runes[:14])
+		}
+		tag = base
+	}
+	if tag == "" {
+		tag = spec.BombID
+	}
+	if isRet && !strings.Contains(tag, "高阻") {
+		tag += "·高阻"
+	}
+	return tag
+}
+
+func selectBombSpec(store *offlinedata.Store, vehType, preferredID string, bombByVehicle map[string]string) offlinedata.BombSpec {
 	if store != nil {
+		if vehType != "" && len(bombByVehicle) > 0 {
+			rawLow := strings.ToLower(strings.TrimSpace(vehType))
+			normVeh := offlinedata.NormalizeKey(vehType)
+			for _, vk := range []string{rawLow, normVeh} {
+				if vk == "" {
+					continue
+				}
+				if mappedID := strings.TrimSpace(strings.ToLower(bombByVehicle[vk])); mappedID != "" {
+					if b, ok := store.GetBombSpec(mappedID); ok {
+						return b
+					}
+				}
+			}
+		}
 		if preferredID != "" {
 			if b, ok := store.GetBombSpec(preferredID); ok {
 				return b
@@ -757,6 +892,10 @@ func round1(v float64) float64 {
 	return math.Round(v*10) / 10
 }
 
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
 // ComputeBombingGuidance calculates real-time CCIP projection, drop range R_drop,
 // target azimuth deviation, and release countdown T_release.
 func ComputeBombingGuidance(in BombingEvalInput) *BombingGuidance {
@@ -784,11 +923,53 @@ func (bt *BombingTracker) RecordDrop(in BombingEvalInput, key string, now time.T
 	bt.mu.Lock()
 	defer bt.mu.Unlock()
 
+	ccrpGuided := in.Config.Enabled
 	evalIn := in
 	evalIn.Config.Enabled = true
 	g := evaluateBombingCore(bt, evalIn, now)
 	if g == nil || !g.Valid || g.TimeOfFlightS <= 0.1 {
 		return
+	}
+	if ccrpGuided && bt.dropLogger != nil && g.TargetSource != "none" {
+		vehType, _ := in.Telemetry["vehicle_type"].(string)
+		bomb := selectBombSpec(in.OfflineStore, vehType, in.Config.SelectedBombID, in.Config.BombByVehicle)
+		cda0, _, _, _ := bombDragAreas(bomb)
+		tasMps := 0.0
+		if tasKmh, ok := toFloat(in.Telemetry["tas_kmh"]); ok && tasKmh > 20 {
+			tasMps = tasKmh / 3.6
+		} else if iasKmh, ok := toFloat(in.Telemetry["ias_kmh"]); ok && iasKmh > 20 {
+			rho, _ := isaDensityAndSound(g.PlaneAltM)
+			tasMps = (iasKmh / 3.6) * math.Sqrt(1.225/math.Max(0.2, rho))
+		} else if spdKmh, ok := toFloat(in.Telemetry["speed_kmh"]); ok && spdKmh > 20 {
+			tasMps = spdKmh / 3.6
+		}
+		vyMps, _ := toFloat(in.Telemetry["climb_mps"])
+		groundSpdMps := math.Sqrt(math.Max(0.0, tasMps*tasMps-vyMps*vyMps))
+		bt.dropLogger.Enqueue(BombDropLogEntry{
+			TS:                  now.UTC().Format(time.RFC3339Nano),
+			Vehicle:             vehType,
+			BombID:              bomb.BombID,
+			BombName:            g.BombName,
+			Key:                 key,
+			CdaM2:               math.Round(cda0*100000) / 100000,
+			DragCx:              bomb.DragCx,
+			GroundSpeedMps:      round1(groundSpdMps),
+			TasMps:              round1(tasMps),
+			AltMslM:             g.PlaneAltM,
+			TargetElevM:         g.TargetElevM,
+			ElevSource:          g.ElevSource,
+			TargetSource:        g.TargetSource,
+			PitchAngleDeg:       g.DiveAngleDeg,
+			VyMps:               round1(vyMps),
+			SmoothLongAccelMps2: g.SmoothLongAccelMps2,
+			ReleaseLeadMs:       g.ReleaseLeadMs,
+			ReleaseDelaySec:     g.ReleaseDelaySec,
+			DropRangeM:          g.DropRangeM,
+			ReleaseRangeM:       g.ReleaseRangeM,
+			DistToTargetM:       g.DistToTargetM,
+			DistToReleaseM:      g.DistToReleaseM,
+			TimeToReleaseS:      g.TimeToReleaseS,
+		})
 	}
 	fuze := in.Config.FuzeDelaySec
 	if math.IsNaN(fuze) || math.IsInf(fuze, 0) || fuze < 0 {
@@ -915,7 +1096,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		bt.lastMatchID = in.MatchID
 	}
 	vehType, _ := in.Telemetry["vehicle_type"].(string)
-	bomb := selectBombSpec(in.OfflineStore, vehType, in.Config.SelectedBombID)
+	bomb := selectBombSpec(in.OfflineStore, vehType, in.Config.SelectedBombID, in.Config.BombByVehicle)
 	bombName := bomb.NameZh
 	if bombName == "" {
 		bombName = bomb.NameEn
@@ -924,20 +1105,26 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		bombName = bomb.BombID
 	}
 
-	delaySec := in.Config.ReleaseDelaySec
-	if math.IsNaN(delaySec) || math.IsInf(delaySec, 0) {
-		delaySec = 0.25
-	} else if delaySec < -0.2 {
-		delaySec = -0.2
-	} else if delaySec > 1.0 {
-		delaySec = 1.0
+	delaySec := 0.0
+	if in.Config.ReleaseLeadMs == nil {
+		delaySec = in.Config.ReleaseDelaySec
+		if math.IsNaN(delaySec) || math.IsInf(delaySec, 0) {
+			delaySec = 0.0
+		} else if delaySec < -0.2 {
+			delaySec = -0.2
+		} else if delaySec > 1.0 {
+			delaySec = 1.0
+		}
+		delaySec = math.Round(delaySec*100) / 100
 	}
-	delaySec = math.Round(delaySec*100) / 100
 
 	out := &BombingGuidance{
 		Enabled:         in.Config.Enabled,
 		BombID:          bomb.BombID,
 		BombName:        bombName,
+		BombShortTag:    formatBombShortTag(bomb),
+		BombMassKg:      round1(bomb.MassKg),
+		BombDragLabel:   bombDragLabel(bomb),
 		BombCategory:    bomb.Category,
 		IsRetarded:      bomb.Category == "retarded" || (bomb.BrakeCxK != nil && *bomb.BrakeCxK >= 1.0),
 		ReleaseDelaySec: delaySec,
@@ -1297,11 +1484,110 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 	out.ReleaseRangeM = res.DropRangeM
 	out.TimeOfFlightS = res.TimeOfFlightS
 	out.ImpactSpeedMps = res.ImpactSpeedMps
-	out.SystemLatencyMs = int(math.Round(bombSystemLatencySec * 1000.0))
+
+	leadMs := int(math.Round(bombSystemLatencySec * 1000.0))
+	if in.Config.ReleaseLeadMs != nil {
+		leadMs = *in.Config.ReleaseLeadMs
+		if leadMs < 0 {
+			leadMs = 0
+		} else if leadMs > 500 {
+			leadMs = 500
+		}
+		leadMs = int(math.Round(float64(leadMs)/10.0)) * 10
+	}
+	leadSec := float64(leadMs) / 1000.0
+	out.SystemLatencyMs = leadMs
+	out.ReleaseLeadMs = leadMs
+
+	horizMps := math.Sqrt(math.Max(1.0, tasMps*tasMps-effClimbMps*effClimbMps))
+	aLong := 0.0
+	aTas := 0.0
+	aVy := 0.0
+	if bt != nil {
+		if bt.hasPrevHorizMps && dt >= 0.02 && dt <= 1.0 {
+			instAcc := (horizMps - bt.prevHorizMps) / dt
+			if instAcc > 25.0 {
+				instAcc = 25.0
+			} else if instAcc < -25.0 {
+				instAcc = -25.0
+			}
+			alphaAcc := 1.0 - math.Exp(-dt/0.35)
+			bt.smoothLongAccel += (instAcc - bt.smoothLongAccel) * alphaAcc
+		}
+		bt.prevHorizMps = horizMps
+		bt.hasPrevHorizMps = true
+
+		if bt.hasPrevTasMps && dt >= 0.02 && dt <= 1.0 {
+			instTasAcc := (tasMps - bt.prevTasMps) / dt
+			if instTasAcc > 25.0 {
+				instTasAcc = 25.0
+			} else if instTasAcc < -25.0 {
+				instTasAcc = -25.0
+			}
+			alphaTas := 1.0 - math.Exp(-dt/0.35)
+			bt.smoothTasAccel += (instTasAcc - bt.smoothTasAccel) * alphaTas
+		}
+		bt.prevTasMps = tasMps
+		bt.hasPrevTasMps = true
+
+		aLong = bt.smoothLongAccel
+		if aLong > 12.0 {
+			aLong = 12.0
+		} else if aLong < -12.0 {
+			aLong = -12.0
+		}
+		if math.Abs(aLong) < 0.15 {
+			aLong = 0
+		}
+
+		aTas = bt.smoothTasAccel
+		if aTas > 12.0 {
+			aTas = 12.0
+		} else if aTas < -12.0 {
+			aTas = -12.0
+		}
+		if math.Abs(aTas) < 0.15 {
+			aTas = 0
+		}
+
+		aVy = bt.vyRate
+		if aVy > 15.0 {
+			aVy = 15.0
+		} else if aVy < -15.0 {
+			aVy = -15.0
+		}
+		if math.Abs(aVy) < 0.35 {
+			aVy = 0
+		}
+	}
+	out.SmoothLongAccelMps2 = round2(aLong)
+
+	altAtLead := altM + effClimbMps*leadSec + 0.5*aVy*leadSec*leadSec
+	if altAtLead <= targetElevM+5.0 {
+		altAtLead = altM
+	}
+	tasAtLead := math.Max(20.0, tasMps+aTas*leadSec)
+	vyAtLead := effClimbMps + aVy*leadSec
+	maxVyLead := tasAtLead * 0.92
+	if vyAtLead > maxVyLead {
+		vyAtLead = maxVyLead
+	} else if vyAtLead < -maxVyLead {
+		vyAtLead = -maxVyLead
+	}
+	resLead := SolveBombTrajectory(BombSolveInput{
+		Bomb:        bomb,
+		PlaneAltM:   altAtLead,
+		TargetElevM: targetElevM,
+		TasMps:      tasAtLead,
+		ClimbMps:    vyAtLead,
+	})
+	if !resLead.Valid {
+		resLead = res
+	}
 
 	if bt != nil {
 		if bt.hasLastDropR && dt >= 0.02 {
-			instDr := (res.DropRangeM - bt.lastDropRangeM) / dt
+			instDr := (resLead.DropRangeM - bt.lastDropRangeM) / dt
 			if instDr > 300.0 {
 				instDr = 300.0
 			} else if instDr < -300.0 {
@@ -1309,7 +1595,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 			}
 			bt.dropRangeRate = 0.6*bt.dropRangeRate + 0.4*instDr
 		}
-		bt.lastDropRangeM = res.DropRangeM
+		bt.lastDropRangeM = resLead.DropRangeM
 		bt.hasLastDropR = true
 	}
 
@@ -1339,15 +1625,20 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		effRangeForZoom := res.DropRangeM
 		if okHdg {
 			noseErrRaw := signedAngleDiffDeg(brg, baseHdgDeg)
-			horizMps := math.Sqrt(math.Max(1.0, tasMps*tasMps-effClimbMps*effClimbMps))
-			closingMps := horizMps * math.Cos(noseErrRaw*math.Pi/180.0)
+			cosErr := math.Cos(noseErrRaw * math.Pi / 180.0)
+			closingMps := horizMps * cosErr
+			aClosing := aLong * cosErr
+			deltaSLead := math.Max(0.0, closingMps*leadSec+0.5*aClosing*leadSec*leadSec)
+			distAfterLead := distM - deltaSLead
+			horizAtLead := math.Sqrt(math.Max(1.0, tasAtLead*tasAtLead-vyAtLead*vyAtLead))
+			closingAtLead := horizAtLead * cosErr
 			out.TargetAligned = closingMps > 15.0 && math.Abs(noseErrRaw) <= 60.0
 
 			var tRel float64
 			hasRelTime := false
 			if closingMps > 15.0 && math.Abs(noseErrRaw) < 75.0 {
-				ca := SolveConstantAngleRelease(bomb, altM, targetElevM, tasMps, effClimbMps, distM, closingMps, delaySec)
-				estApproachSec := (distM - res.DropRangeM) / closingMps
+				ca := SolveConstantAngleRelease(bomb, altAtLead, targetElevM, tasAtLead, vyAtLead, distAfterLead, closingAtLead, delaySec)
+				estApproachSec := (distAfterLead - resLead.DropRangeM) / math.Max(15.0, closingAtLead)
 				inFinalAttackWindow := math.Abs(noseErrRaw) <= 15.0 && (distM <= math.Max(2.0*res.DropRangeM, 2500.0) || estApproachSec <= 15.0)
 				safeGroundTau := 999.0
 				if effClimbMps < -1.0 {
@@ -1360,39 +1651,43 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 					out.ReleaseBlockedReason = "dive_too_steep"
 				} else {
 					if ca.Valid {
-						out.ReleaseRangeM = round1(ca.ReleaseRangeM)
+						out.ReleaseRangeM = round1(ca.ReleaseRangeM + deltaSLead)
 						effRangeForZoom = out.ReleaseRangeM
-						tRel = round1(ca.TauStarS - bombSystemLatencySec)
+						tRel = round2(ca.TauStarS)
 						hasRelTime = true
 					} else {
 						// Far-range descent or off-axis cruise: keep normal approach ETA without false DiveTooSteep
-						out.ReleaseRangeM = round1(res.DropRangeM + closingMps*(delaySec+bombSystemLatencySec))
+						out.ReleaseRangeM = round1(resLead.DropRangeM + deltaSLead + closingAtLead*delaySec)
 						effRangeForZoom = out.ReleaseRangeM
-						tRel = round1(estApproachSec - delaySec - bombSystemLatencySec)
+						tRel = round2(estApproachSec - delaySec)
 						hasRelTime = true
 					}
 
 					// Native CCRP real-time sweep trigger in final 4.5s
 					if hasRelTime && math.Abs(noseErrRaw) <= 20.0 && tRel <= 4.5 {
-						alongTrackM := distM * math.Cos(noseErrRaw*math.Pi/180.0)
-						sweepRemainM := alongTrackM - res.DropRangeM
+						alongTrackM := distM * cosErr
+						sweepRemainM := (alongTrackM - deltaSLead) - resLead.DropRangeM
 						drDt := 0.0
 						if bt != nil {
 							drDt = bt.dropRangeRate
-							maxDr := closingMps * 0.65
+							maxDr := closingAtLead * 0.65
 							if drDt > maxDr {
 								drDt = maxDr
 							} else if drDt < -maxDr {
 								drDt = -maxDr
 							}
 						}
-						// sweepRemainM = alongTrackM - DropRangeM => d(sweepRemainM)/dt = -(closingMps + drDt)
-						sweepSpeedMps := math.Max(15.0, closingMps+drDt)
-						tSweep := sweepRemainM/sweepSpeedMps - delaySec - bombSystemLatencySec
+						// sweepRemainM = (alongTrackM - deltaSLead) - DropRangeM(lead) => d(sweepRemainM)/dt = -(closingAtLead + drDt)
+						sweepSpeedMps := math.Max(15.0, closingAtLead+drDt)
+						tSweep := sweepRemainM/sweepSpeedMps - delaySec
 						out.SweepMode = true
 						srRound := round1(sweepRemainM)
 						out.SweepRemainM = &srRound
-						tRel = round1(tSweep)
+						tRel = round2(tSweep)
+						if !ca.Valid {
+							out.ReleaseRangeM = round1(resLead.DropRangeM + deltaSLead + closingAtLead*delaySec)
+							effRangeForZoom = out.ReleaseRangeM
+						}
 					}
 
 					if hasRelTime {
@@ -1530,7 +1825,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 					}
 				}
 
-				inTimeOrDist := math.Abs(tRel) <= 0.30 || math.Abs(distM-out.ReleaseRangeM) <= 30.0
+				inTimeOrDist := math.Abs(tRel) <= 0.22 || math.Abs(distM-out.ReleaseRangeM) <= 30.0
 				if inTimeOrDist {
 					if out.LateralZone == "red" {
 						out.InReleaseWindow = false

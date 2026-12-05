@@ -142,3 +142,75 @@ func TestExtractFromScreenshot(t *testing.T) {
 		t.Fatalf("unexpected extract output: %+v", out)
 	}
 }
+
+func TestPresetBombFieldsAndLegacyCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	extDir := filepath.Join(dir, "user_extensions")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatalf("mkdir user_extensions: %v", err)
+	}
+	// Legacy air_loadouts.json without bomb_ids / default_bomb_id
+	legacy := `{
+  "version": 1,
+  "aircraft": {
+    "f_16c": {
+      "model_key": "f_16c",
+      "display_name": "F-16C",
+      "presets": [
+        {
+          "id": "legacy_1",
+          "name": "Legacy A2A",
+          "inner_radius_m": 4000,
+          "outer_radius_m": 25000,
+          "missile_ids": ["us_aim_120a"]
+        }
+      ]
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(extDir, "air_loadouts.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatalf("write legacy json: %v", err)
+	}
+
+	st := NewStore(dir)
+	leg, ok := st.FindPreset("f_16c", "legacy_1")
+	if !ok || leg.Name != "Legacy A2A" || len(leg.BombIDs) != 0 || leg.DefaultBombID != "" {
+		t.Fatalf("unexpected legacy preset load: ok=%v preset=%+v", ok, leg)
+	}
+
+	// Save bomb + missile preset
+	_, err := st.UpsertUserPreset(UpsertPresetInput{
+		ModelKey:      "fa_18c_late",
+		DisplayName:   "F/A-18C Late",
+		PresetID:      "cas_1",
+		PresetName:    "AIM-9M + Mk84/Mk82",
+		MissileIDs:    []string{"us_aim9m_sidewinder"},
+		BombIDs:       []string{"us_500lb_mk_82_ldgp", "us_2000lb_mk_84_ldgp", "us_500lb_mk_82_ldgp"},
+		DefaultBombID: "us_2000lb_mk_84_ldgp",
+	})
+	if err != nil {
+		t.Fatalf("UpsertUserPreset failed: %v", err)
+	}
+
+	// Save bomb-only preset without explicit inner/outer radius
+	_, err = st.UpsertUserPreset(UpsertPresetInput{
+		ModelKey:      "a_10a_early",
+		PresetID:      "iron_only",
+		PresetName:    "Mk82 Snakeye",
+		BombIDs:       []string{"us_500lb_mk_82_ldgp_snakeye"},
+		DefaultBombID: "us_500lb_mk_82_ldgp_snakeye",
+	})
+	if err != nil {
+		t.Fatalf("UpsertUserPreset bomb-only failed: %v", err)
+	}
+
+	st2 := NewStore(dir)
+	cas, ok := st2.FindPreset("fa_18c_late", "cas_1")
+	if !ok || cas.DefaultBombID != "us_2000lb_mk_84_ldgp" || len(cas.BombIDs) != 2 {
+		t.Fatalf("expected persisted bomb_ids & default_bomb_id, got ok=%v preset=%+v", ok, cas)
+	}
+	ironOnly, ok := st2.FindPreset("a_10a_early", "iron_only")
+	if !ok || ironOnly.DefaultBombID != "us_500lb_mk_82_ldgp_snakeye" || ironOnly.InnerRadiusM != 3500 {
+		t.Fatalf("expected bomb-only preset defaults, got ok=%v preset=%+v", ok, ironOnly)
+	}
+}

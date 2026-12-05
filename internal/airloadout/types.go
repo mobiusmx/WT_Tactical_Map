@@ -2,14 +2,16 @@ package airloadout
 
 // LoadoutPreset defines one missile/weapon envelope configuration for an aircraft.
 type LoadoutPreset struct {
-	ID           string   `json:"id"`
-	Name         string   `json:"name"`
-	InnerRadiusM int      `json:"inner_radius_m"`
-	OuterRadiusM int      `json:"outer_radius_m"`
-	InnerLabel   string   `json:"inner_label,omitempty"`
-	OuterLabel   string   `json:"outer_label,omitempty"`
-	Note         string   `json:"note,omitempty"`
-	MissileIDs   []string `json:"missile_ids,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	InnerRadiusM  int      `json:"inner_radius_m"`
+	OuterRadiusM  int      `json:"outer_radius_m"`
+	InnerLabel    string   `json:"inner_label,omitempty"`
+	OuterLabel    string   `json:"outer_label,omitempty"`
+	Note          string   `json:"note,omitempty"`
+	MissileIDs    []string `json:"missile_ids,omitempty"`
+	BombIDs       []string `json:"bomb_ids,omitempty"`
+	DefaultBombID string   `json:"default_bomb_id,omitempty"`
 }
 
 // AircraftEntry represents an aircraft and its missile envelope presets.
@@ -45,16 +47,18 @@ type UserLibraryFile struct {
 }
 
 type UpsertPresetInput struct {
-	ModelKey     string   `json:"model_key"`
-	DisplayName  string   `json:"display_name"`
-	PresetID     string   `json:"preset_id"`
-	PresetName   string   `json:"preset_name"`
-	InnerRadiusM int      `json:"inner_radius_m"`
-	OuterRadiusM int      `json:"outer_radius_m"`
-	InnerLabel   string   `json:"inner_label"`
-	OuterLabel   string   `json:"outer_label"`
-	Note         string   `json:"note"`
-	MissileIDs   []string `json:"missile_ids,omitempty"`
+	ModelKey      string   `json:"model_key"`
+	DisplayName   string   `json:"display_name"`
+	PresetID      string   `json:"preset_id"`
+	PresetName    string   `json:"preset_name"`
+	InnerRadiusM  int      `json:"inner_radius_m"`
+	OuterRadiusM  int      `json:"outer_radius_m"`
+	InnerLabel    string   `json:"inner_label"`
+	OuterLabel    string   `json:"outer_label"`
+	Note          string   `json:"note"`
+	MissileIDs    []string `json:"missile_ids,omitempty"`
+	BombIDs       []string `json:"bomb_ids,omitempty"`
+	DefaultBombID string   `json:"default_bomb_id,omitempty"`
 }
 
 type DeletePresetInput struct {

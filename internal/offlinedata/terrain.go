@@ -438,6 +438,24 @@ func (s *Store) EnsureTerrainLoaded(levelID string) bool {
 	return true
 }
 
+// SetActiveTerrainGrid loads an in-memory heightmap grid (used for deterministic slope/interpolation tests).
+func (s *Store) SetActiveTerrainGrid(meta TerrainMapEntry, data []uint16) bool {
+	if s == nil || meta.GridW <= 1 || meta.GridH <= 1 || len(data) < meta.GridW*meta.GridH {
+		return false
+	}
+	cp := make([]uint16, meta.GridW*meta.GridH)
+	copy(cp, data[:meta.GridW*meta.GridH])
+	s.terrainMu.Lock()
+	s.activeTerrain = &activeTerrainGrid{
+		meta: meta,
+		w:    meta.GridW,
+		h:    meta.GridH,
+		data: cp,
+	}
+	s.terrainMu.Unlock()
+	return true
+}
+
 // UnloadTerrain releases the active heightmap grid from memory.
 func (s *Store) UnloadTerrain() {
 	if s == nil {

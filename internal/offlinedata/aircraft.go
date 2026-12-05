@@ -49,14 +49,15 @@ func (s *Store) LookupAircraft(rawType string) (*AircraftSpec, bool) {
 
 // AircraftSearchItem summarizes an aircraft entry for the frontend searchable selector.
 type AircraftSearchItem struct {
-	ModelKey     string  `json:"model_key"`
-	RawID        string  `json:"raw_id"`
-	NameEn       string  `json:"name_en"`
-	NameZh       string  `json:"name_zh"`
-	Country      string  `json:"country"`
-	Role         string  `json:"role"`
-	BrRB         float64 `json:"br_rb"`
-	MissileCount int     `json:"missile_count"`
+	ModelKey      string  `json:"model_key"`
+	RawID         string  `json:"raw_id"`
+	NameEn        string  `json:"name_en"`
+	NameZh        string  `json:"name_zh"`
+	Country       string  `json:"country"`
+	Role          string  `json:"role"`
+	BrRB          float64 `json:"br_rb"`
+	MissileCount  int     `json:"missile_count"`
+	IronBombCount int     `json:"iron_bomb_count"`
 }
 
 // AircraftMissileDetail describes one legal air-to-air missile for an aircraft.
@@ -239,6 +240,7 @@ func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []Aircra
 		if acM, ok := s.LookupAircraftMissiles(spec.ModelKey); ok && acM != nil {
 			mCnt = len(acM.Missiles)
 		}
+		ironBombs, _ := s.ResolveIronBombOptionsForAircraft(spec.ModelKey)
 		sc, matched := scoreAircraftMatch(spec, qLow, qStrip, mCnt)
 		if !matched {
 			continue
@@ -246,14 +248,15 @@ func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []Aircra
 		matches = append(matches, scoredItem{
 			score: sc,
 			item: AircraftSearchItem{
-				ModelKey:     spec.ModelKey,
-				RawID:        spec.RawID,
-				NameEn:       spec.NameEn,
-				NameZh:       spec.NameZh,
-				Country:      spec.Country,
-				Role:         spec.Role,
-				BrRB:         spec.BrRB,
-				MissileCount: mCnt,
+				ModelKey:      spec.ModelKey,
+				RawID:         spec.RawID,
+				NameEn:        spec.NameEn,
+				NameZh:        spec.NameZh,
+				Country:       spec.Country,
+				Role:          spec.Role,
+				BrRB:          spec.BrRB,
+				MissileCount:  mCnt,
+				IronBombCount: len(ironBombs),
 			},
 		})
 	}

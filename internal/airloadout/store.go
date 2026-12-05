@@ -221,9 +221,10 @@ func (s *Store) UpsertUserPreset(in UpsertPresetInput) (AircraftEntry, error) {
 	if presetName == "" {
 		presetName = "自定义挂载"
 	}
+	cleanBombIDs, defBombID := sanitizePresetBombs(in.BombIDs, in.DefaultBombID)
 	innerM := in.InnerRadiusM
 	outerM := in.OuterRadiusM
-	if len(in.MissileIDs) > 0 && innerM <= 0 && outerM <= 0 {
+	if (len(in.MissileIDs) > 0 || len(cleanBombIDs) > 0) && innerM <= 0 && outerM <= 0 {
 		innerM = 3500
 		outerM = 22000
 	}
@@ -257,14 +258,16 @@ func (s *Store) UpsertUserPreset(in UpsertPresetInput) (AircraftEntry, error) {
 	}
 
 	newPreset := LoadoutPreset{
-		ID:           pid,
-		Name:         presetName,
-		InnerRadiusM: innerM,
-		OuterRadiusM: outerM,
-		InnerLabel:   innerLbl,
-		OuterLabel:   outerLbl,
-		Note:         strings.TrimSpace(in.Note),
-		MissileIDs:   cleanMissileIDs,
+		ID:            pid,
+		Name:          presetName,
+		InnerRadiusM:  innerM,
+		OuterRadiusM:  outerM,
+		InnerLabel:    innerLbl,
+		OuterLabel:    outerLbl,
+		Note:          strings.TrimSpace(in.Note),
+		MissileIDs:    cleanMissileIDs,
+		BombIDs:       cleanBombIDs,
+		DefaultBombID: defBombID,
 	}
 
 	s.mu.Lock()
@@ -380,6 +383,7 @@ func (s *Store) ImportUserJSON(raw []byte, merge bool) (int, error) {
 		for i := range e.Presets {
 			e.Presets[i].InnerRadiusM = clampRadius(e.Presets[i].InnerRadiusM, 100, 150000)
 			e.Presets[i].OuterRadiusM = clampRadius(e.Presets[i].OuterRadiusM, e.Presets[i].InnerRadiusM, 150000)
+			e.Presets[i].BombIDs, e.Presets[i].DefaultBombID = sanitizePresetBombs(e.Presets[i].BombIDs, e.Presets[i].DefaultBombID)
 			if strings.TrimSpace(e.Presets[i].ID) == "" {
 				e.Presets[i].ID = fmt.Sprintf("imp_%d_%d", count, i)
 			}
@@ -391,4 +395,59 @@ func (s *Store) ImportUserJSON(raw []byte, merge bool) (int, error) {
 		return 0, err
 	}
 	return count, nil
+}
+
+func sanitizePresetBombs(bombIDs []string, defBomb string) ([]string, string) {
+	var clean []string
+	seen := make(map[string]bool, len(bombIDs)+1)
+	for _, raw := range bombIDs {
+		b := strings.ToLower(strings.TrimSpace(raw))
+		if b != "" && !seen[b] {
+			seen[b] = true
+			clean = append(clean, b)
+		}
+	}
+	def := strings.ToLower(strings.TrimSpace(defBomb))
+	if def != "" && !seen[def] {
+		clean = append([]string{def}, clean...)
+	}
+	if def == "" && len(clean) > 0 {
+		def = clean[0]
+	}
+	return clean, def
+}
+
+// FindPreset looks up a preset by modelKey and presetID (user library first, then builtins).
+func (s *Store) FindPreset(modelKey, presetID string) (LoadoutPreset, bool) {
+	if s == nil {
+		return LoadoutPreset{}, false
+	}
+	key := NormalizeModelKey(modelKey)
+	pid := strings.TrimSpace(presetID)
+	if key == "" || pid == "" {
+		return LoadoutPreset{}, false
+	}
+	s.mu.RLock()
+	userEntries := make([]AircraftEntry, 0, len(s.userLib.Aircraft))
+	for _, e := range s.userLib.Aircraft {
+		userEntries = append(userEntries, e)
+	}
+	builtins := s.builtins
+	s.mu.RUnlock()
+
+	if ue, ok := matchEntryByKey(key, userEntries); ok {
+		for _, pr := range ue.Presets {
+			if pr.ID == pid {
+				return pr, true
+			}
+		}
+	}
+	if be, ok := matchEntryByKey(key, builtins); ok {
+		for _, pr := range be.Presets {
+			if pr.ID == pid {
+				return pr, true
+			}
+		}
+	}
+	return LoadoutPreset{}, false
 }

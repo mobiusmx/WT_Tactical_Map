@@ -382,3 +382,147 @@ func TestTerrainWaterLevelClampEliminatesNegativeSeabed(t *testing.T) {
 		t.Fatalf("expected clamped surface elevation >= 0.0m, got %.2f", clamped)
 	}
 }
+
+func TestQueryElevationBilinearInterpolationAndWaterClamp(t *testing.T) {
+	st := NewStore(projectRoot(t))
+	meta := TerrainMapEntry{
+		LevelID:     "test_slope_grid",
+		GridW:       11,
+		GridH:       11,
+		WorldMinX:   0,
+		WorldMaxX:   1000,
+		WorldMinZ:   0,
+		WorldMaxZ:   1000,
+		MinHM:       0,
+		MaxHM:       1000,
+		WaterLevelM: 120,
+	}
+	// Linear slope: elev(x, z) = 0.6*x + 0.3*z (in [0, 900]m)
+	grid := make([]uint16, meta.GridW*meta.GridH)
+	for row := 0; row < meta.GridH; row++ {
+		z := meta.WorldMaxZ - (float64(row)/float64(meta.GridH-1))*(meta.WorldMaxZ-meta.WorldMinZ)
+		for col := 0; col < meta.GridW; col++ {
+			x := meta.WorldMinX + (float64(col)/float64(meta.GridW-1))*(meta.WorldMaxX-meta.WorldMinX)
+			elev := 0.6*x + 0.3*z
+			grid[row*meta.GridW+col] = uint16(math.Round((elev / meta.MaxHM) * 65535.0))
+		}
+	}
+	if !st.SetActiveTerrainGrid(meta, grid) {
+		t.Fatalf("SetActiveTerrainGrid failed")
+	}
+	defer st.UnloadTerrain()
+
+	// Sub-cell midpoint (x=347, z=653): true elev = 0.6*347 + 0.3*653 = 404.1m
+	// Nearest-neighbor (400, 700) would give 450.0m (~45.9m error); bilinear must be < 0.05m
+	got, ok := st.QueryElevation(347.0, 653.0)
+	if !ok {
+		t.Fatalf("QueryElevation failed at sub-cell midpoint")
+	}
+	want := 0.6*347.0 + 0.3*653.0
+	if math.Abs(got-want) >= 0.05 {
+		t.Fatalf("expected bilinear elevation %.3f (±0.05m), got %.3f", want, got)
+	}
+
+	// Submerged corner (x=50, z=50): raw = 45m < water_level 120m -> clamped to 120m
+	rawLow, okRaw := st.QueryRawElevation(50.0, 50.0)
+	clampedLow, okClamp := st.QueryElevation(50.0, 50.0)
+	if !okRaw || !okClamp {
+		t.Fatalf("expected valid submerged query")
+	}
+	if rawLow >= 60.0 || math.Abs(clampedLow-120.0) > 1e-6 {
+		t.Fatalf("expected raw < 60m and clamped = 120m, got raw=%.2f clamped=%.2f", rawLow, clampedLow)
+	}
+}
+
+func TestSearchBombsFuzzyAndIronCategory(t *testing.T) {
+	st := NewStore(projectRoot(t))
+
+	hasID := func(list []BombSpec, target string) bool {
+		for _, b := range list {
+			if b.BombID == target {
+				return true
+			}
+		}
+		return false
+	}
+
+	if hits := st.SearchBombs("mk84", "", 20); !hasID(hits, "us_2000lb_mk_84_ldgp") {
+		t.Fatalf("expected fuzzy query 'mk84' to hit us_2000lb_mk_84_ldgp, got %d results", len(hits))
+	}
+	if hits := st.SearchBombs("84", "iron", 40); !hasID(hits, "us_2000lb_mk_84_ldgp") {
+		t.Fatalf("expected fuzzy query '84' in iron category to hit us_2000lb_mk_84_ldgp")
+	}
+	if hits := st.SearchBombs("fab500", "", 20); !hasID(hits, "su_fab500") {
+		t.Fatalf("expected fuzzy query 'fab500' to hit su_fab500")
+	}
+	if hits := st.SearchBombs("mk82snakeye", "", 20); !hasID(hits, "us_500lb_mk_82_ldgp_snakeye") {
+		t.Fatalf("expected fuzzy query 'mk82snakeye' to hit us_500lb_mk_82_ldgp_snakeye")
+	}
+
+	for _, b := range st.SearchBombs("", "iron", 0) {
+		if b.Category != "conventional" && b.Category != "retarded" {
+			t.Fatalf("category='iron' returned non-iron bomb %s (%s)", b.BombID, b.Category)
+		}
+	}
+
+	ironFA18, defID := st.ResolveIronBombOptionsForAircraft("fa_18c_late")
+	if defID != "us_2000lb_mk_84_ldgp" {
+		t.Fatalf("expected F/A-18C default bomb us_2000lb_mk_84_ldgp, got %s", defID)
+	}
+	if !hasID(ironFA18, "us_2000lb_mk_84_ldgp") || !hasID(ironFA18, "us_1000lb_mk_83_ldgp") || !hasID(ironFA18, "us_500lb_mk_82_ldgp") || !hasID(ironFA18, "us_500lb_mk_82_ldgp_snakeye") {
+		t.Fatalf("expected F/A-18C iron bombs to include Mk84/Mk83/Mk82/Snakeye")
+	}
+	for _, b := range ironFA18 {
+		if b.Category == "guided" {
+			t.Fatalf("ResolveIronBombOptionsForAircraft should exclude guided bomb %s", b.BombID)
+		}
+	}
+}
+
+func TestBombDedupAndStrictAircraftIronBombs(t *testing.T) {
+	st := NewStore(projectRoot(t))
+
+	all := st.ListBombs()
+	if len(all) != 390 {
+		t.Fatalf("expected deduplicated bomb list length 390 (down from 433), got %d", len(all))
+	}
+	ironAll := st.SearchBombs("", "iron", 0)
+	if len(ironAll) != 312 {
+		t.Fatalf("expected deduplicated iron bomb count 312 (down from 352), got %d", len(ironAll))
+	}
+
+	// Verify M118 3000 lb and Mk 77 500 lb appear only once with canonical IDs
+	countByPrefix := func(list []BombSpec, sub string) []string {
+		var ids []string
+		for _, b := range list {
+			if strings.Contains(strings.ToLower(b.BombID), sub) {
+				ids = append(ids, b.BombID)
+			}
+		}
+		return ids
+	}
+	m118 := countByPrefix(all, "m118")
+	if len(m118) != 1 || m118[0] != "us_3000lb_m118" {
+		t.Fatalf("expected single canonical us_3000lb_m118, got %v", m118)
+	}
+	mk77 := countByPrefix(all, "mk77")
+	if len(mk77) != 2 {
+		// 500lb mod2 (236kg) + 750lb mod0 (345kg)
+		t.Fatalf("expected 2 distinct Mk 77 specs (500lb mod2 & 750lb mod0), got %v", mk77)
+	}
+	// Legacy raw bomb IDs must still resolve via GetBombSpec
+	if _, ok := st.GetBombSpec("us_3000lb_m118_90"); !ok {
+		t.Fatalf("expected legacy us_3000lb_m118_90 to remain resolvable by GetBombSpec")
+	}
+	if _, ok := st.GetBombSpec("us_500lb_mk77_mod4"); !ok {
+		t.Fatalf("expected legacy us_500lb_mk77_mod4 to remain resolvable by GetBombSpec")
+	}
+
+	// Pure air-superiority or guided-only fighters must return empty iron bomb list and empty defID
+	for _, pureModel := range []string{"f_16a_block_15_adf", "fa_18c_finland", "fa_18c_mlu_2_finland", "tornado_f3"} {
+		iron, defID := st.ResolveIronBombOptionsForAircraft(pureModel)
+		if len(iron) != 0 || defID != "" {
+			t.Fatalf("expected zero iron bombs and empty default for %s, got len=%d def=%q", pureModel, len(iron), defID)
+		}
+	}
+}
