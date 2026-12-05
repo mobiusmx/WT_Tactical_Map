@@ -21,8 +21,10 @@ POST_HEYBOX.md
 .DS_Store
 Thumbs.db
 *.log
+logs/
 *.tmp
 *.exe
+WT_Tactical_Map.next.exe
 .hallmark/
 web/.hallmark/
 

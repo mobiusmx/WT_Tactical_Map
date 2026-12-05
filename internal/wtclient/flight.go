@@ -110,6 +110,104 @@ func signedAngleDiffDeg(targetDeg, baseDeg float64) float64 {
 
 const maxValidRadioAltM = 1550.0
 
+const (
+	strikeUCAVDefaultStallKmh  = 95.0
+	strikeUCAVMaxValidStallKmh = 125.0
+	defaultFixedWingStallKmh   = 175.0
+)
+
+func resolveEffectiveStallSpeedKmh(spec *offlinedata.AircraftSpec, uavKind UAVKind) float64 {
+	if uavKind == UAVKindStrike {
+		if spec != nil && spec.StallSpeedKmh >= 45.0 && spec.StallSpeedKmh <= strikeUCAVMaxValidStallKmh {
+			return spec.StallSpeedKmh
+		}
+		return strikeUCAVDefaultStallKmh
+	}
+	if spec != nil && spec.StallSpeedKmh >= 30.0 {
+		return spec.StallSpeedKmh
+	}
+	return defaultFixedWingStallKmh
+}
+
+func evaluateStallRisk(
+	uavKind UAVKind,
+	hasAlt bool, effAlt float64,
+	hasSpd bool, effSpd float64,
+	hasAoA bool, aoaVal float64,
+	hasClimb bool, climbMps float64,
+	hasPitch bool, pitchDeg float64,
+	hasThrottle bool, throttlePct float64,
+	spec *offlinedata.AircraftSpec,
+) bool {
+	if uavKind == UAVKindRecon {
+		return false
+	}
+	if !hasAlt || effAlt <= 35.0 || !hasSpd || effSpd <= 25.0 {
+		return false
+	}
+
+	// Powered level / gentle-climb stable cruise must not false-alarm on slow aircraft or unknown fixed-wings.
+	stableLevelCruise := hasClimb && math.Abs(climbMps) < 2.0 &&
+		hasThrottle && throttlePct >= 50.0 &&
+		(!hasAoA || aoaVal < 12.0)
+	if stableLevelCruise && effSpd >= 90.0 && effSpd <= 150.0 {
+		return false
+	}
+
+	stallKmh := resolveEffectiveStallSpeedKmh(spec, uavKind)
+	warnSpdKmh := stallKmh * 1.35
+	lowWarnSpdKmh := stallKmh * 1.12
+	extremeCritSpdKmh := stallKmh * 0.82
+	if uavKind == UAVKindStrike {
+		warnSpdKmh = stallKmh * 1.22
+		lowWarnSpdKmh = stallKmh * 1.05
+		extremeCritSpdKmh = stallKmh * 0.80
+	}
+
+	if effSpd >= warnSpdKmh {
+		return false
+	}
+
+	// Deep below 1G stall speed: trigger unless clearly unloading in a nose-down low-AoA recovery dive.
+	// Unknown fixed-wings (spec == nil) only trigger unconditionally below 75 km/h; above 75 km/h require aerodynamic stall cues.
+	if effSpd < extremeCritSpdKmh {
+		if spec == nil && uavKind == UAVKindNone && effSpd >= 75.0 {
+			// Fall through to aerodynamic stall confirmation below.
+		} else {
+			if hasAoA && aoaVal < 6.0 && hasPitch && pitchDeg <= -15.0 {
+				return false
+			}
+			return true
+		}
+	}
+
+	// Inside stall warning zone [extremeCritSpdKmh, warnSpdKmh):
+	// require aerodynamic stall confirmation so stable low-AoA level cruise / auto-orbit stays silent.
+	if hasAoA {
+		if effSpd <= lowWarnSpdKmh {
+			if aoaVal >= 12.0 {
+				return true
+			}
+		} else if aoaVal >= 14.0 {
+			return true
+		}
+		if aoaVal < 9.0 {
+			return effSpd < stallKmh && hasClimb && climbMps <= -6.0
+		}
+	}
+
+	if effSpd <= lowWarnSpdKmh {
+		if hasPitch && pitchDeg >= 18.0 {
+			return true
+		}
+		if hasClimb && climbMps <= -4.5 {
+			return true
+		}
+	}
+
+	return false
+}
+
 func firstFloatFromKeys(src map[string]any, keys []string) (float64, bool) {
 	if src == nil {
 		return 0, false
@@ -903,14 +1001,50 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 	tel["overheat_sec"] = overheatSec
 	tel["overheat_level"] = overheatLevel
 
-	// 4. Flight safety risks (Air / Heli only)
+	// 4. Flight safety risks (Air / Heli only; recon UAVs are strictly silenced)
 	stallRisk := false
 	overspeedRisk := false
 	highGRisk := false
 	pullupRisk := false
 
+	var acSpec *offlinedata.AircraftSpec
+	var flightCfg FlightConfig
+	if terrainCtx != nil {
+		acSpec = terrainCtx.AircraftSpec
+		flightCfg = terrainCtx.Config
+	} else {
+		flightCfg = FlightConfig{
+			PullupAlertMode:       "combat",
+			PullupMarginSec:       1.1,
+			PhysicsMode:           "auto",
+			StructuralWarnEnabled: true,
+		}
+	}
+	if acSpec == nil {
+		if sp, ok := tel["aircraft_spec"].(*offlinedata.AircraftSpec); ok {
+			acSpec = sp
+		}
+	}
+
+	uavKind := ResolveUAVKindFromTelemetryWithState(tel, indicators, st, acSpec)
+	if uavKind != UAVKindNone {
+		tel["is_uav"] = true
+		tel["is_recon_uav"] = uavKind == UAVKindRecon
+		tel["is_strike_ucav"] = uavKind == UAVKindStrike
+		tel["uav_kind"] = string(uavKind)
+	}
+
 	isFlight := subMode == SubModeAir || subMode == SubModeHeli
-	if isFlight {
+	if uavKind == UAVKindRecon {
+		ft.ridgeHitStreak = 0
+		ft.hasSmoothRecClimb = false
+		tel["pullup_reason"] = ""
+		tel["pullup_caution"] = false
+		tel["pullup_level"] = "none"
+		tel["pullup_audio_suppressed"] = false
+		tel["pullup_voice_muted"] = true
+		tel["climb_advice"] = nil
+	} else if isFlight {
 		effAlt := 0.0
 		hasAlt := false
 		if hasRadioAlt && radioAltVal >= 0 {
@@ -938,27 +1072,26 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 			ft.climbPositiveStreak = 0
 		}
 		machVal, hasMach := toFloat(tel["mach"])
+		pitchDeg, hasPitch := toFloat(tel["pitch_deg"])
+		throttlePct, hasThrottle := toFloat(tel["throttle_pct"])
+		if !hasThrottle && st != nil {
+			if v, ok := firstFloatFromKeys(st, []string{"throttle 1, %", "throttle, %"}); ok {
+				throttlePct = v
+				hasThrottle = true
+			}
+		}
+		if !hasThrottle && indicators != nil {
+			if v, ok := toFloat(indicators["throttle"]); ok {
+				if v <= 1.5 {
+					v *= 100.0
+				}
+				throttlePct = v
+				hasThrottle = true
+			}
+		}
 		pullupReason := ""
 		pullupCaution := false
 		pullupLevel := "none"
-		var acSpec *offlinedata.AircraftSpec
-		var flightCfg FlightConfig
-		if terrainCtx != nil {
-			acSpec = terrainCtx.AircraftSpec
-			flightCfg = terrainCtx.Config
-		} else {
-			flightCfg = FlightConfig{
-				PullupAlertMode:       "combat",
-				PullupMarginSec:       1.1,
-				PhysicsMode:           "auto",
-				StructuralWarnEnabled: true,
-			}
-		}
-		if acSpec == nil {
-			if sp, ok := tel["aircraft_spec"].(*offlinedata.AircraftSpec); ok {
-				acSpec = sp
-			}
-		}
 		flightMode, tMargin := resolveFlightMarginSec(flightCfg)
 		pullupVoiceMuted := flightMode == "visual_only"
 
@@ -992,12 +1125,16 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		}
 
 		if subMode == SubModeAir {
-			if hasAlt && effAlt > 35.0 && hasSpd {
-				if (hasAoA && aoaVal >= 14.0 && effSpd < 290.0) ||
-					(effSpd > 25.0 && effSpd < 165.0 && hasClimb && climbMps < -1.5) {
-					stallRisk = true
-				}
-			}
+			stallRisk = evaluateStallRisk(
+				uavKind,
+				hasAlt, effAlt,
+				hasSpd, effSpd,
+				hasAoA, aoaVal,
+				hasClimb, climbMps,
+				hasPitch, pitchDeg,
+				hasThrottle, throttlePct,
+				acSpec,
+			)
 
 			// High-G wing-rip & Vne structural overspeed protection (independent from bombing overspeed)
 			gPosRed, gNegRed, vneKmh, mne := estimateStructuralLimits(acSpec, effPhysicsMode)

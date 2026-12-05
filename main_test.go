@@ -532,3 +532,21 @@ func TestAirLoadoutsEndpoints(t *testing.T) {
 		t.Fatalf("POST /api/air/loadouts/delete = %d", recDel.Code)
 	}
 }
+
+func TestStatusEndpoint(t *testing.T) {
+	srv := newTestServerCtx(t)
+	rec := httptest.NewRecorder()
+	srv.handleHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/status", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/status expected 200, got %d", rec.Code)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal /api/status failed: %v", err)
+	}
+	for _, key := range []string{"raw_indicator_type", "mfuel_kg", "mfuel0_kg", "map_player_icon"} {
+		if _, exists := payload[key]; !exists {
+			t.Fatalf("expected /api/status to contain %q, got %+v", key, payload)
+		}
+	}
+}

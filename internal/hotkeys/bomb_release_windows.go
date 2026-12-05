@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"wt-tactical-map/internal/crashlog"
 )
 
 const processQueryLimitedInfo = 0x1000
@@ -83,6 +85,7 @@ func StartBombReleaseListener(cfg BombReleaseListenerConfig) func() {
 	lastFireAt := make(map[uint16]time.Time, 4)
 
 	go func() {
+		defer crashlog.Recover("hotkeys.StartBombReleaseListener")
 		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
 		for {

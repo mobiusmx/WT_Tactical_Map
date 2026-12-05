@@ -9,6 +9,11 @@ import (
 	"time"
 )
 
+const (
+	MinMinimapSizeCSS = 160
+	MaxMinimapSizeCSS = 2400
+)
+
 type HotkeyBinding struct {
 	Ctrl  bool     `json:"ctrl"`
 	Alt   bool     `json:"alt"`
@@ -37,8 +42,17 @@ type OverlayConfig struct {
 	MinimapSize             int           `json:"minimap_size"`
 	MinimapOffsetX          int           `json:"minimap_offset_x"`
 	MinimapOffsetY          int           `json:"minimap_offset_y"`
-	MinimapOpacity          float64       `json:"minimap_opacity"`
-	MinimapEnabled          bool          `json:"minimap_enabled"`
+	MinimapOpacity           float64                         `json:"minimap_opacity"`
+	OverlayMapBgOpacity      *float64                        `json:"overlay_map_bg_opacity,omitempty"`
+	OverlayTacticalOpacity   *float64                        `json:"overlay_tactical_opacity,omitempty"`
+	OverlayDedupeNativeIcons  bool                            `json:"overlay_dedupe_native_icons,omitempty"`
+	AutoAlignOnMatchStart     *bool                           `json:"auto_align_on_match_start,omitempty"`
+	OverlayAutoRestoreBgInAir *bool                           `json:"overlay_auto_restore_bg_in_air,omitempty"`
+	AutoAlignDebugDump        bool                            `json:"auto_align_debug_dump,omitempty"`
+	MapInnerScale            float64                         `json:"map_inner_scale,omitempty"`
+	MapInnerOffsetX          float64                         `json:"map_inner_offset_x,omitempty"`
+	MapInnerOffsetY          float64                         `json:"map_inner_offset_y,omitempty"`
+	MinimapEnabled           bool                            `json:"minimap_enabled"`
 	MinimapHideOnStandby    bool          `json:"minimap_hide_on_standby"`
 	MinimapFollowPlayer     bool          `json:"minimap_follow_player"`
 	MinimapHeadingUp        bool          `json:"minimap_heading_up"`
@@ -51,6 +65,8 @@ type OverlayConfig struct {
 	FloatButtonX            int                             `json:"float_button_x"`
 	FloatButtonY            int                             `json:"float_button_y"`
 	ActiveMonitorProfile    string                          `json:"active_monitor_profile,omitempty"`
+	TargetMonitorMode       string                          `json:"target_monitor_mode,omitempty"`
+	TargetMonitorKey        string                          `json:"target_monitor_key,omitempty"`
 	MonitorProfiles         map[string]MonitorLayoutProfile `json:"monitor_profiles,omitempty"`
 }
 
@@ -94,8 +110,15 @@ type OverlaySnapshot struct {
 	BrowserPath         string             `json:"browser_path,omitempty"`
 	Config              OverlayConfig      `json:"config"`
 	Fullscreen          FullscreenStatus   `json:"fullscreen"`
-	AchievementSeq      int                `json:"achievement_seq"`
-	Achievements        []AchievementEvent `json:"achievements"`
+	AchievementSeq      int                 `json:"achievement_seq"`
+	Achievements        []AchievementEvent  `json:"achievements"`
+	CapturingHide       bool                `json:"capturing_hide,omitempty"`
+	AirManualBgOpacity  *float64            `json:"air_manual_bg_opacity"`
+	TwoPointAlignActive bool                `json:"two_point_align_active,omitempty"`
+	TwoPointAlignSeq    int                 `json:"two_point_align_seq,omitempty"`
+	Monitors            []MonitorDescriptor `json:"monitors,omitempty"`
+	ActiveMonitorKey    string              `json:"active_monitor_key,omitempty"`
+	GameMonitorKey      string              `json:"game_monitor_key,omitempty"`
 }
 
 var keyToVKMap = map[string]uint16{
@@ -590,6 +613,9 @@ func (e *MultiHotkeyEvaluator) Step(now time.Time, bindings []HotkeyBinding, isD
 	return triggered
 }
 
+func floatPtr(v float64) *float64 { return &v }
+func boolPtr(v bool) *bool        { return &v }
+
 func DefaultOverlayConfig() OverlayConfig {
 	return OverlayConfig{
 		Bounds:                  OverlayBounds{X: 0, Y: 0, Width: 0, Height: 0},
@@ -604,6 +630,11 @@ func DefaultOverlayConfig() OverlayConfig {
 		MinimapOffsetX:          18,
 		MinimapOffsetY:          18,
 		MinimapOpacity:          0.88,
+		OverlayMapBgOpacity:       floatPtr(0.88),
+		OverlayTacticalOpacity:    floatPtr(1.0),
+		AutoAlignOnMatchStart:     boolPtr(true),
+		OverlayAutoRestoreBgInAir: boolPtr(true),
+		MapInnerScale:             1.0,
 		MinimapEnabled:          true,
 		MinimapHideOnStandby:    false,
 		MinimapFollowPlayer:     false,
@@ -616,6 +647,7 @@ func DefaultOverlayConfig() OverlayConfig {
 		FloatButtonPosSet:       false,
 		FloatButtonX:            0,
 		FloatButtonY:            0,
+		TargetMonitorMode:       "auto_game",
 	}
 }
 
@@ -648,21 +680,21 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 	if cfg.MinimapSize == 0 {
 		cfg.MinimapSize = def.MinimapSize
 	}
-	if cfg.MinimapSize < 160 {
-		cfg.MinimapSize = 160
-	} else if cfg.MinimapSize > 720 {
-		cfg.MinimapSize = 720
+	if cfg.MinimapSize < MinMinimapSizeCSS {
+		cfg.MinimapSize = MinMinimapSizeCSS
+	} else if cfg.MinimapSize > MaxMinimapSizeCSS {
+		cfg.MinimapSize = MaxMinimapSizeCSS
 	}
 
 	if cfg.MinimapOffsetX < -200 {
 		cfg.MinimapOffsetX = -200
-	} else if cfg.MinimapOffsetX > 2400 {
-		cfg.MinimapOffsetX = 2400
+	} else if cfg.MinimapOffsetX > 7680 {
+		cfg.MinimapOffsetX = 7680
 	}
 	if cfg.MinimapOffsetY < -200 {
 		cfg.MinimapOffsetY = -200
-	} else if cfg.MinimapOffsetY > 1600 {
-		cfg.MinimapOffsetY = 1600
+	} else if cfg.MinimapOffsetY > 4320 {
+		cfg.MinimapOffsetY = 4320
 	}
 
 	if cfg.MinimapOpacity == 0 {
@@ -672,6 +704,61 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 		cfg.MinimapOpacity = 0.25
 	} else if cfg.MinimapOpacity > 1.0 {
 		cfg.MinimapOpacity = 1.0
+	}
+
+	if cfg.OverlayMapBgOpacity == nil {
+		v := cfg.MinimapOpacity
+		cfg.OverlayMapBgOpacity = &v
+	} else {
+		v := *cfg.OverlayMapBgOpacity
+		if v < 0.0 {
+			v = 0.0
+		} else if v > 1.0 {
+			v = 1.0
+		}
+		cfg.OverlayMapBgOpacity = &v
+	}
+
+	if cfg.OverlayTacticalOpacity == nil {
+		v := 1.0
+		cfg.OverlayTacticalOpacity = &v
+	} else {
+		v := *cfg.OverlayTacticalOpacity
+		if v < 0.20 {
+			v = 0.20
+		} else if v > 1.0 {
+			v = 1.0
+		}
+		cfg.OverlayTacticalOpacity = &v
+	}
+
+	if cfg.AutoAlignOnMatchStart == nil {
+		v := true
+		cfg.AutoAlignOnMatchStart = &v
+	}
+
+	if cfg.OverlayAutoRestoreBgInAir == nil {
+		v := true
+		cfg.OverlayAutoRestoreBgInAir = &v
+	}
+
+	if cfg.MapInnerScale == 0 {
+		cfg.MapInnerScale = 1.0
+	} else if cfg.MapInnerScale < 0.75 {
+		cfg.MapInnerScale = 0.75
+	} else if cfg.MapInnerScale > 1.35 {
+		cfg.MapInnerScale = 1.35
+	}
+
+	if cfg.MapInnerOffsetX < -600 {
+		cfg.MapInnerOffsetX = -600
+	} else if cfg.MapInnerOffsetX > 600 {
+		cfg.MapInnerOffsetX = 600
+	}
+	if cfg.MapInnerOffsetY < -600 {
+		cfg.MapInnerOffsetY = -600
+	} else if cfg.MapInnerOffsetY > 600 {
+		cfg.MapInnerOffsetY = 600
 	}
 
 	switch cfg.StrategyTier {
@@ -711,6 +798,12 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 	} else if cfg.FloatButtonY > 16000 {
 		cfg.FloatButtonY = 16000
 	}
+	cfg.TargetMonitorKey = strings.TrimSpace(cfg.TargetMonitorKey)
+	if cfg.TargetMonitorMode != "manual" {
+		cfg.TargetMonitorMode = "auto_game"
+	} else if cfg.TargetMonitorKey == "" {
+		cfg.TargetMonitorMode = "auto_game"
+	}
 	if cfg.MonitorProfiles == nil {
 		cfg.MonitorProfiles = make(map[string]MonitorLayoutProfile)
 	}
@@ -727,8 +820,51 @@ func loadOverlayConfig(configPath string) OverlayConfig {
 	return ValidateAndClamp(cfg)
 }
 
+var overlayConfigSaveMu sync.Mutex
+
+func cloneHotkeyBinding(b HotkeyBinding) HotkeyBinding {
+	if len(b.Keys) > 0 {
+		b.Keys = append([]string(nil), b.Keys...)
+	}
+	if len(b.VKs) > 0 {
+		b.VKs = append([]uint16(nil), b.VKs...)
+	}
+	return b
+}
+
+// CloneOverlayConfig returns a deep copy of OverlayConfig so callers outside the manager lock
+// never race on MonitorProfiles maps, hotkey slices, or pointer fields.
+func CloneOverlayConfig(cfg OverlayConfig) OverlayConfig {
+	cfg.HotkeyToggleVisible = cloneHotkeyBinding(cfg.HotkeyToggleVisible)
+	cfg.HotkeyToggleInteractive = cloneHotkeyBinding(cfg.HotkeyToggleInteractive)
+	if cfg.OverlayMapBgOpacity != nil {
+		v := *cfg.OverlayMapBgOpacity
+		cfg.OverlayMapBgOpacity = &v
+	}
+	if cfg.OverlayTacticalOpacity != nil {
+		v := *cfg.OverlayTacticalOpacity
+		cfg.OverlayTacticalOpacity = &v
+	}
+	if cfg.AutoAlignOnMatchStart != nil {
+		v := *cfg.AutoAlignOnMatchStart
+		cfg.AutoAlignOnMatchStart = &v
+	}
+	if cfg.OverlayAutoRestoreBgInAir != nil {
+		v := *cfg.OverlayAutoRestoreBgInAir
+		cfg.OverlayAutoRestoreBgInAir = &v
+	}
+	if cfg.MonitorProfiles != nil {
+		cp := make(map[string]MonitorLayoutProfile, len(cfg.MonitorProfiles))
+		for k, v := range cfg.MonitorProfiles {
+			cp[k] = v
+		}
+		cfg.MonitorProfiles = cp
+	}
+	return cfg
+}
+
 func saveOverlayConfig(configPath string, cfg OverlayConfig) error {
-	cfg = ValidateAndClamp(cfg)
+	cfg = ValidateAndClamp(CloneOverlayConfig(cfg))
 	dir := filepath.Dir(configPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -737,12 +873,27 @@ func saveOverlayConfig(configPath string, cfg OverlayConfig) error {
 	if err != nil {
 		return err
 	}
+	overlayConfigSaveMu.Lock()
+	defer overlayConfigSaveMu.Unlock()
 	tmp := configPath + ".tmp"
 	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, configPath)
 }
+
+// MatchAlignContext provides live match readiness and cached map.img bytes for AutoAlign.
+type MatchAlignContext struct {
+	InMatch       bool
+	IsGroundScale bool
+	IsAirContext  bool
+	MapGeneration int
+	PlayerAlive   bool
+	MapImageBytes []byte
+}
+
+// AutoAlignSource supplies the current match state and map.img bytes without coupling to wtclient.
+type AutoAlignSource func() MatchAlignContext
 
 type sharedCore struct {
 	mu                  sync.Mutex
@@ -768,6 +919,23 @@ type sharedCore struct {
 	achievementSeq      int
 	achievements        []AchievementEvent
 	minimapRect         MinimapClientRect
+	capturingHide       bool
+	airManualBgOpacity  *float64
+	twoPointAlignActive bool
+	twoPointAlignSeq    int
+	alignSource         AutoAlignSource
+	lastAutoAlignGen    int
+	monitors            []MonitorDescriptor
+	activeMonitorKey    string
+	gameMonitorKey      string
+	lastMonitorTarget   MonitorTargetState
+	hasMonitorTarget    bool
+}
+
+func (c *sharedCore) SetAutoAlignSource(fn AutoAlignSource) {
+	c.mu.Lock()
+	c.alignSource = fn
+	c.mu.Unlock()
 }
 
 func newSharedCore(baseDir, routesDir string, supported bool) sharedCore {
@@ -802,8 +970,27 @@ func (c *sharedCore) applyConfigPatchLocked(patch map[string]any) error {
 		return err
 	}
 	nextCfg = ValidateAndClamp(nextCfg)
+	if nextCfg.OverlayAutoRestoreBgInAir != nil && !*nextCfg.OverlayAutoRestoreBgInAir {
+		c.airManualBgOpacity = nil
+	}
 	c.cfg = nextCfg
 	return saveOverlayConfig(c.configPath, nextCfg)
+}
+
+func (c *sharedCore) setAirManualBgOpacityLocked(v *float64) *float64 {
+	if v == nil {
+		c.airManualBgOpacity = nil
+		return nil
+	}
+	clamped := *v
+	if clamped < 0.0 {
+		clamped = 0.0
+	} else if clamped > 1.0 {
+		clamped = 1.0
+	}
+	c.airManualBgOpacity = &clamped
+	cp := clamped
+	return &cp
 }
 
 func (c *sharedCore) pushAchievementLocked(tier, title, subtitle, badge string, durationMs int) AchievementEvent {
@@ -853,7 +1040,18 @@ func (c *sharedCore) snapshotLocked() OverlaySnapshot {
 	var capCopy *CapturedHotkey
 	if c.lastCaptured != nil {
 		cp := *c.lastCaptured
+		cp.Binding = cloneHotkeyBinding(cp.Binding)
 		capCopy = &cp
+	}
+	var monsCopy []MonitorDescriptor
+	if len(c.monitors) > 0 {
+		monsCopy = make([]MonitorDescriptor, len(c.monitors))
+		copy(monsCopy, c.monitors)
+	}
+	var airManualBgCopy *float64
+	if c.airManualBgOpacity != nil {
+		v := *c.airManualBgOpacity
+		airManualBgCopy = &v
 	}
 	return OverlaySnapshot{
 		Supported:           c.supported,
@@ -867,9 +1065,16 @@ func (c *sharedCore) snapshotLocked() OverlaySnapshot {
 		LastCapturedHotkey:  capCopy,
 		Error:               c.lastErr,
 		BrowserPath:         c.browserPath,
-		Config:              c.cfg,
+		Config:              CloneOverlayConfig(c.cfg),
 		Fullscreen:          c.fullscreen,
 		AchievementSeq:      c.achievementSeq,
 		Achievements:        ach,
+		CapturingHide:       c.capturingHide,
+		AirManualBgOpacity:  airManualBgCopy,
+		TwoPointAlignActive: c.twoPointAlignActive,
+		TwoPointAlignSeq:    c.twoPointAlignSeq,
+		Monitors:            monsCopy,
+		ActiveMonitorKey:    c.activeMonitorKey,
+		GameMonitorKey:      c.gameMonitorKey,
 	}
 }

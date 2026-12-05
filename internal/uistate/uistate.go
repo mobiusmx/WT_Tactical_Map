@@ -72,6 +72,8 @@ type UIState struct {
 	BombingReleaseKey          string            `json:"bombing_release_key"`
 	BombingSeriesKey           string            `json:"bombing_series_key"`
 	GroundCompassMode          string            `json:"ground_compass_mode"`
+	// [SLICE-3E: INTEL TRACKER]
+	IntelTrackerEnabled bool `json:"intel_tracker_enabled"`
 }
 
 func DefaultUIState() UIState {
@@ -133,6 +135,8 @@ func DefaultUIState() UIState {
 		BombingReleaseKey:         "Space",
 		BombingSeriesKey:          "",
 		GroundCompassMode:         "tape",
+		// [SLICE-3E: INTEL TRACKER]
+		IntelTrackerEnabled: true,
 	}
 }
 
@@ -613,6 +617,8 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 	applyBool("bombing_audio_enabled", &next.BombingAudioEnabled)
 	applyBool("bombing_follow_ingame_marker", &next.BombingFollowInGameMarker)
 	applyBool("structural_warn_enabled", &next.StructuralWarnEnabled)
+	// [SLICE-3E: INTEL TRACKER]
+	applyBool("intel_tracker_enabled", &next.IntelTrackerEnabled)
 
 	if v, ok := patch["bombing_release_delay_sec"]; ok {
 		if f, ok := asFloat(v); ok {

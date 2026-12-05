@@ -93,6 +93,130 @@
     return "";
   }
 
+  const SVG_BG_SHOW =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3" y="4" width="18" height="16" rx="2" fill="currentColor" fill-opacity="0.22"></rect>' +
+    '<path d="M3 16l5-5 4 4 3-3 6 6"></path>' +
+    '<circle cx="9" cy="9" r="1.5" fill="currentColor"></circle>' +
+    "</svg>";
+
+  const SVG_BG_HIDE =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3" y="4" width="18" height="16" rx="2"></rect>' +
+    '<path d="M4 20L20 4"></path>' +
+    "</svg>";
+
+  const AIR_NAVAL_RE = /(?:ship|boat|naval|navy|fleet|destroyer|cruiser|battleship|frigate|subchaser|gunboat|torpedo_boat|barge)/i;
+  const AIR_HELI_RE = /(?:helicopter|heli)/i;
+  const AIR_TANK_RE = /(?:tank|ground|spaa|wheeled|tracked|destroyer|spg)/i;
+  const AIR_ICON_RE = /(?:fighter|bomber|assault|attacker|interceptor|plane|aircraft)/i;
+  const UAV_HINT_RE = /(?:uav|ucav|drone|quadcopter|orlan|granat|forpost|predator|reaper|bayraktar|wing_loong)/i;
+
+  function detectAirOverlayContext(live, hints) {
+    if (!live || typeof live !== "object") return false;
+    if (live.in_match === false) return false;
+    if (live.status && live.status !== "active") return false;
+
+    const lc = live.lifecycle || {};
+    const tel = live.telemetry || {};
+    const objs = Array.isArray(live.objects) ? live.objects : [];
+    const playerObj = objs.find((o) => o && o.role === "player") || null;
+
+    const subMode = String(lc.sub_mode || (hints && hints.subMode) || "").toLowerCase().trim();
+    const vehType = String(tel.vehicle_type || "").toLowerCase().trim();
+    const army = String(tel.army || "").toLowerCase().trim();
+    const pType = playerObj ? String(playerObj.type || "").toLowerCase().trim() : "";
+    const pIcon = playerObj ? String(playerObj.icon || "").toLowerCase().trim() : "";
+
+    // Rule A: Actively piloting UAV / fixed-wing aircraft / helicopter (including ground/naval CAS)
+    if (lc.is_uav || lc.is_recon_uav || lc.is_strike_ucav || tel.is_uav || tel.is_recon_uav || tel.is_strike_ucav) {
+      return true;
+    }
+    if (UAV_HINT_RE.test(`${vehType} ${pType} ${pIcon}`)) {
+      return true;
+    }
+    if (subMode === "air" || subMode === "heli") {
+      return true;
+    }
+
+    const combinedPlayer = `${pType} ${pIcon}`.trim();
+    const isNavalPlayer = AIR_NAVAL_RE.test(`${army} ${combinedPlayer} ${vehType}`);
+    const isGroundPlayer =
+      army === "tank" ||
+      army === "ground" ||
+      (!AIR_ICON_RE.test(combinedPlayer) &&
+        !AIR_HELI_RE.test(combinedPlayer) &&
+        (pType === "ground_model" || AIR_TANK_RE.test(combinedPlayer)));
+
+    if (!isNavalPlayer && !isGroundPlayer) {
+      if (army.includes("air") || army.includes("heli")) {
+        return true;
+      }
+      if (
+        playerObj &&
+        !AIR_TANK_RE.test(combinedPlayer) &&
+        (pType === "aircraft" || pType === "helicopter" || AIR_ICON_RE.test(combinedPlayer) || AIR_HELI_RE.test(combinedPlayer))
+      ) {
+        return true;
+      }
+      const specCat = String(tel.aircraft_spec?.category || "").toLowerCase();
+      if (specCat === "fixed_wing" || specCat === "helicopter") {
+        return true;
+      }
+    }
+
+    // Rule B: Ground tanks & naval vessels never trigger air auto-restore
+    if (isNavalPlayer || isGroundPlayer) {
+      return false;
+    }
+
+    // Rule C: Pure air battle fallback (spawn selection / spectator)
+    let hasCapZone = false;
+    let hasGroundOrNavalSpawn = false;
+    let hasGroundOrNavalAlly = false;
+    let hasNavalObj = false;
+    let hasAirObj = false;
+    for (const o of objs) {
+      if (!o) continue;
+      const role = String(o.role || "").toLowerCase().trim();
+      const tLow = String(o.type || "").toLowerCase().trim();
+      const iLow = String(o.icon || "").toLowerCase().trim();
+      const combined = `${tLow} ${iLow}`;
+      if (role === "capture_zone") hasCapZone = true;
+      if (AIR_NAVAL_RE.test(combined)) hasNavalObj = true;
+      if (role === "airfield" || tLow === "airfield" || tLow === "bombing_point" || tLow === "defending_point") {
+        hasAirObj = true;
+      }
+      if (role === "spawn_ally" || role === "spawn_enemy") {
+        if (AIR_ICON_RE.test(combined) || AIR_HELI_RE.test(combined) || combined.includes("airfield")) {
+          hasAirObj = true;
+        } else {
+          hasGroundOrNavalSpawn = true;
+        }
+      }
+      if (role === "ally") {
+        const isAirAlly =
+          tLow === "aircraft" ||
+          tLow === "helicopter" ||
+          (!AIR_NAVAL_RE.test(combined) &&
+            !AIR_TANK_RE.test(combined) &&
+            (AIR_ICON_RE.test(combined) || AIR_HELI_RE.test(combined)));
+        if (!isAirAlly) hasGroundOrNavalAlly = true;
+      }
+    }
+    if (hasCapZone || hasGroundOrNavalSpawn || hasGroundOrNavalAlly || hasNavalObj) {
+      return false;
+    }
+    if (hasAirObj) return true;
+    const mi = live.map_info;
+    if (mi && Array.isArray(mi.map_min) && Array.isArray(mi.map_max)) {
+      const wMeters = Math.abs(Number(mi.map_max[0]) - Number(mi.map_min[0]));
+      const hMeters = Math.abs(Number(mi.map_max[1]) - Number(mi.map_min[1]));
+      if (wMeters >= 14000 || hMeters >= 14000) return true;
+    }
+    return false;
+  }
+
   class WTOverlayController {
     constructor(opts) {
       this.mapCanvas = opts.mapCanvas;
@@ -125,8 +249,23 @@
       this._minimapRectSig = "";
       this._lastOverlaySig = "";
       this._stageResizeObserver = null;
+      this._manualCalibrating = false;
+      this._lastNonZeroBgOpacity = 0.85;
+      this._consumedTwoPointSeq = null;
+      this._twoPointActive = false;
+      this._twoPointFirst = null;
+      this._isAirOverlayContext = false;
+      this._airContextInitialized = false;
+      this._airPendingTarget = null;
+      this._airPendingSince = 0;
+      this._airLastMatchId = "";
+      this._airManualBgOverride = null;
+      this._airManualBgOpacity = null;
+      this._airManualSyncTimer = null;
+      this._latestBombingGuidance = null;
 
       this._cacheEls();
+      this._ensureOverlayQuickBgToggleBtn();
       this._bindEvents();
       this._applyModeClasses();
       this._initHostMinimapRectSync();
@@ -145,9 +284,22 @@
         lblOverlayMapSizeInline: document.getElementById("lblOverlayMapSizeInline"),
         rangeOverlayMapOpacityInline: document.getElementById("rangeOverlayMapOpacityInline"),
         lblOverlayMapOpacityInline: document.getElementById("lblOverlayMapOpacityInline"),
+        btnOverlayClearBombTarget: document.getElementById("btnOverlayClearBombTarget"),
         btnOverlayFitMonitor: document.getElementById("btnOverlayFitMonitor"),
         btnOverlayLockNow: document.getElementById("btnOverlayLockNow"),
+        btnOverlayInlineAutoAlign: document.getElementById("btnOverlayInlineAutoAlign"),
+        btnOverlayInlineTwoPointAlign: document.getElementById("btnOverlayInlineTwoPointAlign"),
+        btnOverlayToggleCalibrate: document.getElementById("btnOverlayToggleCalibrate"),
         btnOverlayOpenSettings: document.getElementById("btnOverlayOpenSettings"),
+        overlayTwoPointLayer: document.getElementById("overlayTwoPointLayer"),
+        overlayTwoPointBanner: document.getElementById("overlayTwoPointBanner"),
+        overlayTwoPointBox: document.getElementById("overlayTwoPointBox"),
+        overlayCalibrateBar: document.getElementById("overlayCalibrateBar"),
+        lblOverlayCalibrateInfo: document.getElementById("lblOverlayCalibrateInfo"),
+        btnOverlayCalScaleDown: document.getElementById("btnOverlayCalScaleDown"),
+        btnOverlayCalScaleUp: document.getElementById("btnOverlayCalScaleUp"),
+        btnOverlayCalReset: document.getElementById("btnOverlayCalReset"),
+        btnOverlayCalDone: document.getElementById("btnOverlayCalDone"),
         rangeOverlayInlineOpacity: document.getElementById("rangeOverlayInlineOpacity"),
         lblOverlayInlineOpacity: document.getElementById("lblOverlayInlineOpacity"),
         btnOverlayCompassUp: document.getElementById("btnOverlayCompassUp"),
@@ -159,6 +311,19 @@
         btnToggleDesktopOverlay: document.getElementById("btnToggleDesktopOverlay"),
         btnOpenOverlaySettings: document.getElementById("btnOpenOverlaySettings"),
         btnOpenWebOverlay: document.getElementById("btnOpenWebOverlay"),
+        selSidebarOverlayMonitor: document.getElementById("selSidebarOverlayMonitor"),
+        lblSidebarOverlayMonitorHint: document.getElementById("lblSidebarOverlayMonitorHint"),
+        btnSidebarAutoAlign: document.getElementById("btnSidebarAutoAlign"),
+        btnSidebarTwoPointAlign: document.getElementById("btnSidebarTwoPointAlign"),
+        chkSidebarHideMapBg: document.getElementById("chkSidebarHideMapBg"),
+        chkSidebarSeeThroughAlign: document.getElementById("chkSidebarSeeThroughAlign"),
+        chkSidebarAutoRestoreAirBg: document.getElementById("chkSidebarAutoRestoreAirBg"),
+        sidebarOverlayAirRestoreHint: document.getElementById("sidebarOverlayAirRestoreHint"),
+        rangeSidebarMapBgOpacity: document.getElementById("rangeSidebarMapBgOpacity"),
+        lblSidebarMapBgOpacity: document.getElementById("lblSidebarMapBgOpacity"),
+        rangeSidebarTacticalOpacity: document.getElementById("rangeSidebarTacticalOpacity"),
+        lblSidebarTacticalOpacity: document.getElementById("lblSidebarTacticalOpacity"),
+        chkSidebarDedupeNativeIcons: document.getElementById("chkSidebarDedupeNativeIcons"),
         sidebarOverlayFullscreenHint: document.getElementById("sidebarOverlayFullscreenHint"),
 
         // Modal
@@ -173,6 +338,8 @@
         btnModalToggleVisible: document.getElementById("btnModalOverlayToggleVisible"),
         btnModalToggleInteractive: document.getElementById("btnModalOverlayToggleInteractive"),
         btnModalFitMonitor: document.getElementById("btnModalOverlayFitMonitor"),
+        selModalOverlayMonitor: document.getElementById("selModalOverlayMonitor"),
+        btnRefreshOverlayMonitors: document.getElementById("btnRefreshOverlayMonitors"),
 
         btnRecordHotkey1: document.getElementById("btnRecordHotkey1"),
         btnRecordHotkey2: document.getElementById("btnRecordHotkey2"),
@@ -203,6 +370,17 @@
         inputMinimapY: document.getElementById("inputMinimapY"),
         rangeMinimapOpacity: document.getElementById("rangeMinimapOpacity"),
         inputMinimapOpacity: document.getElementById("inputMinimapOpacity"),
+        rangeOverlayTacticalOpacity: document.getElementById("rangeOverlayTacticalOpacity"),
+        inputOverlayTacticalOpacity: document.getElementById("inputOverlayTacticalOpacity"),
+        btnModalAutoAlign: document.getElementById("btnModalAutoAlign"),
+        btnModalTwoPointAlign: document.getElementById("btnModalTwoPointAlign"),
+        btnResetMapAlignment: document.getElementById("btnResetMapAlignment"),
+        chkModalHideMapBg: document.getElementById("chkModalHideMapBg"),
+        chkModalAutoRestoreAirBg: document.getElementById("chkModalAutoRestoreAirBg"),
+        chkAutoAlignOnMatchStart: document.getElementById("chkAutoAlignOnMatchStart"),
+        chkOverlaySeeThroughAlign: document.getElementById("chkOverlaySeeThroughAlign"),
+        chkOverlayDedupeNativeIcons: document.getElementById("chkOverlayDedupeNativeIcons"),
+        lblModalAlignmentStats: document.getElementById("lblModalAlignmentStats"),
 
         chkAchEnabled: document.getElementById("chkAchievementEnabled"),
         chkAchSound: document.getElementById("chkAchievementSound"),
@@ -361,7 +539,103 @@
       });
       e.btnModalFitMonitor?.addEventListener("click", () => this._doAction("fit_monitor"));
       e.btnOverlayFitMonitor?.addEventListener("click", () => this._doAction("fit_monitor"));
+      e.btnSidebarAutoAlign?.addEventListener("click", () => this.triggerAutoAlign());
+      e.btnModalAutoAlign?.addEventListener("click", () => this.triggerAutoAlign());
+      e.btnOverlayInlineAutoAlign?.addEventListener("click", () => this.triggerAutoAlign());
+      e.btnSidebarTwoPointAlign?.addEventListener("click", () => this.startTwoPointAlign());
+      e.btnModalTwoPointAlign?.addEventListener("click", () => this.startTwoPointAlign());
+      e.btnOverlayInlineTwoPointAlign?.addEventListener("click", () => this.startTwoPointAlign());
+      e.btnOverlayToggleCalibrate?.addEventListener("click", () => this.toggleManualCalibrate());
+      e.btnOverlayCalScaleDown?.addEventListener("click", () => this._nudgeInnerScale(-0.005));
+      e.btnOverlayCalScaleUp?.addEventListener("click", () => this._nudgeInnerScale(0.005));
+      e.btnOverlayCalReset?.addEventListener("click", () => this.resetMapAlignment());
+      e.btnResetMapAlignment?.addEventListener("click", () => this.resetMapAlignment());
+      e.btnOverlayCalDone?.addEventListener("click", () => this.finishManualCalibrate());
+      e.chkAutoAlignOnMatchStart?.addEventListener("change", () => {
+        this._debouncedPatchConfig({ auto_align_on_match_start: e.chkAutoAlignOnMatchStart.checked }, true);
+      });
+      const onDedupeChange = (checked) => {
+        if (e.chkSidebarDedupeNativeIcons) e.chkSidebarDedupeNativeIcons.checked = checked;
+        if (e.chkOverlayDedupeNativeIcons) e.chkOverlayDedupeNativeIcons.checked = checked;
+        this._debouncedPatchConfig({ overlay_dedupe_native_icons: checked }, true);
+      };
+      e.chkSidebarDedupeNativeIcons?.addEventListener("change", () => onDedupeChange(e.chkSidebarDedupeNativeIcons.checked));
+      e.chkOverlayDedupeNativeIcons?.addEventListener("change", () => onDedupeChange(e.chkOverlayDedupeNativeIcons.checked));
+      const onHideMapBgToggle = (checked) => {
+        if (this._isAirAutoRestoreActive()) {
+          if (checked) {
+            this._setAirManualBgSession(0.0, true, true);
+            this.showToast("空中模式：已临时隐藏底图（0% 透底，切回地面自动还原）");
+          } else {
+            const restore = Math.max(0.25, Math.min(1.0, this._lastNonZeroBgOpacity || 0.85));
+            this._setAirManualBgSession(restore, true, true);
+            this.showToast(`空中模式：已手动恢复底图 (${Math.round(restore * 100)}%)`);
+          }
+          this._applyEffectiveOverlayRendering();
+          return;
+        }
+        if (e.chkSidebarHideMapBg) e.chkSidebarHideMapBg.checked = checked;
+        if (e.chkModalHideMapBg) e.chkModalHideMapBg.checked = checked;
+        if (checked) {
+          const cur = this.overlayState?.config?.overlay_map_bg_opacity;
+          if (typeof cur === "number" && cur > 0.01) {
+            this._lastNonZeroBgOpacity = cur;
+          }
+          if (this.overlayState?.config) this.overlayState.config.overlay_map_bg_opacity = 0.0;
+          this._applyEffectiveOverlayRendering();
+          this._debouncedPatchConfig({ overlay_map_bg_opacity: 0.0 }, true);
+          this.showToast("已隐藏悬浮窗底图（0% 透底）");
+        } else {
+          const restore = Math.max(0.25, Math.min(1.0, this._lastNonZeroBgOpacity || 0.85));
+          if (this.overlayState?.config) {
+            this.overlayState.config.overlay_map_bg_opacity = restore;
+            this.overlayState.config.minimap_opacity = restore;
+          }
+          this._applyEffectiveOverlayRendering();
+          this._debouncedPatchConfig({ overlay_map_bg_opacity: restore, minimap_opacity: restore }, true);
+          this.showToast(`已恢复悬浮窗底图 (${Math.round(restore * 100)}%)`);
+        }
+      };
+      e.chkSidebarHideMapBg?.addEventListener("change", () => onHideMapBgToggle(e.chkSidebarHideMapBg.checked));
+      e.chkModalHideMapBg?.addEventListener("change", () => onHideMapBgToggle(e.chkModalHideMapBg.checked));
+      const onSeeThroughToggle = (checked) => {
+        if (checked) {
+          this._debouncedPatchConfig({
+            overlay_map_bg_opacity: 0.0,
+            overlay_tactical_opacity: 0.98,
+            overlay_dedupe_native_icons: true,
+          }, true);
+          this.showToast("已开启透底贴合模式（底图 0% + 去重原生图标）");
+        } else {
+          this._debouncedPatchConfig({
+            overlay_map_bg_opacity: 0.88,
+            overlay_dedupe_native_icons: false,
+            minimap_opacity: 0.88,
+          }, true);
+          this.showToast("已恢复常规底图叠加模式");
+        }
+      };
+      e.chkSidebarSeeThroughAlign?.addEventListener("change", () => onSeeThroughToggle(e.chkSidebarSeeThroughAlign.checked));
+      e.chkOverlaySeeThroughAlign?.addEventListener("change", () => onSeeThroughToggle(e.chkOverlaySeeThroughAlign.checked));
+      const onAutoRestoreAirBgChange = (checked) => {
+        if (e.chkSidebarAutoRestoreAirBg) e.chkSidebarAutoRestoreAirBg.checked = checked;
+        if (e.chkModalAutoRestoreAirBg) e.chkModalAutoRestoreAirBg.checked = checked;
+        if (!checked) {
+          this._setAirManualBgSession(null, true, true);
+        }
+        if (this.overlayState?.config) {
+          this.overlayState.config.overlay_auto_restore_bg_in_air = checked;
+        }
+        this._applyEffectiveOverlayRendering();
+        this._debouncedPatchConfig({ overlay_auto_restore_bg_in_air: checked }, true);
+      };
+      e.chkSidebarAutoRestoreAirBg?.addEventListener("change", () => onAutoRestoreAirBgChange(e.chkSidebarAutoRestoreAirBg.checked));
+      e.chkModalAutoRestoreAirBg?.addEventListener("change", () => onAutoRestoreAirBgChange(e.chkModalAutoRestoreAirBg.checked));
       e.btnOverlayLockNow?.addEventListener("click", async () => {
+        if (this._manualCalibrating) {
+          await this.finishManualCalibrate();
+          return;
+        }
         if (this.isHostMode) {
           await this._flushPendingMinimapAndBounds();
           this._doAction("set_interactive", false);
@@ -371,8 +645,16 @@
         }
       });
 
+      e.btnOverlayClearBombTarget?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._clearCurrentBombingTarget();
+      });
       e.btnRecheckFullscreen?.addEventListener("click", () => this._doAction("check_fullscreen"));
       e.btnDismissFullscreenWarn?.addEventListener("click", () => this._doAction("dismiss_fullscreen_warn"));
+      e.selSidebarOverlayMonitor?.addEventListener("change", () => this._onTargetMonitorSelectChange(e.selSidebarOverlayMonitor));
+      e.selModalOverlayMonitor?.addEventListener("change", () => this._onTargetMonitorSelectChange(e.selModalOverlayMonitor));
+      e.btnRefreshOverlayMonitors?.addEventListener("click", () => this._doAction("refresh_monitors"));
 
       // Opacity (foreground HUD components only; blank background stays 100% transparent)
       const applyOpacityPct = (val, immediate) => {
@@ -482,7 +764,8 @@
       });
 
       const applyMinimapSize = (val, immediate) => {
-        const v = Math.max(160, Math.min(720, Math.round(Number(val))));
+        const bounds = this._getOverlayViewportBounds();
+        const v = Math.max(160, Math.min(bounds.maxMapSize, Math.round(Number(val))));
         if (this.overlayState?.config) this.overlayState.config.minimap_size = v;
         if (e.rangeMinimapSize && document.activeElement !== e.rangeMinimapSize) e.rangeMinimapSize.value = String(v);
         if (e.inputMinimapSize && document.activeElement !== e.inputMinimapSize) e.inputMinimapSize.value = String(v);
@@ -496,13 +779,14 @@
         rangeEl: e.rangeMinimapSize,
         inputEl: e.inputMinimapSize,
         min: 160,
-        max: 720,
+        max: 2400,
         getCommitted: () => this.overlayState?.config?.minimap_size ?? 320,
         onCommit: (val, immediate) => applyMinimapSize(val, immediate),
       });
 
       const applyMinimapX = (val, immediate) => {
-        const v = Math.max(-200, Math.min(2400, Math.round(Number(val))));
+        const bounds = this._getOverlayViewportBounds();
+        const v = Math.max(-200, Math.min(bounds.maxOffsetX, Math.round(Number(val))));
         if (this.overlayState?.config) this.overlayState.config.minimap_offset_x = v;
         if (e.rangeMinimapX && document.activeElement !== e.rangeMinimapX) e.rangeMinimapX.value = String(v);
         if (e.inputMinimapX && document.activeElement !== e.inputMinimapX) e.inputMinimapX.value = String(v);
@@ -514,13 +798,14 @@
         rangeEl: e.rangeMinimapX,
         inputEl: e.inputMinimapX,
         min: -200,
-        max: 2400,
+        max: 7680,
         getCommitted: () => this.overlayState?.config?.minimap_offset_x ?? 18,
         onCommit: (val, immediate) => applyMinimapX(val, immediate),
       });
 
       const applyMinimapY = (val, immediate) => {
-        const v = Math.max(-200, Math.min(1600, Math.round(Number(val))));
+        const bounds = this._getOverlayViewportBounds();
+        const v = Math.max(-200, Math.min(bounds.maxOffsetY, Math.round(Number(val))));
         if (this.overlayState?.config) this.overlayState.config.minimap_offset_y = v;
         if (e.rangeMinimapY && document.activeElement !== e.rangeMinimapY) e.rangeMinimapY.value = String(v);
         if (e.inputMinimapY && document.activeElement !== e.inputMinimapY) e.inputMinimapY.value = String(v);
@@ -532,31 +817,66 @@
         rangeEl: e.rangeMinimapY,
         inputEl: e.inputMinimapY,
         min: -200,
-        max: 1600,
+        max: 4320,
         getCommitted: () => this.overlayState?.config?.minimap_offset_y ?? 18,
         onCommit: (val, immediate) => applyMinimapY(val, immediate),
       });
 
       const applyMinimapOpacityPct = (val, immediate) => {
-        const pct = Math.max(25, Math.min(100, Math.round(Number(val))));
+        const pct = Math.max(0, Math.min(100, Math.round(Number(val))));
         const op = pct / 100;
-        if (this.overlayState?.config) this.overlayState.config.minimap_opacity = op;
-        if (e.rangeMinimapOpacity && document.activeElement !== e.rangeMinimapOpacity) e.rangeMinimapOpacity.value = String(pct);
-        if (e.inputMinimapOpacity && document.activeElement !== e.inputMinimapOpacity) e.inputMinimapOpacity.value = String(pct);
-        if (e.rangeOverlayMapOpacityInline && document.activeElement !== e.rangeOverlayMapOpacityInline) e.rangeOverlayMapOpacityInline.value = String(pct);
-        if (e.lblOverlayMapOpacityInline) e.lblOverlayMapOpacityInline.textContent = `${pct}%`;
-        this.mapCanvas?.setOverlayMode?.(this.isOverlayMode, op);
-        this._debouncedPatchConfig({ minimap_opacity: op }, Boolean(immediate));
+        if (this._isAirAutoRestoreActive()) {
+          this._setAirManualBgSession(op, true, Boolean(immediate));
+          this._applyEffectiveOverlayRendering();
+          return;
+        }
+        if (op > 0.01) this._lastNonZeroBgOpacity = op;
+        if (this.overlayState?.config) {
+          this.overlayState.config.overlay_map_bg_opacity = op;
+          if (op >= 0.25) this.overlayState.config.minimap_opacity = op;
+        }
+        this._applyEffectiveOverlayRendering();
+        const patch = { overlay_map_bg_opacity: op };
+        if (op >= 0.25) patch.minimap_opacity = op;
+        this._debouncedPatchConfig(patch, Boolean(immediate));
       };
       e.rangeMinimapOpacity?.addEventListener("input", () => applyMinimapOpacityPct(e.rangeMinimapOpacity.value, false));
       e.rangeOverlayMapOpacityInline?.addEventListener("input", () => applyMinimapOpacityPct(e.rangeOverlayMapOpacityInline.value, false));
+      e.rangeOverlayMapOpacityInline?.addEventListener("change", () => applyMinimapOpacityPct(e.rangeOverlayMapOpacityInline.value, true));
+      e.rangeSidebarMapBgOpacity?.addEventListener("input", () => applyMinimapOpacityPct(e.rangeSidebarMapBgOpacity.value, false));
+      e.rangeSidebarMapBgOpacity?.addEventListener("change", () => applyMinimapOpacityPct(e.rangeSidebarMapBgOpacity.value, true));
       this._bindNumericSlider({
         rangeEl: e.rangeMinimapOpacity,
         inputEl: e.inputMinimapOpacity,
-        min: 25,
+        min: 0,
         max: 100,
-        getCommitted: () => Math.round((this.overlayState?.config?.minimap_opacity ?? 0.88) * 100),
+        getCommitted: () => Math.round((this.overlayState?.config?.overlay_map_bg_opacity ?? this.overlayState?.config?.minimap_opacity ?? 0.88) * 100),
         onCommit: (val, immediate) => applyMinimapOpacityPct(val, immediate),
+      });
+
+      const applyTacticalOpacityPct = (val, immediate) => {
+        const pct = Math.max(20, Math.min(100, Math.round(Number(val))));
+        const op = pct / 100;
+        if (this.overlayState?.config) {
+          this.overlayState.config.overlay_tactical_opacity = op;
+        }
+        if (e.rangeOverlayTacticalOpacity && document.activeElement !== e.rangeOverlayTacticalOpacity) e.rangeOverlayTacticalOpacity.value = String(pct);
+        if (e.inputOverlayTacticalOpacity && document.activeElement !== e.inputOverlayTacticalOpacity) e.inputOverlayTacticalOpacity.value = String(pct);
+        if (e.rangeSidebarTacticalOpacity && document.activeElement !== e.rangeSidebarTacticalOpacity) e.rangeSidebarTacticalOpacity.value = String(pct);
+        if (e.lblSidebarTacticalOpacity) e.lblSidebarTacticalOpacity.textContent = `${pct}%`;
+        this.mapCanvas?.setOverlayAlignmentConfig?.({ tacticalOpacity: op });
+        this._debouncedPatchConfig({ overlay_tactical_opacity: op }, Boolean(immediate));
+      };
+      e.rangeOverlayTacticalOpacity?.addEventListener("input", () => applyTacticalOpacityPct(e.rangeOverlayTacticalOpacity.value, false));
+      e.rangeSidebarTacticalOpacity?.addEventListener("input", () => applyTacticalOpacityPct(e.rangeSidebarTacticalOpacity.value, false));
+      e.rangeSidebarTacticalOpacity?.addEventListener("change", () => applyTacticalOpacityPct(e.rangeSidebarTacticalOpacity.value, true));
+      this._bindNumericSlider({
+        rangeEl: e.rangeOverlayTacticalOpacity,
+        inputEl: e.inputOverlayTacticalOpacity,
+        min: 20,
+        max: 100,
+        getCommitted: () => Math.round((this.overlayState?.config?.overlay_tactical_opacity ?? 1.0) * 100),
+        onCommit: (val, immediate) => applyTacticalOpacityPct(val, immediate),
       });
 
       // Achievement controls (shared across all devices)
@@ -608,7 +928,13 @@
         });
       });
 
-      window.addEventListener("keydown", (ev) => this._handleCaptureKey(ev), true);
+      window.addEventListener("keydown", (ev) => {
+        if (this.recordingTarget) {
+          this._handleCaptureKey(ev);
+          return;
+        }
+        this._handleCalibrationKey(ev);
+      }, true);
       window.addEventListener("mousedown", (ev) => this._handleCaptureMouse(ev), true);
       window.addEventListener("mouseup", (ev) => {
         if (this.recordingTarget && (ev.button === 1 || ev.button === 3 || ev.button === 4)) {
@@ -627,6 +953,7 @@
       if (this.isOverlayMode) {
         this._bindOverlayWindowDragResize();
         this._bindMinimapDragResize();
+        this._bindTwoPointAlignEvents();
       }
 
       if (window.location.hash === "#overlay-settings" && !this.isOverlayMode) {
@@ -688,6 +1015,48 @@
       });
     }
 
+    _getOverlayViewportBounds() {
+      if (this.isOverlayMode) {
+        const vw = Math.max(320, window.innerWidth || 1920);
+        const vh = Math.max(240, window.innerHeight || 1080);
+        return {
+          vw,
+          vh,
+          maxMapSize: Math.max(160, Math.min(2400, Math.floor(vh * 0.85), vw - 16)),
+          maxOffsetX: Math.max(160, vw - 166),
+          maxOffsetY: Math.max(160, vh - 166),
+        };
+      }
+      const mons = Array.isArray(this.overlayState?.monitors) ? this.overlayState.monitors : [];
+      const activeKey = this.overlayState?.active_monitor_key || this.overlayState?.config?.active_monitor_profile || "";
+      const activeMon = mons.find((m) => m.profile_key === activeKey) || mons.find((m) => m.is_primary) || mons[0];
+      let vw = 1920;
+      let vh = 1080;
+      if (activeMon && activeMon.width > 0 && activeMon.height > 0) {
+        const scale = activeMon.scale_factor >= 0.5 && activeMon.scale_factor <= 4.0 ? activeMon.scale_factor : 1;
+        vw = Math.max(320, Math.round(activeMon.width / scale));
+        vh = Math.max(240, Math.round(activeMon.height / scale));
+      }
+      return {
+        vw,
+        vh,
+        maxMapSize: Math.max(160, Math.min(2400, Math.floor(vh * 0.85), vw - 16)),
+        maxOffsetX: Math.max(1200, vw - 166),
+        maxOffsetY: Math.max(900, vh - 166),
+      };
+    }
+
+    _clampMinimapOffsets(rawX, rawY, mapSize) {
+      const { vw, vh, maxMapSize } = this._getOverlayViewportBounds();
+      const size = Math.max(160, Math.min(maxMapSize, Math.round(Number(mapSize) || 320)));
+      const maxX = Math.max(4, vw - size - 6);
+      const maxY = Math.max(4, vh - size - 6);
+      return {
+        x: Math.max(4, Math.min(maxX, Math.round(Number(rawX) || 0))),
+        y: Math.max(4, Math.min(maxY, Math.round(Number(rawY) || 0))),
+      };
+    }
+
     _bindOverlayWindowDragResize() {
       const dragBar = this.els.overlayDragBar;
       if (dragBar) {
@@ -695,26 +1064,32 @@
           if (ev.button !== 0 || ev.target.closest("button, input, label")) return;
           if (!this.isHostMode) return;
           ev.preventDefault();
-          const dpr = window.devicePixelRatio || 1;
-          const startX = ev.screenX;
-          const startY = ev.screenY;
-          const base = this.overlayState?.config?.bounds || {
-            x: Math.round(window.screenX * dpr),
-            y: Math.round(window.screenY * dpr),
-            width: Math.round(window.outerWidth * dpr),
-            height: Math.round(window.outerHeight * dpr),
+          const initDpr = window.devicePixelRatio || 1;
+          let prevX = ev.screenX;
+          let prevY = ev.screenY;
+          const cur = this.overlayState?.config?.bounds
+            ? { ...this.overlayState.config.bounds }
+            : {
+                x: Math.round(window.screenX * initDpr),
+                y: Math.round(window.screenY * initDpr),
+                width: Math.round(window.outerWidth * initDpr),
+                height: Math.round(window.outerHeight * initDpr),
+              };
+          const stepBounds = (pt, saveNow) => {
+            const dpr = window.devicePixelRatio || 1;
+            const dx = Math.round((pt.screenX - prevX) * dpr);
+            const dy = Math.round((pt.screenY - prevY) * dpr);
+            prevX = pt.screenX;
+            prevY = pt.screenY;
+            cur.x += dx;
+            cur.y += dy;
+            this._scheduleBoundsUpdate({ ...cur }, saveNow);
           };
-          const onMove = (mv) => {
-            const dx = Math.round((mv.screenX - startX) * dpr);
-            const dy = Math.round((mv.screenY - startY) * dpr);
-            this._scheduleBoundsUpdate({ ...base, x: base.x + dx, y: base.y + dy }, false);
-          };
+          const onMove = (mv) => stepBounds(mv, false);
           const onUp = (up) => {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
-            const dx = Math.round((up.screenX - startX) * dpr);
-            const dy = Math.round((up.screenY - startY) * dpr);
-            this._scheduleBoundsUpdate({ ...base, x: base.x + dx, y: base.y + dy }, true);
+            stepBounds(up, true);
           };
           window.addEventListener("mousemove", onMove);
           window.addEventListener("mouseup", onUp);
@@ -852,7 +1227,7 @@
           (ev) => {
             if (ev.button !== 0) return;
             if (!document.documentElement.classList.contains("overlay-interactive")) return;
-            if (ev.target.closest(".ov-map-resize-handle, .ov-map-inline-bar, input, label, button")) {
+            if (ev.target.closest(".ov-map-resize-handle, .ov-map-inline-bar, .ov-map-bg-toggle-btn, input, label, button")) {
               // Do NOT stopPropagation() in capture phase so child resize handles & slider receive mousedown!
               return;
             }
@@ -870,8 +1245,14 @@
 
             const onMove = (mv) => {
               mv.stopPropagation();
-              curX = Math.max(-200, Math.min(2400, Math.round(baseX - (mv.clientX - startX))));
-              curY = Math.max(-200, Math.min(1600, Math.round(baseY - (mv.clientY - startY))));
+              const mapSize = readCssPx("--ov-map-size", this.overlayState?.config?.minimap_size ?? 320);
+              const clamped = this._clampMinimapOffsets(
+                baseX - (mv.clientX - startX),
+                baseY - (mv.clientY - startY),
+                mapSize
+              );
+              curX = clamped.x;
+              curY = clamped.y;
               // GPU-composited translation avoids layout reflow & transparent compositor ghosting during drag
               stage.style.transform = `translate3d(${baseX - curX}px, ${baseY - curY}px, 0)`;
             };
@@ -883,8 +1264,14 @@
               stage.style.transform = "";
               stage.classList.remove("ov-dragging");
               if (up) {
-                curX = Math.max(-200, Math.min(2400, Math.round(baseX - (up.clientX - startX))));
-                curY = Math.max(-200, Math.min(1600, Math.round(baseY - (up.clientY - startY))));
+                const mapSize = readCssPx("--ov-map-size", this.overlayState?.config?.minimap_size ?? 320);
+                const clamped = this._clampMinimapOffsets(
+                  baseX - (up.clientX - startX),
+                  baseY - (up.clientY - startY),
+                  mapSize
+                );
+                curX = clamped.x;
+                curY = clamped.y;
               }
               document.documentElement.style.setProperty("--ov-map-x", `${curX}px`);
               document.documentElement.style.setProperty("--ov-map-y", `${curY}px`);
@@ -916,7 +1303,8 @@
             if (!ev.deltaY) return;
             const step = (ev.shiftKey ? 32 : 16) * (ev.deltaY < 0 ? 1 : -1);
             const curSize = readCssPx("--ov-map-size", this.overlayState?.config?.minimap_size ?? 320);
-            const ns = Math.max(160, Math.min(720, Math.round(curSize + step)));
+            const bounds = this._getOverlayViewportBounds();
+            const ns = Math.max(160, Math.min(bounds.maxMapSize, Math.round(curSize + step)));
             if (ns === curSize) return;
             document.documentElement.style.setProperty("--ov-map-size", `${ns}px`);
             if (this.overlayState?.config) {
@@ -962,13 +1350,14 @@
               const dy = pt.clientY - startY;
               const sx = dir.includes("e") ? dx : -dx;
               const sy = dir.includes("s") ? dy : -dy;
-              const ns = Math.max(160, Math.min(720, Math.round(baseSize + (sx + sy) * 0.5)));
+              const deltaDrag = Math.abs(sx) >= Math.abs(sy) ? sx : sy;
+              const bounds = this._getOverlayViewportBounds();
+              const ns = Math.max(160, Math.min(bounds.maxMapSize, Math.round(baseSize + deltaDrag)));
               const delta = ns - baseSize;
-              let nx = baseX;
-              let ny = baseY;
-              if (dir.includes("e")) nx = Math.max(-200, Math.min(2400, baseX - delta));
-              if (dir.includes("s")) ny = Math.max(-200, Math.min(1600, baseY - delta));
-              return { ns, nx, ny };
+              const rawX = dir.includes("e") ? baseX - delta : baseX;
+              const rawY = dir.includes("s") ? baseY - delta : baseY;
+              const clamped = this._clampMinimapOffsets(rawX, rawY, ns);
+              return { ns, nx: clamped.x, ny: clamped.y };
             };
 
             let lastState = { ns: baseSize, nx: baseX, ny: baseY };
@@ -1165,6 +1554,292 @@
       }
     }
 
+    async startTwoPointAlign() {
+      if (!this.overlayState?.running) {
+        this.showToast("请先启动桌面透明悬浮窗后再使用两点框选贴合", true);
+        return;
+      }
+      if (this.isOverlayMode) {
+        this._enterTwoPointAlignMode();
+        return;
+      }
+      const res = await this._postJSON("/api/overlay/action", { action: "start_two_point_align" });
+      if (!res.ok) {
+        this.showToast(res.error || "启动两点框选失败", true);
+        return;
+      }
+      if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
+      this.showToast("请在游戏屏上依次点击小地图【左上角】和【右下角】顶点（按 Esc 取消）");
+    }
+
+    _bindTwoPointAlignEvents() {
+      const layer = this.els.overlayTwoPointLayer;
+      if (!layer) return;
+
+      const updateBox = (p1, p2) => {
+        const box = this.els.overlayTwoPointBox;
+        if (!box) return;
+        const size = Math.max(12, Math.round((Math.abs(p2.x - p1.x) + Math.abs(p2.y - p1.y)) * 0.5));
+        const left = p2.x >= p1.x ? p1.x : p1.x - size;
+        const top = p2.y >= p1.y ? p1.y : p1.y - size;
+        box.style.left = `${left}px`;
+        box.style.top = `${top}px`;
+        box.style.width = `${size}px`;
+        box.style.height = `${size}px`;
+        box.classList.remove("hidden");
+      };
+
+      layer.addEventListener("mousemove", (ev) => {
+        if (!this._twoPointActive || !this._twoPointFirst) return;
+        updateBox(this._twoPointFirst, { x: ev.clientX, y: ev.clientY });
+      });
+
+      layer.addEventListener("mousedown", async (ev) => {
+        if (!this._twoPointActive) return;
+        if (ev.button === 2) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          await this._cancelTwoPointAlignMode();
+          return;
+        }
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        if (!this._twoPointFirst) {
+          this._twoPointFirst = { x: ev.clientX, y: ev.clientY };
+          if (this.els.overlayTwoPointBanner) {
+            this.els.overlayTwoPointBanner.textContent = "步骤 2/2：请点击游戏原生小地图的【右下角顶点】（右键或 Esc 取消）";
+          }
+          updateBox(this._twoPointFirst, this._twoPointFirst);
+          return;
+        }
+
+        const p1 = this._twoPointFirst;
+        const p2 = { x: ev.clientX, y: ev.clientY };
+        const rawW = Math.abs(p2.x - p1.x);
+        const rawH = Math.abs(p2.y - p1.y);
+        if (rawW < 40 || rawH < 40) {
+          this._twoPointFirst = null;
+          this.els.overlayTwoPointBox?.classList.add("hidden");
+          if (this.els.overlayTwoPointBanner) {
+            this.els.overlayTwoPointBanner.textContent = "选区过小，请重新点击原生小地图【左上角顶点】和【右下角顶点】";
+          }
+          return;
+        }
+
+        const bounds = this._getOverlayViewportBounds();
+        const size = Math.max(160, Math.min(bounds.maxMapSize, Math.round((rawW + rawH) * 0.5)));
+        const left = Math.min(p1.x, p2.x);
+        const top = Math.min(p1.y, p2.y);
+        const clamped = this._clampMinimapOffsets(
+          bounds.vw - (left + size),
+          bounds.vh - (top + size),
+          size
+        );
+
+        this._exitTwoPointAlignLayer();
+        if (this.overlayState?.config) {
+          this.overlayState.config.minimap_size = size;
+          this.overlayState.config.minimap_offset_x = clamped.x;
+          this.overlayState.config.minimap_offset_y = clamped.y;
+          this.overlayState.config.map_inner_scale = 1.0;
+          this.overlayState.config.map_inner_offset_x = 0;
+          this.overlayState.config.map_inner_offset_y = 0;
+        }
+        const st = document.documentElement.style;
+        st.setProperty("--ov-map-size", `${size}px`);
+        st.setProperty("--ov-map-x", `${clamped.x}px`);
+        st.setProperty("--ov-map-y", `${clamped.y}px`);
+        this.mapCanvas?.setOverlayAlignmentConfig?.({
+          mapInnerScale: 1.0,
+          mapInnerOffsetX: 0,
+          mapInnerOffsetY: 0,
+        });
+        this.mapCanvas?.resize?.();
+
+        if (this.isHostMode) {
+          await this._postJSON("/api/overlay/action", { action: "finish_two_point_align" });
+        }
+        await this._postJSON("/api/overlay/config", {
+          minimap_size: size,
+          minimap_offset_x: clamped.x,
+          minimap_offset_y: clamped.y,
+          map_inner_scale: 1.0,
+          map_inner_offset_x: 0,
+          map_inner_offset_y: 0,
+        });
+        this.toggleManualCalibrate(true);
+        this.showToast(`框选已定位 (${size}px)，请用半透明底图核对后点击「完成锁定」`);
+      });
+
+      window.addEventListener("keydown", (ev) => {
+        if (this._twoPointActive && ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this._cancelTwoPointAlignMode();
+        }
+      }, true);
+    }
+
+    _enterTwoPointAlignMode() {
+      if (!this.isOverlayMode || !this.els.overlayTwoPointLayer) return;
+      this._twoPointActive = true;
+      this._twoPointFirst = null;
+      this.els.overlayTwoPointBox?.classList.add("hidden");
+      if (this.els.overlayTwoPointBanner) {
+        this.els.overlayTwoPointBanner.textContent = "步骤 1/2：请点击游戏原生小地图的【左上角顶点】（右键或 Esc 取消）";
+      }
+      this.els.overlayTwoPointLayer.classList.remove("hidden");
+      this._applyEffectiveOverlayRendering();
+    }
+
+    _exitTwoPointAlignLayer() {
+      this._twoPointActive = false;
+      this._twoPointFirst = null;
+      this.els.overlayTwoPointBox?.classList.add("hidden");
+      this.els.overlayTwoPointLayer?.classList.add("hidden");
+      this._applyEffectiveOverlayRendering();
+    }
+
+    async _cancelTwoPointAlignMode() {
+      this._exitTwoPointAlignLayer();
+      if (this.isHostMode) {
+        await this._postJSON("/api/overlay/action", { action: "cancel_two_point_align" });
+      }
+      this.showToast("已取消两点框选贴合");
+    }
+
+    async triggerAutoAlign() {
+      if (this._isAirOverlayContext) {
+        this.showToast("当前为空战/空中模式，无右下角原生小地图，无需贴合", true);
+        return;
+      }
+      this.showToast("正在截取目标屏并识别游戏原生小地图…");
+      const res = await this._postJSON("/api/overlay/auto_align", {});
+      if (!res.ok) {
+        this.showToast(res.error || "自动贴合失败", true);
+        if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
+        return;
+      }
+      if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
+      const match = res.data?.match;
+      const pct = match && typeof match.score === "number" ? Math.round(match.score * 100) : 0;
+      const ms = match && typeof match.elapsed_ms === "number" ? match.elapsed_ms : 0;
+      this.showToast(`已自动贴合原生小地图，匹配度 ${pct}% (${ms}ms)`);
+    }
+
+    resetMapAlignment() {
+      this._debouncedPatchConfig({
+        map_inner_scale: 1.0,
+        map_inner_offset_x: 0,
+        map_inner_offset_y: 0,
+      }, true);
+      this.showToast("已重置小地图内图校准缩放与偏移");
+    }
+
+    toggleManualCalibrate(forceState) {
+      if (!this.isOverlayMode) return;
+      const next = typeof forceState === "boolean" ? forceState : !this._manualCalibrating;
+      this._manualCalibrating = next;
+      this.els.mapCanvasStage?.classList.toggle("ov-calibrating", next);
+      this.els.overlayCalibrateBar?.classList.toggle("hidden", !next);
+      if (this.els.btnOverlayToggleCalibrate) {
+        this.els.btnOverlayToggleCalibrate.textContent = next ? "退出微调" : "微调校准";
+      }
+      this._applyEffectiveOverlayRendering();
+      if (next) {
+        this.showToast("已进入像素级微调：方向键 1px 移外框，Shift+方向键微调内图，+/- 调缩放");
+      }
+    }
+
+    async finishManualCalibrate() {
+      this.toggleManualCalibrate(false);
+      if (this.isHostMode) {
+        await this._flushPendingMinimapAndBounds();
+        this._doAction("set_interactive", false);
+      } else {
+        this.standaloneInteractive = false;
+        this._syncInteractiveUI();
+      }
+    }
+
+    _nudgeInnerScale(delta) {
+      const cfg = this.overlayState?.config || {};
+      const cur = typeof cfg.map_inner_scale === "number" && cfg.map_inner_scale > 0 ? cfg.map_inner_scale : 1.0;
+      const next = Math.max(0.75, Math.min(1.35, Math.round((cur + delta) * 1000) / 1000));
+      cfg.map_inner_scale = next;
+      this.mapCanvas?.setOverlayAlignmentConfig?.({ mapInnerScale: next });
+      this._syncAlignmentLabels(cfg);
+      this._debouncedPatchConfig({ map_inner_scale: next }, false);
+    }
+
+    _handleCalibrationKey(ev) {
+      if (!this.isOverlayMode || !this._manualCalibrating) return;
+      if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+      const cfg = this.overlayState?.config;
+      if (!cfg) return;
+
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.finishManualCalibrate();
+        return;
+      }
+      if (ev.key === "+" || ev.key === "=" || ev.code === "NumpadAdd") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._nudgeInnerScale(0.005);
+        return;
+      }
+      if (ev.key === "-" || ev.key === "_" || ev.code === "NumpadSubtract") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this._nudgeInnerScale(-0.005);
+        return;
+      }
+
+      let dx = 0;
+      let dy = 0;
+      if (ev.key === "ArrowLeft") dx = -1;
+      else if (ev.key === "ArrowRight") dx = 1;
+      else if (ev.key === "ArrowUp") dy = -1;
+      else if (ev.key === "ArrowDown") dy = 1;
+      if (dx === 0 && dy === 0) return;
+
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      if (ev.shiftKey) {
+        const ix = Math.max(-600, Math.min(600, Math.round(((cfg.map_inner_offset_x || 0) + dx) * 10) / 10));
+        const iy = Math.max(-600, Math.min(600, Math.round(((cfg.map_inner_offset_y || 0) + dy) * 10) / 10));
+        cfg.map_inner_offset_x = ix;
+        cfg.map_inner_offset_y = iy;
+        this.mapCanvas?.setOverlayAlignmentConfig?.({ mapInnerOffsetX: ix, mapInnerOffsetY: iy });
+        this._syncAlignmentLabels(cfg);
+        this._debouncedPatchConfig({ map_inner_offset_x: ix, map_inner_offset_y: iy }, false);
+      } else {
+        // Nudge outer minimap right/bottom offsets (moving left increases right-offset; moving up increases bottom-offset)
+        const mapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
+        const clamped = this._clampMinimapOffsets((cfg.minimap_offset_x ?? 18) - dx, (cfg.minimap_offset_y ?? 18) - dy, mapSize);
+        cfg.minimap_offset_x = clamped.x;
+        cfg.minimap_offset_y = clamped.y;
+        document.documentElement.style.setProperty("--ov-map-x", `${clamped.x}px`);
+        document.documentElement.style.setProperty("--ov-map-y", `${clamped.y}px`);
+        this._debouncedPatchConfig({ minimap_offset_x: clamped.x, minimap_offset_y: clamped.y }, false);
+        this._reportMinimapRect(true);
+      }
+    }
+
+    _syncAlignmentLabels(cfg) {
+      const s = typeof cfg?.map_inner_scale === "number" && cfg.map_inner_scale > 0 ? cfg.map_inner_scale : 1.0;
+      const ix = typeof cfg?.map_inner_offset_x === "number" ? cfg.map_inner_offset_x : 0;
+      const iy = typeof cfg?.map_inner_offset_y === "number" ? cfg.map_inner_offset_y : 0;
+      const text = `缩放 ${s.toFixed(3)}x · 偏移 (${ix.toFixed(1)}, ${iy.toFixed(1)})`;
+      if (this.els.lblOverlayCalibrateInfo) this.els.lblOverlayCalibrateInfo.textContent = text;
+      if (this.els.lblModalAlignmentStats) this.els.lblModalAlignmentStats.textContent = text;
+    }
+
     async triggerPreviewAchievement(tier) {
       const isLeg = tier === "legendary";
       const payload = {
@@ -1186,7 +1861,90 @@
       if (this.els.modal) {
         this.els.modal.classList.remove("hidden");
         this._doAction("check_fullscreen");
+        this._doAction("refresh_monitors");
       }
+    }
+
+    _onTargetMonitorSelectChange(selEl) {
+      if (!selEl) return;
+      const val = String(selEl.value || "auto_game");
+      if (val === "auto_game") {
+        this._debouncedPatchConfig({ target_monitor_mode: "auto_game" }, true);
+        this.showToast("悬浮窗已设为自动跟随《战争雷霆》所在显示器");
+        return;
+      }
+      if (val.startsWith("manual:")) {
+        const key = val.slice(7);
+        const label = selEl.options?.[selEl.selectedIndex]?.textContent || key;
+        this._debouncedPatchConfig({ target_monitor_mode: "manual", target_monitor_key: key }, true);
+        this.showToast(`悬浮窗已切换至 ${label}`);
+      }
+    }
+
+    _syncMonitorSelectors(ov) {
+      const cfg = ov.config || {};
+      const mons = Array.isArray(ov.monitors) ? ov.monitors : [];
+      const mode = cfg.target_monitor_mode === "manual" ? "manual" : "auto_game";
+      const targetKey = String(cfg.target_monitor_key || "");
+      const gameKey = String(ov.game_monitor_key || "");
+      const activeKey = String(ov.active_monitor_key || cfg.active_monitor_profile || "");
+      const selectedVal = mode === "manual" && targetKey ? `manual:${targetKey}` : "auto_game";
+
+      const opts = [{ value: "auto_game", text: "自动跟随战雷窗口（默认）" }];
+      let hasManualInList = false;
+      for (const m of mons) {
+        if (!m || !m.profile_key) continue;
+        if (m.profile_key === targetKey) hasManualInList = true;
+        let text = m.label || `${m.device_name || m.profile_key} (${m.width}×${m.height})`;
+        if (gameKey && m.profile_key === gameKey) {
+          text += " · 战雷运行中";
+        }
+        opts.push({ value: `manual:${m.profile_key}`, text });
+      }
+      if (mode === "manual" && targetKey && !hasManualInList) {
+        opts.push({ value: `manual:${targetKey}`, text: `已保存显示器 (${targetKey}) [未连接]` });
+      }
+      const sig = opts.map((o) => `${o.value}=${o.text}`).join("|");
+
+      [this.els.selSidebarOverlayMonitor, this.els.selModalOverlayMonitor].forEach((sel) => {
+        if (!sel) return;
+        if (sel.dataset.optSig !== sig && document.activeElement !== sel) {
+          sel.innerHTML = "";
+          for (const o of opts) {
+            const optEl = document.createElement("option");
+            optEl.value = o.value;
+            optEl.textContent = o.text;
+            sel.appendChild(optEl);
+          }
+          sel.dataset.optSig = sig;
+        }
+        if (document.activeElement !== sel && sel.value !== selectedVal) {
+          sel.value = selectedVal;
+        }
+      });
+
+      if (this.els.lblSidebarOverlayMonitorHint) {
+        const activeMon = mons.find((m) => m.profile_key === activeKey);
+        if (mode === "manual") {
+          this.els.lblSidebarOverlayMonitorHint.textContent = activeMon?.label
+            ? `已锁定: ${activeMon.label}`
+            : "手动锁定屏幕";
+        } else if (gameKey) {
+          const gameMon = mons.find((m) => m.profile_key === gameKey);
+          this.els.lblSidebarOverlayMonitorHint.textContent = gameMon?.label
+            ? `跟随战雷: ${gameMon.label}`
+            : "跟随战雷窗口";
+        } else {
+          this.els.lblSidebarOverlayMonitorHint.textContent = activeMon?.label
+            ? `待机: ${activeMon.label}`
+            : "自动跟随战雷";
+        }
+      }
+
+      const bounds = this._getOverlayViewportBounds();
+      if (this.els.rangeMinimapSize) this.els.rangeMinimapSize.max = String(bounds.maxMapSize);
+      if (this.els.rangeMinimapX) this.els.rangeMinimapX.max = String(bounds.maxOffsetX);
+      if (this.els.rangeMinimapY) this.els.rangeMinimapY.max = String(bounds.maxOffsetY);
     }
 
     closeSettingsModal() {
@@ -1231,6 +1989,13 @@
         ? Boolean(this.overlayState?.interactive)
         : this.standaloneInteractive;
       document.documentElement.classList.toggle("overlay-interactive", this.isOverlayMode && interactive);
+      if (!interactive && this._manualCalibrating) {
+        this._manualCalibrating = false;
+        this.els.mapCanvasStage?.classList.remove("ov-calibrating");
+        this.els.overlayCalibrateBar?.classList.add("hidden");
+        if (this.els.btnOverlayToggleCalibrate) this.els.btnOverlayToggleCalibrate.textContent = "微调校准";
+        this.mapCanvas?.setOverlayAlignmentConfig?.({ manualCalibrating: false });
+      }
       if (interactive) {
         document.documentElement.classList.remove("overlay-minimap-hover");
         this.mapCanvas?.setOverlayMinimapHoverActive?.(false);
@@ -1241,10 +2006,59 @@
       this.compassBar?.setConfig({ interactivePreview: this.isOverlayMode && interactive });
       if (this.isOverlayMode) {
         this._syncCompassVisibility();
+        this._applyEffectiveOverlayRendering();
         requestAnimationFrame(() => {
           this.mapCanvas?.resize?.();
           this._reportMinimapRect(false);
         });
+      }
+    }
+
+    _reapplyOverlayViewportLayout() {
+      if (!this.isOverlayMode) return;
+      const cfg = this.overlayState?.config;
+      if (cfg) {
+        const vw = Math.max(320, window.innerWidth || 1920);
+        const vh = Math.max(240, window.innerHeight || 1080);
+        const bounds = this._getOverlayViewportBounds();
+        const compassY = Math.min(Math.max(0, typeof cfg.compass_offset_y === "number" ? cfg.compass_offset_y : 44), Math.max(20, vh - 90));
+        const rawMapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
+        const mapSize = Math.min(Math.max(160, rawMapSize), bounds.maxMapSize);
+        const rawMapX = typeof cfg.minimap_offset_x === "number" ? cfg.minimap_offset_x : 18;
+        const rawMapY = typeof cfg.minimap_offset_y === "number" ? cfg.minimap_offset_y : 18;
+        const clamped = this._clampMinimapOffsets(rawMapX, rawMapY, mapSize);
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty("--ov-compass-y", `${compassY}px`);
+        if (!this._isDraggingMinimap && !this._isResizingMinimap) {
+          rootStyle.setProperty("--ov-map-size", `${mapSize}px`);
+          rootStyle.setProperty("--ov-map-x", `${clamped.x}px`);
+          rootStyle.setProperty("--ov-map-y", `${clamped.y}px`);
+        }
+      }
+      this.mapCanvas?.resize?.();
+      this._reportMinimapRect(true);
+    }
+
+    _watchDprChanges() {
+      if (typeof window.matchMedia !== "function") return;
+      if (this._dprMql && this._onDprChange) {
+        if (typeof this._dprMql.removeEventListener === "function") {
+          this._dprMql.removeEventListener("change", this._onDprChange);
+        } else if (typeof this._dprMql.removeListener === "function") {
+          this._dprMql.removeListener(this._onDprChange);
+        }
+      }
+      const dpr = window.devicePixelRatio || 1;
+      const mql = window.matchMedia(`(resolution: ${dpr}dppx)`);
+      this._dprMql = mql;
+      this._onDprChange = () => {
+        this._watchDprChanges();
+        requestAnimationFrame(() => this._reapplyOverlayViewportLayout());
+      };
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", this._onDprChange);
+      } else if (typeof mql.addListener === "function") {
+        mql.addListener(this._onDprChange);
       }
     }
 
@@ -1254,7 +2068,10 @@
         this._stageResizeObserver = new ResizeObserver(() => this._reportMinimapRect(false));
         this._stageResizeObserver.observe(this.els.mapCanvasStage);
       }
-      window.addEventListener("resize", () => this._reportMinimapRect(false));
+      window.addEventListener("resize", () => {
+        requestAnimationFrame(() => this._reapplyOverlayViewportLayout());
+      });
+      this._watchDprChanges();
       requestAnimationFrame(() => this._reportMinimapRect(true));
     }
 
@@ -1289,21 +2106,426 @@
       }).catch(() => {});
     }
 
-    onLiveState(live) {
+    _ensureOverlayQuickBgToggleBtn() {
+      if (!this.isOverlayMode || !this.els.mapCanvasStage) return;
+      let btn = document.getElementById("btnOverlayQuickBgToggle");
+      if (!btn && typeof document.createElement === "function") {
+        btn = document.createElement("button");
+        btn.id = "btnOverlayQuickBgToggle";
+        btn.className = "ov-map-bg-toggle-btn";
+        btn.type = "button";
+        btn.draggable = false;
+        this.els.mapCanvasStage.appendChild(btn);
+      }
+      if (!btn) return;
+      this.els.btnOverlayQuickBgToggle = btn;
+      if (btn.dataset && btn.dataset.bound === "1") return;
+      if (btn.dataset) btn.dataset.bound = "1";
+
+      const stopOnly = ["pointerdown", "mouseup", "wheel", "touchstart"];
+      stopOnly.forEach((evtName) => {
+        btn.addEventListener(
+          evtName,
+          (ev) => {
+            ev.stopPropagation();
+          },
+          { passive: evtName === "wheel" || evtName === "touchstart" }
+        );
+      });
+      ["mousedown", "dblclick", "contextmenu"].forEach((evtName) => {
+        btn.addEventListener(evtName, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        });
+      });
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.handleQuickBgToggleClick();
+      });
+      this._syncQuickBgToggleBtn(this.getEffectiveOverlayParams(true));
+    }
+
+    getEffectiveOverlayParams(forceOverlayMode) {
+      const cfg = this.overlayState?.config || {};
+      const baseBg = typeof cfg.overlay_map_bg_opacity === "number"
+        ? cfg.overlay_map_bg_opacity
+        : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+      const baseTac = typeof cfg.overlay_tactical_opacity === "number" ? cfg.overlay_tactical_opacity : 1.0;
+      const baseDedupe = Boolean(cfg.overlay_dedupe_native_icons);
+      const innerScale = typeof cfg.map_inner_scale === "number" && cfg.map_inner_scale > 0 ? cfg.map_inner_scale : 1.0;
+      const innerOffX = typeof cfg.map_inner_offset_x === "number" ? cfg.map_inner_offset_x : 0;
+      const innerOffY = typeof cfg.map_inner_offset_y === "number" ? cfg.map_inner_offset_y : 0;
+      const autoRestore = cfg.overlay_auto_restore_bg_in_air !== false;
+      const overlayActive = typeof forceOverlayMode === "boolean" ? forceOverlayMode : this.isOverlayMode;
+
+      if (typeof global.computeEffectiveOverlayParams === "function") {
+        return global.computeEffectiveOverlayParams({
+          overlayMode: overlayActive,
+          baseMapBgOpacity: baseBg,
+          baseTacticalOpacity: baseTac,
+          baseDedupeNativeIcons: baseDedupe,
+          baseInnerScale: innerScale,
+          baseInnerOffsetX: innerOffX,
+          baseInnerOffsetY: innerOffY,
+          manualCalibrating: this._manualCalibrating,
+          twoPointAlignActive: this._twoPointActive,
+          autoRestoreBgInAir: autoRestore,
+          isAirOverlayContext: this._isAirOverlayContext,
+          airManualBgOverride: this._airManualBgOverride,
+          airManualBgOpacity: this._airManualBgOpacity,
+          lastNonZeroBgOpacity: this._lastNonZeroBgOpacity,
+        });
+      }
+      return {
+        effectiveMapBgOpacity: overlayActive ? baseBg : 1.0,
+        effectiveTacticalOpacity: overlayActive ? baseTac : 1.0,
+        effectiveDedupeNativeIcons: overlayActive ? Boolean(baseDedupe && !this._manualCalibrating && baseBg < 0.25) : false,
+        effectiveInnerScale: overlayActive ? innerScale : 1.0,
+        effectiveInnerOffsetX: overlayActive ? innerOffX : 0,
+        effectiveInnerOffsetY: overlayActive ? innerOffY : 0,
+        airContextActive: Boolean(overlayActive && autoRestore && this._isAirOverlayContext && !this._manualCalibrating && !this._twoPointActive),
+        airAutoRestored: false,
+        bgVisible: !overlayActive || baseBg > 0.01,
+      };
+    }
+
+    _syncQuickBgToggleBtn(eff) {
+      const btn = this.els.btnOverlayQuickBgToggle;
+      if (!btn || !this.isOverlayMode) return;
+      const hideBtn = Boolean(this._manualCalibrating || this._twoPointActive);
+      btn.classList?.toggle?.("hidden", hideBtn);
+      const bgVisible = Boolean(eff && eff.bgVisible);
+      const airAuto = Boolean(eff && eff.airAutoRestored && bgVisible);
+      btn.classList?.toggle?.("is-bg-hidden", !bgVisible);
+      btn.classList?.toggle?.("is-air-auto", airAuto);
+      btn.setAttribute?.("data-bg-state", bgVisible ? "show" : "hide");
+      btn.setAttribute?.("data-air-auto", airAuto ? "1" : "0");
+      const titleText = bgVisible
+        ? (airAuto ? "当前：空中模式已自动恢复底图（点击临时隐藏底图）" : "当前：显示底图（点击隐藏底图）")
+        : "当前：隐藏底图（点击恢复底图）";
+      btn.title = titleText;
+      btn.setAttribute?.("aria-label", titleText);
+      const nextSvg = bgVisible ? SVG_BG_SHOW : SVG_BG_HIDE;
+      if (btn.innerHTML !== nextSvg) {
+        btn.innerHTML = nextSvg;
+      }
+    }
+
+    _isAirAutoRestoreActive() {
+      const cfg = this.overlayState?.config || {};
+      const autoRestore = cfg.overlay_auto_restore_bg_in_air !== false;
+      return Boolean(autoRestore && this._isAirOverlayContext && !this._manualCalibrating && !this._twoPointActive);
+    }
+
+    _setAirManualBgSession(opOrNull, syncServer, immediate) {
+      const next =
+        typeof opOrNull === "number" && Number.isFinite(opOrNull)
+          ? Math.max(0.0, Math.min(1.0, opOrNull))
+          : null;
+      this._airManualBgOpacity = next;
+      this._airManualBgOverride = next !== null && next <= 0.01 ? "hide" : null;
+      if (!syncServer || !this.overlayState?.running) return;
+      if (this._airManualSyncTimer) {
+        clearTimeout(this._airManualSyncTimer);
+        this._airManualSyncTimer = null;
+      }
+      const send = () => {
+        this._airManualSyncTimer = null;
+        fetch("/api/overlay/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "set_air_manual_bg_opacity", value: next }),
+        }).catch(() => {});
+      };
+      if (immediate) {
+        send();
+      } else {
+        this._airManualSyncTimer = setTimeout(send, 60);
+      }
+    }
+
+    _syncMapBgOpacityDisplay(eff) {
+      const e = this.els;
+      const cfg = this.overlayState?.config || {};
+      const baseBg = typeof cfg.overlay_map_bg_opacity === "number"
+        ? cfg.overlay_map_bg_opacity
+        : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+      const basePct = Math.round(Math.max(0, Math.min(1, baseBg)) * 100);
+      const effBg = eff && typeof eff.effectiveMapBgOpacity === "number" ? eff.effectiveMapBgOpacity : baseBg;
+      const effPct = Math.round(Math.max(0, Math.min(1, effBg)) * 100);
+      const isAuto = Boolean(eff && eff.airBgAutoOverridden);
+      const isManual = Boolean(eff && eff.airManualActive);
+
+      const labelText = isAuto
+        ? `${basePct}% → 空中自动 ${effPct}%`
+        : isManual
+          ? (effPct !== basePct ? `${basePct}% → 空中手动 ${effPct}%` : `空中手动 ${effPct}%`)
+          : `${basePct}%`;
+
+      const applyLabel = (lblEl) => {
+        if (!lblEl) return;
+        lblEl.textContent = labelText;
+        lblEl.classList?.toggle?.("is-air-override", isAuto);
+        lblEl.classList?.toggle?.("is-air-manual", isManual);
+      };
+      applyLabel(e.lblSidebarMapBgOpacity);
+      applyLabel(e.lblOverlayMapOpacityInline);
+
+      if (e.rangeSidebarMapBgOpacity && document.activeElement !== e.rangeSidebarMapBgOpacity) {
+        e.rangeSidebarMapBgOpacity.value = String(effPct);
+      }
+      if (e.rangeOverlayMapOpacityInline && document.activeElement !== e.rangeOverlayMapOpacityInline) {
+        e.rangeOverlayMapOpacityInline.value = String(effPct);
+      }
+      if (e.rangeMinimapOpacity && document.activeElement !== e.rangeMinimapOpacity) {
+        e.rangeMinimapOpacity.value = String(effPct);
+      }
+      if (e.inputMinimapOpacity && document.activeElement !== e.inputMinimapOpacity) {
+        e.inputMinimapOpacity.value = String(effPct);
+      }
+      if (e.chkSidebarHideMapBg) e.chkSidebarHideMapBg.checked = effBg <= 0.01;
+      if (e.chkModalHideMapBg) e.chkModalHideMapBg.checked = effBg <= 0.01;
+    }
+
+    _syncAirRestoreHint(eff) {
+      const hintEl = this.els.sidebarOverlayAirRestoreHint;
+      if (!hintEl) return;
+      const isAuto = Boolean(eff && eff.airContextActive && eff.airAutoRestored);
+      const isManual = Boolean(eff && eff.airContextActive && eff.airManualActive);
+      const show = isAuto || isManual;
+      hintEl.classList?.toggle?.("hidden", !show);
+      if (show) {
+        const cfg = this.overlayState?.config || {};
+        const baseBg = typeof cfg.overlay_map_bg_opacity === "number"
+          ? cfg.overlay_map_bg_opacity
+          : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+        const basePct = Math.round(Math.max(0, Math.min(1, baseBg)) * 100);
+        const effPct = Math.round(Math.max(0, Math.min(1, eff.effectiveMapBgOpacity)) * 100);
+        if (isManual) {
+          hintEl.textContent = `空中模式：已手动覆盖底图 (${effPct}%)，切回地面自动还原 ${basePct}%`;
+        } else {
+          hintEl.textContent = baseBg < 0.25
+            ? `空中模式：已自动恢复底图 (${effPct}%)，切回地面自动还原 ${basePct}%`
+            : "空中模式：已恢复完整视野与图标，切回地面自动还原校准";
+        }
+      }
+    }
+
+    _applyEffectiveOverlayRendering() {
+      const cfg = this.overlayState?.config || {};
+      const eff = this.getEffectiveOverlayParams(true);
+      this._syncAirRestoreHint(eff);
+      this._syncMapBgOpacityDisplay(eff);
+      if (!this.isOverlayMode) return eff;
+
+      document.documentElement.classList.toggle("overlay-transparent-bg", !eff.bgVisible);
+      document.documentElement.classList.toggle("overlay-two-point-active", Boolean(this._twoPointActive));
+
+      const baseBg = typeof cfg.overlay_map_bg_opacity === "number"
+        ? cfg.overlay_map_bg_opacity
+        : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+      const baseTac = typeof cfg.overlay_tactical_opacity === "number" ? cfg.overlay_tactical_opacity : 1.0;
+      const baseDedupe = Boolean(cfg.overlay_dedupe_native_icons);
+      const innerScale = typeof cfg.map_inner_scale === "number" && cfg.map_inner_scale > 0 ? cfg.map_inner_scale : 1.0;
+      const innerOffX = typeof cfg.map_inner_offset_x === "number" ? cfg.map_inner_offset_x : 0;
+      const innerOffY = typeof cfg.map_inner_offset_y === "number" ? cfg.map_inner_offset_y : 0;
+      const autoRestore = cfg.overlay_auto_restore_bg_in_air !== false;
+
+      this.mapCanvas?.setOverlayMode?.(true, eff.effectiveMapBgOpacity);
+      this.mapCanvas?.setOverlayAlignmentConfig?.({
+        mapBgOpacity: baseBg,
+        tacticalOpacity: baseTac,
+        dedupeNativeIcons: baseDedupe,
+        manualCalibrating: this._manualCalibrating,
+        twoPointAlignActive: this._twoPointActive,
+        autoRestoreBgInAir: autoRestore,
+        isAirOverlayContext: this._isAirOverlayContext,
+        airManualBgOverride: this._airManualBgOverride,
+        airManualBgOpacity: this._airManualBgOpacity,
+        lastNonZeroBgOpacity: this._lastNonZeroBgOpacity,
+        mapInnerScale: innerScale,
+        mapInnerOffsetX: innerOffX,
+        mapInnerOffsetY: innerOffY,
+      });
+      this._syncQuickBgToggleBtn(eff);
+      return eff;
+    }
+
+    _updateAirOverlayContext(live, nowMs) {
+      const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+      const inMatch = Boolean(live && live.in_match !== false && (!live.status || live.status === "active"));
+      if (!inMatch) {
+        const changed = this._isAirOverlayContext || this._airManualBgOverride !== null || this._airManualBgOpacity !== null;
+        this._isAirOverlayContext = false;
+        this._airContextInitialized = false;
+        this._airPendingTarget = null;
+        this._airPendingSince = 0;
+        this._airLastMatchId = "";
+        this._setAirManualBgSession(null, changed, true);
+        return changed;
+      }
+
+      const matchId = String(live.match_id || live.lifecycle?.match_id || "");
+      if (matchId && matchId !== this._airLastMatchId) {
+        this._airLastMatchId = matchId;
+        this._setAirManualBgSession(null, true, true);
+        this._airPendingTarget = null;
+        this._airPendingSince = 0;
+      }
+
+      const rawAir = detectAirOverlayContext(live, {
+        subMode: this.mapCanvas?.subMode,
+        airModeActive: this.mapCanvas?.airModeActive,
+      });
+
+      if (!this._airContextInitialized) {
+        this._airContextInitialized = true;
+        this._isAirOverlayContext = rawAir;
+        this._airPendingTarget = null;
+        this._airPendingSince = 0;
+        return true;
+      }
+
+      if (rawAir === this._isAirOverlayContext) {
+        this._airPendingTarget = null;
+        this._airPendingSince = 0;
+        return false;
+      }
+
+      const debounceMs = rawAir ? 350 : 650;
+      if (this._airPendingTarget !== rawAir) {
+        this._airPendingTarget = rawAir;
+        this._airPendingSince = now;
+        return false;
+      }
+      if (now - this._airPendingSince < debounceMs) {
+        return false;
+      }
+
+      const prevAir = this._isAirOverlayContext;
+      this._isAirOverlayContext = rawAir;
+      this._airPendingTarget = null;
+      this._airPendingSince = 0;
+      if (prevAir && !rawAir) {
+        this._setAirManualBgSession(null, true, true);
+      }
+      return true;
+    }
+
+    handleQuickBgToggleClick() {
+      const cfg = this.overlayState?.config || {};
+      const autoRestore = cfg.overlay_auto_restore_bg_in_air !== false;
+      const eff = this.getEffectiveOverlayParams(true);
+
+      // In air auto-restore mode: toggle session-only manual override without touching ground config
+      if (autoRestore && this._isAirOverlayContext && !this._manualCalibrating && !this._twoPointActive) {
+        if (eff.bgVisible) {
+          this._setAirManualBgSession(0.0, true, true);
+          this.showToast("空中模式：已临时隐藏底图（切回地面自动还原）");
+        } else {
+          this._setAirManualBgSession(null, true, true);
+          this.showToast("空中模式：已恢复底图显示");
+        }
+        this._applyEffectiveOverlayRendering();
+        return;
+      }
+
+      // Ground / Naval (or auto-restore disabled): bidirectional persistent toggle synced with sidebar
+      const curBg = typeof cfg.overlay_map_bg_opacity === "number"
+        ? cfg.overlay_map_bg_opacity
+        : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+      if (curBg > 0.01) {
+        this._lastNonZeroBgOpacity = curBg;
+        if (this.overlayState?.config) {
+          this.overlayState.config.overlay_map_bg_opacity = 0.0;
+        }
+        if (this.els.chkSidebarHideMapBg) this.els.chkSidebarHideMapBg.checked = true;
+        if (this.els.chkModalHideMapBg) this.els.chkModalHideMapBg.checked = true;
+        if (this.els.rangeSidebarMapBgOpacity) this.els.rangeSidebarMapBgOpacity.value = "0";
+        if (this.els.lblSidebarMapBgOpacity) this.els.lblSidebarMapBgOpacity.textContent = "0%";
+        this._applyEffectiveOverlayRendering();
+        this._debouncedPatchConfig({ overlay_map_bg_opacity: 0.0 }, true);
+        this.showToast("已隐藏悬浮窗底图（0% 透底）");
+      } else {
+        const restore = Math.max(0.25, Math.min(1.0, this._lastNonZeroBgOpacity || 0.85));
+        const pct = Math.round(restore * 100);
+        if (this.overlayState?.config) {
+          this.overlayState.config.overlay_map_bg_opacity = restore;
+          this.overlayState.config.minimap_opacity = restore;
+        }
+        if (this.els.chkSidebarHideMapBg) this.els.chkSidebarHideMapBg.checked = false;
+        if (this.els.chkModalHideMapBg) this.els.chkModalHideMapBg.checked = false;
+        if (this.els.rangeSidebarMapBgOpacity) this.els.rangeSidebarMapBgOpacity.value = String(pct);
+        if (this.els.lblSidebarMapBgOpacity) this.els.lblSidebarMapBgOpacity.textContent = `${pct}%`;
+        this._applyEffectiveOverlayRendering();
+        this._debouncedPatchConfig({ overlay_map_bg_opacity: restore, minimap_opacity: restore }, true);
+        this.showToast(`已恢复悬浮窗底图 (${pct}%)`);
+      }
+    }
+
+    _clearCurrentBombingTarget() {
+      const bg = this._latestBombingGuidance;
+      const src = bg && bg.enabled ? bg.target_source : "";
+      if (src === "ingame_marker") {
+        this.uiStateSync?.patch({
+          bombing_manual_target_x: null,
+          bombing_manual_target_y: null,
+          bombing_follow_ingame_marker: false,
+        });
+        this.showToast("已清除游戏内轰炸标点锁定");
+      } else if (src === "auto_base") {
+        this.uiStateSync?.patch({
+          bombing_manual_target_x: null,
+          bombing_manual_target_y: null,
+          bombing_guide_enabled: false,
+        });
+        this.showToast("已清除当前轰炸目标并关闭投弹引导");
+      } else {
+        this.uiStateSync?.patch({
+          bombing_manual_target_x: null,
+          bombing_manual_target_y: null,
+        });
+        this.showToast("已清除手动轰炸目标");
+      }
+    }
+
+    onLiveState(live, nowMs) {
       if (!live) return;
       this._liveActive = live.status === "active" && live.in_match !== false;
+      this._latestBombingGuidance = this._liveActive && live.bombing_guidance ? live.bombing_guidance : null;
+      if (this.els.btnOverlayClearBombTarget) {
+        const bg = this._latestBombingGuidance;
+        const hasActiveTarget = Boolean(
+          this._isAirOverlayContext &&
+          bg &&
+          bg.enabled &&
+          bg.target_source &&
+          bg.target_source !== "none" &&
+          typeof bg.target_x === "number" &&
+          typeof bg.target_y === "number"
+        );
+        this.els.btnOverlayClearBombTarget.classList?.toggle?.("hidden", !hasActiveTarget);
+      }
+      const airChanged = this._updateAirOverlayContext(live, nowMs);
       if (live.overlay) {
         this.onOverlaySnapshot(live.overlay);
+      }
+      if (airChanged || !this.isOverlayMode) {
+        this._applyEffectiveOverlayRendering();
       }
       if (!this.isOverlayMode) {
         this._syncCompassVisibility();
       }
       if (this.isOverlayMode) {
+        // [SLICE-3E: INTEL TRACKER] Keep overlay active during mock intel demo
+        const intelMockActive = Boolean(live.intel_tracker && live.intel_tracker.mock_active);
         const isStandby =
-          live.status !== "active" ||
-          live.in_match === false ||
-          live.overlay_standby === true ||
-          Boolean(live.lifecycle && live.lifecycle.overlay_hidden);
+          !intelMockActive &&
+          (live.status !== "active" ||
+            live.in_match === false ||
+            live.overlay_standby === true ||
+            Boolean(live.lifecycle && live.lifecycle.overlay_hidden));
         document.documentElement.classList.toggle("overlay-standby", isStandby);
         this._syncCompassVisibility();
         this._reportMinimapRect(false);
@@ -1338,9 +2560,27 @@
       if (nextSig && nextSig === this._lastOverlaySig) {
         return;
       }
+      const prevBounds = prevCfg?.bounds || {};
+      const nextBounds = ov.config?.bounds || {};
+      const monitorMoved =
+        prevCfg?.active_monitor_profile !== ov.config?.active_monitor_profile ||
+        prevBounds.x !== nextBounds.x ||
+        prevBounds.y !== nextBounds.y ||
+        prevBounds.width !== nextBounds.width ||
+        prevBounds.height !== nextBounds.height;
+
       this._lastOverlaySig = nextSig;
       this.overlayState = ov;
       const cfg = ov.config || {};
+      if ("air_manual_bg_opacity" in ov && !this._airManualSyncTimer) {
+        const srvVal = ov.air_manual_bg_opacity;
+        this._airManualBgOpacity =
+          typeof srvVal === "number" && Number.isFinite(srvVal)
+            ? Math.max(0.0, Math.min(1.0, srvVal))
+            : null;
+        this._airManualBgOverride =
+          this._airManualBgOpacity !== null && this._airManualBgOpacity <= 0.01 ? "hide" : null;
+      }
 
       // Consume backend-captured hotkey (supports mouse side buttons / system combos)
       if (ov.last_captured_hotkey && typeof ov.last_captured_hotkey.seq === "number") {
@@ -1363,6 +2603,15 @@
       });
       this.achievementToast?.consumeEvents(ov.achievements, ov.achievement_seq);
 
+      if (this.isOverlayMode && this.isHostMode) {
+        if (ov.two_point_align_active && typeof ov.two_point_align_seq === "number" && ov.two_point_align_seq !== this._consumedTwoPointSeq) {
+          this._consumedTwoPointSeq = ov.two_point_align_seq;
+          this._enterTwoPointAlignMode();
+        } else if (!ov.two_point_align_active && this._twoPointActive) {
+          this._exitTwoPointAlignLayer();
+        }
+      }
+
       if (this.isOverlayMode) {
         const mapHidden = this.isHostMode && ov.running && !ov.visible;
         const minimapOff = cfg.minimap_enabled === false;
@@ -1378,14 +2627,18 @@
 
         const vw = Math.max(320, window.innerWidth || 1920);
         const vh = Math.max(240, window.innerHeight || 1080);
+        const bounds = this._getOverlayViewportBounds();
         const compassY = Math.min(Math.max(0, typeof cfg.compass_offset_y === "number" ? cfg.compass_offset_y : 44), Math.max(20, vh - 90));
         const rawMapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
-        const mapSize = Math.min(Math.max(160, rawMapSize), Math.max(160, Math.min(vw - 20, vh - 20)));
+        const mapSize = Math.min(Math.max(160, rawMapSize), bounds.maxMapSize);
         const rawMapX = typeof cfg.minimap_offset_x === "number" ? cfg.minimap_offset_x : 18;
         const rawMapY = typeof cfg.minimap_offset_y === "number" ? cfg.minimap_offset_y : 18;
         const mapX = Math.min(Math.max(4, rawMapX), Math.max(4, vw - mapSize - 6));
         const mapY = Math.min(Math.max(4, rawMapY), Math.max(4, vh - mapSize - 6));
-        const mapOpacity = typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88;
+        const mapBgOpacity = typeof cfg.overlay_map_bg_opacity === "number"
+          ? cfg.overlay_map_bg_opacity
+          : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
+        if (mapBgOpacity > 0.01) this._lastNonZeroBgOpacity = mapBgOpacity;
         const uiOpacity = typeof cfg.opacity === "number" ? cfg.opacity : 0.92;
 
         const rootStyle = document.documentElement.style;
@@ -1398,7 +2651,7 @@
         rootStyle.setProperty("--ov-ui-opacity", String(uiOpacity));
 
         this._compassEnabled = cfg.compass_enabled !== false;
-        this.mapCanvas?.setOverlayMode?.(true, mapOpacity);
+        this._applyEffectiveOverlayRendering();
         if (cfg.strategy_tier && this.mapCanvas?.strategyTier !== cfg.strategy_tier) {
           this.mapCanvas?.setStrategyTier?.(cfg.strategy_tier);
         }
@@ -1413,12 +2666,15 @@
         if (!this._isDraggingMinimap) {
           requestAnimationFrame(() => {
             this.mapCanvas?.resize?.();
-            this._reportMinimapRect(false);
+            this._reportMinimapRect(Boolean(monitorMoved));
           });
         }
       }
 
       this._syncControlsFromState(ov);
+      if (!this.isOverlayMode) {
+        this._applyEffectiveOverlayRendering();
+      }
     }
 
     _syncControlsFromState(ov) {
@@ -1501,11 +2757,38 @@
       if (e.rangeMinimapY && document.activeElement !== e.rangeMinimapY) e.rangeMinimapY.value = String(my);
       if (e.inputMinimapY && document.activeElement !== e.inputMinimapY) e.inputMinimapY.value = String(my);
 
-      const mop = Math.round((cfg.minimap_opacity ?? 0.88) * 100);
+      const bgOpVal = typeof cfg.overlay_map_bg_opacity === "number" ? cfg.overlay_map_bg_opacity : (cfg.minimap_opacity ?? 0.88);
+      if (bgOpVal > 0.01) this._lastNonZeroBgOpacity = bgOpVal;
+      const mop = Math.round(bgOpVal * 100);
       if (e.rangeMinimapOpacity && document.activeElement !== e.rangeMinimapOpacity) e.rangeMinimapOpacity.value = String(mop);
       if (e.inputMinimapOpacity && document.activeElement !== e.inputMinimapOpacity) e.inputMinimapOpacity.value = String(mop);
       if (e.rangeOverlayMapOpacityInline && document.activeElement !== e.rangeOverlayMapOpacityInline) e.rangeOverlayMapOpacityInline.value = String(mop);
       if (e.lblOverlayMapOpacityInline) e.lblOverlayMapOpacityInline.textContent = `${mop}%`;
+      if (e.rangeSidebarMapBgOpacity && document.activeElement !== e.rangeSidebarMapBgOpacity) e.rangeSidebarMapBgOpacity.value = String(mop);
+      if (e.lblSidebarMapBgOpacity) e.lblSidebarMapBgOpacity.textContent = `${mop}%`;
+      if (e.chkSidebarHideMapBg) e.chkSidebarHideMapBg.checked = bgOpVal <= 0.01;
+      if (e.chkModalHideMapBg) e.chkModalHideMapBg.checked = bgOpVal <= 0.01;
+
+      const tacOp = Math.round((cfg.overlay_tactical_opacity ?? 1.0) * 100);
+      if (e.rangeOverlayTacticalOpacity && document.activeElement !== e.rangeOverlayTacticalOpacity) e.rangeOverlayTacticalOpacity.value = String(tacOp);
+      if (e.inputOverlayTacticalOpacity && document.activeElement !== e.inputOverlayTacticalOpacity) e.inputOverlayTacticalOpacity.value = String(tacOp);
+      if (e.rangeSidebarTacticalOpacity && document.activeElement !== e.rangeSidebarTacticalOpacity) e.rangeSidebarTacticalOpacity.value = String(tacOp);
+      if (e.lblSidebarTacticalOpacity) e.lblSidebarTacticalOpacity.textContent = `${tacOp}%`;
+
+      const dedupeOn = Boolean(cfg.overlay_dedupe_native_icons);
+      const seeThroughOn = bgOpVal <= 0.01 && dedupeOn;
+      if (e.chkOverlayDedupeNativeIcons) e.chkOverlayDedupeNativeIcons.checked = dedupeOn;
+      if (e.chkSidebarDedupeNativeIcons) e.chkSidebarDedupeNativeIcons.checked = dedupeOn;
+      if (e.chkOverlaySeeThroughAlign) e.chkOverlaySeeThroughAlign.checked = seeThroughOn;
+      if (e.chkSidebarSeeThroughAlign) e.chkSidebarSeeThroughAlign.checked = seeThroughOn;
+      const autoRestoreAirBg = cfg.overlay_auto_restore_bg_in_air !== false;
+      if (e.chkSidebarAutoRestoreAirBg) e.chkSidebarAutoRestoreAirBg.checked = autoRestoreAirBg;
+      if (e.chkModalAutoRestoreAirBg) e.chkModalAutoRestoreAirBg.checked = autoRestoreAirBg;
+      if (e.chkAutoAlignOnMatchStart) e.chkAutoAlignOnMatchStart.checked = cfg.auto_align_on_match_start !== false;
+      const effParams = this.getEffectiveOverlayParams(true);
+      this._syncAirRestoreHint(effParams);
+      this._syncMapBgOpacityDisplay(effParams);
+      this._syncAlignmentLabels(cfg);
 
       if (e.chkMinimapEnabled) e.chkMinimapEnabled.checked = cfg.minimap_enabled !== false;
       if (e.chkMinimapHideStandby) e.chkMinimapHideStandby.checked = Boolean(cfg.minimap_hide_on_standby);
@@ -1514,6 +2797,7 @@
       if (e.chkAchSound) e.chkAchSound.checked = cfg.achievement_sound !== false;
       if (e.selAchPosition) e.selAchPosition.value = cfg.achievement_position || "top-center";
       if (e.chkFloatBtnEnabled) e.chkFloatBtnEnabled.checked = cfg.float_button_enabled !== false;
+      this._syncMonitorSelectors(ov);
     }
 
     setUIStateSync(sync) {
@@ -1587,5 +2871,6 @@
     }
   }
 
+  WTOverlayController.detectAirOverlayContext = detectAirOverlayContext;
   global.WTOverlayController = WTOverlayController;
 })(window);

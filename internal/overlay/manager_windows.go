@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"wt-tactical-map/internal/crashlog"
 )
 
 var (
@@ -248,6 +250,7 @@ type Manager struct {
 	displayTimer   *time.Timer
 	saveMu         sync.Mutex
 	startMu        sync.Mutex
+	alignMu        sync.Mutex
 }
 
 func NewManager(baseDir, routesDir string) *Manager {
@@ -256,6 +259,7 @@ func NewManager(baseDir, routesDir string) *Manager {
 		sharedCore: newSharedCore(baseDir, routesDir, true),
 		stopCh:     make(chan struct{}),
 	}
+	m.monitors = enumerateMonitors()
 	m.floatBtn = newFloatButton(m)
 	return m
 }
@@ -264,13 +268,14 @@ func (m *Manager) getFloatButtonState() floatBtnState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return floatBtnState{
-		running:     m.running,
-		enabled:     m.cfg.FloatButtonEnabled,
-		visible:     m.visible,
-		interactive: m.interactive,
-		posSet:      m.cfg.FloatButtonPosSet,
-		x:           m.cfg.FloatButtonX,
-		y:           m.cfg.FloatButtonY,
+		running:      m.running,
+		enabled:      m.cfg.FloatButtonEnabled,
+		visible:      m.visible,
+		interactive:  m.interactive,
+		posSet:       m.cfg.FloatButtonPosSet,
+		x:            m.cfg.FloatButtonX,
+		y:            m.cfg.FloatButtonY,
+		anchorBounds: m.cfg.Bounds,
 	}
 }
 
@@ -292,10 +297,31 @@ func (m *Manager) SetFloatButtonPos(x, y int) {
 	m.notify()
 }
 
+func monitorsEqual(a, b []MonitorDescriptor) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].ProfileKey != b[i].ProfileKey ||
+			a[i].Label != b[i].Label ||
+			a[i].DPI != b[i].DPI ||
+			a[i].MonitorRect != b[i].MonitorRect ||
+			a[i].IsPrimary != b[i].IsPrimary {
+			return false
+		}
+	}
+	return true
+}
+
 func (m *Manager) pickTargetMonitorLocked() (MonitorDescriptor, bool) {
 	monitors := enumerateMonitors()
 	if len(monitors) == 0 {
 		return MonitorDescriptor{}, false
+	}
+	if m.cfg.ActiveMonitorProfile != "" {
+		if mon, ok := MatchMonitorByKey(monitors, m.cfg.ActiveMonitorProfile); ok {
+			return mon, true
+		}
 	}
 	return SelectTargetMonitor(monitors, m.cfg.Bounds, nil)
 }
@@ -310,6 +336,19 @@ func (m *Manager) applyMonitorProfileLocked(mon MonitorDescriptor) {
 	ApplyMonitorProfile(&m.cfg, prof, mon)
 }
 
+func (m *Manager) applyMonitorProfileForMigrationLocked(mon MonitorDescriptor, forceFullBounds bool) {
+	var prof MonitorLayoutProfile
+	if existing, ok := m.cfg.MonitorProfiles[mon.ProfileKey]; ok {
+		prof = existing
+	} else {
+		prof = BuildDefaultMonitorProfile(mon)
+	}
+	if forceFullBounds {
+		prof.Bounds = monitorFullBounds(mon)
+	}
+	ApplyMonitorProfile(&m.cfg, prof, mon)
+}
+
 func (m *Manager) syncCurrentMonitorProfileLocked() {
 	mon, ok := m.pickTargetMonitorLocked()
 	if !ok {
@@ -319,50 +358,104 @@ func (m *Manager) syncCurrentMonitorProfileLocked() {
 	ApplyMonitorProfile(&m.cfg, prof, mon)
 }
 
+func (m *Manager) reconcileTargetMonitor(force bool) bool {
+	monitors := enumerateMonitors()
+	gameMon, gameHMon, _, hasGame := findWarThunderMonitor(monitors)
+	var gameMonPtr *MonitorDescriptor
+	nextGameKey := ""
+	if hasGame {
+		gm := gameMon
+		gameMonPtr = &gm
+		nextGameKey = gm.ProfileKey
+	}
+
+	m.mu.Lock()
+	metaChanged := !monitorsEqual(m.monitors, monitors) || m.gameMonitorKey != nextGameKey
+	m.monitors = monitors
+	m.gameMonitorKey = nextGameKey
+
+	if !force && m.interactive {
+		m.mu.Unlock()
+		if metaChanged {
+			m.notify()
+		}
+		return false
+	}
+
+	targetMon, targetHMon, ok := ResolveTargetMonitor(
+		monitors,
+		m.cfg.TargetMonitorMode,
+		m.cfg.TargetMonitorKey,
+		m.cfg.ActiveMonitorProfile,
+		m.cfg.Bounds,
+		gameMonPtr,
+		gameHMon,
+	)
+	if !ok {
+		m.mu.Unlock()
+		if metaChanged {
+			m.notify()
+		}
+		return false
+	}
+
+	nextState := MonitorTargetState{
+		MonitorHandle: targetHMon,
+		ProfileKey:    targetMon.ProfileKey,
+		Bounds:        monitorFullBounds(targetMon),
+		DPI:           targetMon.DPI,
+	}
+
+	needMigrate := force || ShouldMigrateOverlay(m.lastMonitorTarget, m.hasMonitorTarget, nextState)
+	if !needMigrate && m.cfg.Bounds != nextState.Bounds {
+		needMigrate = true
+	}
+
+	if needMigrate {
+		m.applyMonitorProfileForMigrationLocked(targetMon, true)
+		m.activeMonitorKey = targetMon.ProfileKey
+		m.lastMonitorTarget = nextState
+		m.hasMonitorTarget = true
+		_ = saveOverlayConfig(m.configPath, m.cfg)
+		m.applyWindowStateLocked()
+		m.mu.Unlock()
+
+		m.syncFloatButton()
+		m.notify()
+		return true
+	}
+
+	if m.activeMonitorKey != targetMon.ProfileKey {
+		m.activeMonitorKey = targetMon.ProfileKey
+		metaChanged = true
+	}
+	m.mu.Unlock()
+
+	if metaChanged {
+		m.notify()
+	}
+	return false
+}
+
+func (m *Manager) RefreshMonitors() OverlaySnapshot {
+	m.reconcileTargetMonitor(false)
+	return m.Snapshot()
+}
+
 func (m *Manager) ScheduleDisplayChange() {
 	m.saveMu.Lock()
 	if m.displayTimer != nil {
 		m.displayTimer.Stop()
 	}
 	m.displayTimer = time.AfterFunc(250*time.Millisecond, func() {
+		defer crashlog.Recover("overlay.displayChangeTimer")
 		m.HandleDisplayChange()
 	})
 	m.saveMu.Unlock()
 }
 
 func (m *Manager) HandleDisplayChange() {
-	m.mu.Lock()
-	monitors := enumerateMonitors()
-	if len(monitors) == 0 {
-		m.mu.Unlock()
-		return
-	}
-	var mon MonitorDescriptor
-	var ok bool
-	// Prefer a monitor whose saved profile differs from current or matches current bounds
-	if m.cfg.ActiveMonitorProfile != "" {
-		for _, cand := range monitors {
-			if cand.ProfileKey == m.cfg.ActiveMonitorProfile {
-				mon = cand
-				ok = true
-				break
-			}
-		}
-	}
-	if !ok {
-		mon, ok = SelectTargetMonitor(monitors, m.cfg.Bounds, nil)
-	}
-	if !ok {
-		m.mu.Unlock()
-		return
-	}
-	m.applyMonitorProfileLocked(mon)
-	_ = saveOverlayConfig(m.configPath, m.cfg)
-	m.applyWindowStateLocked()
-	m.mu.Unlock()
-
-	m.syncFloatButton()
-	m.notify()
+	m.reconcileTargetMonitor(false)
 }
 
 func (m *Manager) SetOnChange(fn func()) {
@@ -388,6 +481,8 @@ func (m *Manager) StartListeners(enableHotkeys bool) {
 
 		go m.fullscreenMonitorLoop()
 		go m.minimapHoverLoop()
+		go m.monitorFollowLoop()
+		go m.autoAlignLoop()
 		if enableHotkeys && procGetAsyncKeyState.Find() == nil {
 			go m.hotkeyLoop()
 		}
@@ -454,10 +549,39 @@ func (m *Manager) Start(baseURL string) error {
 }
 
 func (m *Manager) resolveInitialBounds() OverlayBounds {
+	monitors := enumerateMonitors()
+	gameMon, gameHMon, _, hasGame := findWarThunderMonitor(monitors)
+	var gameMonPtr *MonitorDescriptor
+	nextGameKey := ""
+	if hasGame {
+		gm := gameMon
+		gameMonPtr = &gm
+		nextGameKey = gm.ProfileKey
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if mon, ok := m.pickTargetMonitorLocked(); ok {
-		m.applyMonitorProfileLocked(mon)
+	m.monitors = monitors
+	m.gameMonitorKey = nextGameKey
+
+	if targetMon, targetHMon, ok := ResolveTargetMonitor(
+		monitors,
+		m.cfg.TargetMonitorMode,
+		m.cfg.TargetMonitorKey,
+		m.cfg.ActiveMonitorProfile,
+		m.cfg.Bounds,
+		gameMonPtr,
+		gameHMon,
+	); ok {
+		m.applyMonitorProfileForMigrationLocked(targetMon, true)
+		m.activeMonitorKey = targetMon.ProfileKey
+		m.lastMonitorTarget = MonitorTargetState{
+			MonitorHandle: targetHMon,
+			ProfileKey:    targetMon.ProfileKey,
+			Bounds:        monitorFullBounds(targetMon),
+			DPI:           targetMon.DPI,
+		}
+		m.hasMonitorTarget = true
 		return m.cfg.Bounds
 	}
 	b := m.cfg.Bounds
@@ -472,7 +596,7 @@ func (m *Manager) applyWindowStateLocked() {
 		m.minimapHoverActive = false
 		return
 	}
-	shouldShow := m.visible || m.toastActive
+	shouldShow := (m.visible || m.toastActive) && !m.capturingHide
 	// Toast-only wakeups when main map is hidden must always remain strictly click-through.
 	clickThrough := !m.interactive || (!m.visible && m.toastActive)
 	if !clickThrough || !m.visible || !m.cfg.MinimapEnabled {
@@ -503,6 +627,7 @@ func (m *Manager) SetMinimapRect(r MinimapClientRect) {
 }
 
 func (m *Manager) watchWindowLoop(host *webview2Host, hwnd uintptr) {
+	defer crashlog.Recover("overlay.watchWindowLoop")
 	ticker := time.NewTicker(800 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -510,29 +635,37 @@ func (m *Manager) watchWindowLoop(host *webview2Host, hwnd uintptr) {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			r1, _, _ := procIsWindow.Call(hwnd)
-			if r1 == 0 {
-				m.mu.Lock()
-				if m.hwnd == hwnd {
-					m.running = false
-					m.hwnd = 0
-					m.wvHost = nil
-					m.interactive = false
-					m.toastActive = false
+			var closed bool
+			func() {
+				defer crashlog.Recover("overlay.watchWindowLoop.tick")
+				r1, _, _ := procIsWindow.Call(hwnd)
+				if r1 == 0 {
+					m.mu.Lock()
+					if m.hwnd == hwnd {
+						m.running = false
+						m.hwnd = 0
+						m.wvHost = nil
+						m.interactive = false
+						m.toastActive = false
+					}
+					m.mu.Unlock()
+					m.syncFloatButton()
+					m.notify()
+					closed = true
+					return
 				}
+				m.mu.Lock()
+				active := m.running && m.hwnd == hwnd && (m.visible || m.toastActive)
 				m.mu.Unlock()
-				m.syncFloatButton()
-				m.notify()
+				if active {
+					host.EnsureTopMost()
+				}
+				if m.floatBtn != nil {
+					m.floatBtn.EnsureTopMost()
+				}
+			}()
+			if closed {
 				return
-			}
-			m.mu.Lock()
-			active := m.running && m.hwnd == hwnd && (m.visible || m.toastActive)
-			m.mu.Unlock()
-			if active {
-				host.EnsureTopMost()
-			}
-			if m.floatBtn != nil {
-				m.floatBtn.EnsureTopMost()
 			}
 		}
 	}
@@ -548,6 +681,7 @@ func (m *Manager) Stop() error {
 	m.hwnd = 0
 	m.wvHost = nil
 	m.interactive = false
+	m.twoPointAlignActive = false
 	m.minimapHoverActive = false
 	m.toastActive = false
 	m.mu.Unlock()
@@ -566,6 +700,20 @@ func (m *Manager) Close() {
 	default:
 		close(m.stopCh)
 	}
+	m.saveMu.Lock()
+	if m.toastTimer != nil {
+		m.toastTimer.Stop()
+		m.toastTimer = nil
+	}
+	if m.boundsSaveTime != nil {
+		m.boundsSaveTime.Stop()
+		m.boundsSaveTime = nil
+	}
+	if m.displayTimer != nil {
+		m.displayTimer.Stop()
+		m.displayTimer = nil
+	}
+	m.saveMu.Unlock()
 	_ = m.Stop()
 	if m.floatBtn != nil {
 		m.floatBtn.Close()
@@ -630,6 +778,7 @@ func (m *Manager) ToggleInteractive() bool {
 		m.visible = true
 	}
 	if wasInteractive && !m.interactive {
+		m.twoPointAlignActive = false
 		m.captureAndSaveBoundsLocked()
 	}
 	v := m.interactive
@@ -648,6 +797,7 @@ func (m *Manager) SetInteractive(v bool) bool {
 		m.visible = true
 	}
 	if wasInteractive && !m.interactive {
+		m.twoPointAlignActive = false
 		m.captureAndSaveBoundsLocked()
 	}
 	m.applyWindowStateLocked()
@@ -655,6 +805,66 @@ func (m *Manager) SetInteractive(v bool) bool {
 	m.syncFloatButton()
 	m.notify()
 	return v
+}
+
+// SetAirManualBgOpacity sets or clears the runtime-only air-mode background opacity override
+// without mutating persisted ground overlay_map_bg_opacity configuration.
+func (m *Manager) SetAirManualBgOpacity(v *float64) *float64 {
+	m.mu.Lock()
+	out := m.setAirManualBgOpacityLocked(v)
+	m.mu.Unlock()
+	m.notify()
+	return out
+}
+
+func (m *Manager) FitTargetMonitor() OverlayBounds {
+	monitors := enumerateMonitors()
+	gameMon, gameHMon, _, hasGame := findWarThunderMonitor(monitors)
+	var gameMonPtr *MonitorDescriptor
+	if hasGame {
+		gm := gameMon
+		gameMonPtr = &gm
+	}
+
+	m.mu.Lock()
+	m.monitors = monitors
+	if hasGame {
+		m.gameMonitorKey = gameMon.ProfileKey
+	} else {
+		m.gameMonitorKey = ""
+	}
+	targetMon, targetHMon, ok := ResolveTargetMonitor(
+		monitors,
+		m.cfg.TargetMonitorMode,
+		m.cfg.TargetMonitorKey,
+		m.cfg.ActiveMonitorProfile,
+		m.cfg.Bounds,
+		gameMonPtr,
+		gameHMon,
+	)
+	var b OverlayBounds
+	if ok {
+		prof := BuildDefaultMonitorProfile(targetMon)
+		ApplyMonitorProfile(&m.cfg, prof, targetMon)
+		b = m.cfg.Bounds
+		m.activeMonitorKey = targetMon.ProfileKey
+		m.lastMonitorTarget = MonitorTargetState{
+			MonitorHandle: targetHMon,
+			ProfileKey:    targetMon.ProfileKey,
+			Bounds:        monitorFullBounds(targetMon),
+			DPI:           targetMon.DPI,
+		}
+		m.hasMonitorTarget = true
+	} else {
+		b = primaryMonitorBounds()
+		m.cfg.Bounds = b
+	}
+	_ = saveOverlayConfig(m.configPath, m.cfg)
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+	m.syncFloatButton()
+	m.notify()
+	return b
 }
 
 func (m *Manager) FitPrimaryMonitor() OverlayBounds {
@@ -685,6 +895,7 @@ func (m *Manager) FitPrimaryMonitor() OverlayBounds {
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 	m.applyWindowStateLocked()
 	m.mu.Unlock()
+	m.syncFloatButton()
 	m.notify()
 	return b
 }
@@ -696,27 +907,46 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 	if b.Height < 240 {
 		b.Height = 240
 	}
+	monitors := enumerateMonitors()
 	m.mu.Lock()
+	m.monitors = monitors
 	m.cfg.Bounds = b
-	if mon, ok := SelectTargetMonitor(enumerateMonitors(), b, nil); ok {
-		prof := ProfileFromConfig(m.cfg, mon)
-		ApplyMonitorProfile(&m.cfg, prof, mon)
-		b = m.cfg.Bounds
+	if saveNow {
+		cx := b.X + b.Width/2
+		cy := b.Y + b.Height/2
+		mon, ok := SelectTargetMonitorByPoint(monitors, cx, cy)
+		if !ok {
+			mon, ok = SelectTargetMonitor(monitors, b, nil)
+		}
+		if ok {
+			prof := ProfileFromConfig(m.cfg, mon)
+			ApplyMonitorProfile(&m.cfg, prof, mon)
+			b = m.cfg.Bounds
+			m.activeMonitorKey = mon.ProfileKey
+			m.lastMonitorTarget = MonitorTargetState{
+				ProfileKey: mon.ProfileKey,
+				Bounds:     monitorFullBounds(mon),
+				DPI:        mon.DPI,
+			}
+			m.hasMonitorTarget = true
+		}
 	}
 	m.applyWindowStateLocked()
-	cfgCopy := m.cfg
+	cfgCopy := CloneOverlayConfig(m.cfg)
 	m.mu.Unlock()
 
 	if saveNow {
 		_ = saveOverlayConfig(m.configPath, cfgCopy)
+		m.syncFloatButton()
 	} else {
 		m.saveMu.Lock()
 		if m.boundsSaveTime != nil {
 			m.boundsSaveTime.Stop()
 		}
 		m.boundsSaveTime = time.AfterFunc(300*time.Millisecond, func() {
+			defer crashlog.Recover("overlay.boundsSaveTimer")
 			m.mu.Lock()
-			c := m.cfg
+			c := CloneOverlayConfig(m.cfg)
 			m.mu.Unlock()
 			_ = saveOverlayConfig(m.configPath, c)
 		})
@@ -727,20 +957,35 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 }
 
 func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
+	_, hasMode := patch["target_monitor_mode"]
+	_, hasKey := patch["target_monitor_key"]
+	monitorSwitchRequested := hasMode || hasKey
+
 	m.mu.Lock()
 	err := m.applyConfigPatchLocked(patch)
-	if err == nil {
-		m.syncCurrentMonitorProfileLocked()
-		m.applyWindowStateLocked()
-		_ = saveOverlayConfig(m.configPath, m.cfg)
+	if err != nil {
+		cfg := CloneOverlayConfig(m.cfg)
+		m.mu.Unlock()
+		return cfg, err
 	}
-	cfg := m.cfg
+	if monitorSwitchRequested {
+		m.mu.Unlock()
+		if !m.reconcileTargetMonitor(true) {
+			m.notify()
+		}
+		m.mu.Lock()
+		cfg := CloneOverlayConfig(m.cfg)
+		m.mu.Unlock()
+		return cfg, nil
+	}
+	m.syncCurrentMonitorProfileLocked()
+	m.applyWindowStateLocked()
+	_ = saveOverlayConfig(m.configPath, m.cfg)
+	cfg := CloneOverlayConfig(m.cfg)
 	m.mu.Unlock()
-	if err == nil {
-		m.syncFloatButton()
-		m.notify()
-	}
-	return cfg, err
+	m.syncFloatButton()
+	m.notify()
+	return cfg, nil
 }
 
 func (m *Manager) SetHotkeyCapture(capturing bool) {
@@ -767,6 +1012,7 @@ func (m *Manager) TriggerAchievement(tier, title, subtitle, badge string, durati
 		}
 		hold := time.Duration(evt.DurationMs+700) * time.Millisecond
 		m.toastTimer = time.AfterFunc(hold, func() {
+			defer crashlog.Recover("overlay.toastTimer")
 			m.mu.Lock()
 			m.toastActive = false
 			m.applyWindowStateLocked()
@@ -781,6 +1027,7 @@ func (m *Manager) TriggerAchievement(tier, title, subtitle, badge string, durati
 }
 
 func (m *Manager) hotkeyLoop() {
+	defer crashlog.Recover("overlay.hotkeyLoop")
 	ticker := time.NewTicker(15 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -792,30 +1039,33 @@ func (m *Manager) hotkeyLoop() {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			now := time.Now()
+			func() {
+				defer crashlog.Recover("overlay.hotkeyLoop.tick")
+				now := time.Now()
 
-			m.mu.Lock()
-			capturing := m.hotkeyCaptureActive
-			hkVis := m.cfg.HotkeyToggleVisible
-			hkInt := m.cfg.HotkeyToggleInteractive
-			m.mu.Unlock()
+				m.mu.Lock()
+				capturing := m.hotkeyCaptureActive
+				hkVis := m.cfg.HotkeyToggleVisible
+				hkInt := m.cfg.HotkeyToggleInteractive
+				m.mu.Unlock()
 
-			if capturing {
-				wasCapturing = true
-				continue
-			}
+				if capturing {
+					wasCapturing = true
+					return
+				}
 
-			if wasCapturing {
-				wasCapturing = false
-				evaluator.Reset()
-			}
+				if wasCapturing {
+					wasCapturing = false
+					evaluator.Reset()
+				}
 
-			switch evaluator.Step(now, []HotkeyBinding{hkVis, hkInt}, isHotkeyVKDown) {
-			case 0:
-				m.ToggleVisible()
-			case 1:
-				m.ToggleInteractive()
-			}
+				switch evaluator.Step(now, []HotkeyBinding{hkVis, hkInt}, isHotkeyVKDown) {
+				case 0:
+					m.ToggleVisible()
+				case 1:
+					m.ToggleInteractive()
+				}
+			}()
 		}
 	}
 }
@@ -823,6 +1073,7 @@ func (m *Manager) hotkeyLoop() {
 // minimapHoverLoop lifts WS_EX_TRANSPARENT strictly over the minimap rect whenever the user's
 // cursor is visible and hovering inside it (frame-locked mode), keeping all other regions click-through.
 func (m *Manager) minimapHoverLoop() {
+	defer crashlog.Recover("overlay.minimapHoverLoop")
 	ticker := time.NewTicker(16 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -831,66 +1082,69 @@ func (m *Manager) minimapHoverLoop() {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			m.mu.Lock()
-			canEval := m.running && m.visible && !m.interactive && m.cfg.MinimapEnabled && !m.hotkeyCaptureActive && m.hwnd != 0
-			hwnd := m.hwnd
-			mr := m.minimapRect
-			bounds := m.cfg.Bounds
-			prevHover := m.minimapHoverActive
-			if !canEval {
-				changed := false
-				if m.minimapHoverActive {
-					m.minimapHoverActive = false
-					m.applyWindowStateLocked()
-					changed = true
+			func() {
+				defer crashlog.Recover("overlay.minimapHoverLoop.tick")
+				m.mu.Lock()
+				canEval := m.running && m.visible && !m.interactive && m.cfg.MinimapEnabled && !m.hotkeyCaptureActive && m.hwnd != 0
+				hwnd := m.hwnd
+				mr := m.minimapRect
+				bounds := m.cfg.Bounds
+				prevHover := m.minimapHoverActive
+				if !canEval {
+					changed := false
+					if m.minimapHoverActive {
+						m.minimapHoverActive = false
+						m.applyWindowStateLocked()
+						changed = true
+					}
+					m.mu.Unlock()
+					if changed {
+						m.notify()
+					}
+					return
 				}
 				m.mu.Unlock()
-				if changed {
+
+				cx, cy, curVisible, hasCursor := queryCursorScreenPos()
+				mouseBtnDown := isKeyDown(vkLButton) || isKeyDown(vkRButton)
+
+				var physRect ScreenRect
+				var hasRect bool
+				if hasCursor {
+					winX, winY := bounds.X, bounds.Y
+					var rc winRect
+					if r1, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc))); r1 != 0 {
+						winX = int(rc.Left)
+						winY = int(rc.Top)
+					}
+					physRect, _, hasRect = ComputePhysicalMinimapRect(winX, winY, mr)
+				}
+
+				m.mu.Lock()
+				nextHover := EvaluateMinimapHoverMode(MinimapHoverEvalInput{
+					Running:             m.running,
+					Visible:             m.visible,
+					Interactive:         m.interactive,
+					MinimapEnabled:      m.cfg.MinimapEnabled,
+					HotkeyCaptureActive: m.hotkeyCaptureActive,
+					CursorVisible:       curVisible && hasCursor,
+					MouseButtonDown:     mouseBtnDown,
+					PrevHoverActive:     prevHover,
+					CursorX:             cx,
+					CursorY:             cy,
+					MinimapRect:         physRect,
+					HasMinimapRect:      hasRect,
+				})
+				hoverChanged := nextHover != m.minimapHoverActive
+				if hoverChanged {
+					m.minimapHoverActive = nextHover
+					m.applyWindowStateLocked()
+				}
+				m.mu.Unlock()
+				if hoverChanged {
 					m.notify()
 				}
-				continue
-			}
-			m.mu.Unlock()
-
-			cx, cy, curVisible, hasCursor := queryCursorScreenPos()
-			mouseBtnDown := isKeyDown(vkLButton) || isKeyDown(vkRButton)
-
-			var physRect ScreenRect
-			var hasRect bool
-			if hasCursor {
-				winX, winY := bounds.X, bounds.Y
-				var rc winRect
-				if r1, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&rc))); r1 != 0 {
-					winX = int(rc.Left)
-					winY = int(rc.Top)
-				}
-				physRect, _, hasRect = ComputePhysicalMinimapRect(winX, winY, mr)
-			}
-
-			m.mu.Lock()
-			nextHover := EvaluateMinimapHoverMode(MinimapHoverEvalInput{
-				Running:             m.running,
-				Visible:             m.visible,
-				Interactive:         m.interactive,
-				MinimapEnabled:      m.cfg.MinimapEnabled,
-				HotkeyCaptureActive: m.hotkeyCaptureActive,
-				CursorVisible:       curVisible && hasCursor,
-				MouseButtonDown:     mouseBtnDown,
-				PrevHoverActive:     prevHover,
-				CursorX:             cx,
-				CursorY:             cy,
-				MinimapRect:         physRect,
-				HasMinimapRect:      hasRect,
-			})
-			hoverChanged := nextHover != m.minimapHoverActive
-			if hoverChanged {
-				m.minimapHoverActive = nextHover
-				m.applyWindowStateLocked()
-			}
-			m.mu.Unlock()
-			if hoverChanged {
-				m.notify()
-			}
+			}()
 		}
 	}
 }
@@ -990,6 +1244,7 @@ func (m *Manager) DismissFullscreenWarning() {
 }
 
 func (m *Manager) fullscreenMonitorLoop() {
+	defer crashlog.Recover("overlay.fullscreenMonitorLoop")
 	ticker := time.NewTicker(1500 * time.Millisecond)
 	defer ticker.Stop()
 	for {
@@ -997,15 +1252,266 @@ func (m *Manager) fullscreenMonitorLoop() {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			m.mu.Lock()
-			prevWarn := m.fullscreen.WarningActive
-			prevExcl := m.fullscreen.Exclusive
-			m.mu.Unlock()
+			func() {
+				defer crashlog.Recover("overlay.fullscreenMonitorLoop.tick")
+				m.mu.Lock()
+				prevWarn := m.fullscreen.WarningActive
+				prevExcl := m.fullscreen.Exclusive
+				m.mu.Unlock()
 
-			st := m.CheckFullscreenNow()
-			if st.WarningActive != prevWarn || st.Exclusive != prevExcl {
-				m.notify()
+				st := m.CheckFullscreenNow()
+				if st.WarningActive != prevWarn || st.Exclusive != prevExcl {
+					m.notify()
+				}
+			}()
+		}
+	}
+}
+
+func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
+	m.alignMu.Lock()
+	defer m.alignMu.Unlock()
+
+	m.mu.Lock()
+	srcFn := m.alignSource
+	m.mu.Unlock()
+	if srcFn == nil {
+		return nil, fmt.Errorf("未接入战局状态源，无法自动贴合")
+	}
+
+	ctx := srcFn()
+	if !ctx.InMatch || len(ctx.MapImageBytes) == 0 {
+		return nil, fmt.Errorf("当前未进入有效对局或尚未加载地图底图 (map.img)")
+	}
+	if ctx.IsAirContext {
+		if manual {
+			return nil, fmt.Errorf("当前为空战/空中模式，无右下角原生小地图，无需贴合")
+		}
+		return nil, fmt.Errorf("当前为空战/空中模式，跳过自动贴合")
+	}
+	if !manual && !ctx.IsGroundScale {
+		return nil, fmt.Errorf("当前为空战/大尺度地图模式，跳过自动贴合")
+	}
+
+	mapGray, err := DecodeMapImageToGray(ctx.MapImageBytes)
+	if err != nil {
+		return nil, err
+	}
+
+	monitors := enumerateMonitors()
+	if len(monitors) == 0 {
+		return nil, fmt.Errorf("未检测到可用显示器")
+	}
+
+	m.mu.Lock()
+	mon, ok := MatchMonitorByKey(monitors, m.activeMonitorKey)
+	if !ok {
+		mon, ok = MatchMonitorByKey(monitors, m.cfg.ActiveMonitorProfile)
+	}
+	if !ok {
+		mon, _, ok = ResolveTargetMonitor(monitors, m.cfg.TargetMonitorMode, m.cfg.TargetMonitorKey, m.cfg.ActiveMonitorProfile, m.cfg.Bounds, nil, 0)
+	}
+	if !ok {
+		mon = monitors[0]
+	}
+
+	needHide := m.running && (m.visible || m.toastActive)
+	debugDump := m.cfg.AutoAlignDebugDump
+	if needHide {
+		m.capturingHide = true
+		m.applyWindowStateLocked()
+	}
+	m.mu.Unlock()
+
+	restoreHide := func() {
+		if !needHide {
+			return
+		}
+		needHide = false
+		m.mu.Lock()
+		m.capturingHide = false
+		m.applyWindowStateLocked()
+		m.mu.Unlock()
+		m.notify()
+	}
+	defer restoreHide()
+
+	if needHide {
+		// Wait ~75ms so DWM compositing flushes the hidden overlay frame before GDI capture
+		time.Sleep(75 * time.Millisecond)
+	}
+
+	virt := VirtualScreenRect()
+	cx, cy, cw, ch := ComputeCandidateCaptureRect(mon)
+	candGray, capErr := CaptureScreenRectGray(cx, cy, cw, ch)
+
+	restoreHide()
+
+	if capErr != nil {
+		fmt.Fprintf(os.Stderr, "[AutoAlign] capture failed: mon=(%d,%d,%d,%d) virt=(%d,%d,%d,%d) req=(%d,%d %dx%d) err=%v\n",
+			mon.MonitorRect.Left, mon.MonitorRect.Top, mon.MonitorRect.Right, mon.MonitorRect.Bottom,
+			virt.Left, virt.Top, virt.Right, virt.Bottom, cx, cy, cw, ch, capErr)
+		return nil, capErr
+	}
+
+	match, err := MatchMinimapInCandidate(candGray, cx, cy, mapGray, mon)
+	if err != nil {
+		var bestScore, secScore float64
+		var candRect ScreenRect
+		var sMin, sMax int
+		var elapsed int64
+		if match != nil {
+			bestScore = match.Score
+			secScore = match.SecondBestScore
+			candRect = match.MapRect
+			sMin = match.ScaleRangeMin
+			sMax = match.ScaleRangeMax
+			elapsed = match.ElapsedMs
+		}
+		dumpNote := ""
+		if debugDump {
+			if dp, dErr := SaveAutoAlignDebugPNG(candGray, cx, cy, candRect); dErr == nil {
+				dumpNote = " debugDump=" + dp
 			}
+		}
+		fmt.Fprintf(os.Stderr, "[AutoAlign] match failed: mon=(%d,%d,%d,%d) scale=%.2f virt=(%d,%d,%d,%d) cap=(%d,%d %dx%d) scaleRange=[%d..%d] bestScore=%.3f secScore=%.3f bestCand=(%d,%d,%d,%d) elapsed=%dms%s err=%v\n",
+			mon.MonitorRect.Left, mon.MonitorRect.Top, mon.MonitorRect.Right, mon.MonitorRect.Bottom,
+			monitorScaleFactor(mon),
+			virt.Left, virt.Top, virt.Right, virt.Bottom,
+			cx, cy, cw, ch, sMin, sMax, bestScore, secScore,
+			candRect.Left, candRect.Top, candRect.Right, candRect.Bottom, elapsed, dumpNote, err)
+		return match, err
+	}
+
+	fmt.Fprintf(os.Stderr, "[AutoAlign] matched: mon=%s score=%.3f logicalSize=%d off=(%d,%d) innerScale=%.4f elapsed=%dms\n",
+		mon.ProfileKey, match.Score, match.MinimapSize, match.MinimapOffsetX, match.MinimapOffsetY, match.MapInnerScale, match.ElapsedMs)
+
+	m.mu.Lock()
+	m.cfg.MinimapSize = match.MinimapSize
+	m.cfg.MinimapOffsetX = match.MinimapOffsetX
+	m.cfg.MinimapOffsetY = match.MinimapOffsetY
+	m.cfg.MapInnerScale = match.MapInnerScale
+	m.cfg.MapInnerOffsetX = match.MapInnerOffsetX
+	m.cfg.MapInnerOffsetY = match.MapInnerOffsetY
+	m.cfg = ValidateAndClamp(m.cfg)
+	prof := ProfileFromConfig(m.cfg, mon)
+	ApplyMonitorProfile(&m.cfg, prof, mon)
+	_ = saveOverlayConfig(m.configPath, m.cfg)
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+
+	m.notify()
+	return match, nil
+}
+
+func (m *Manager) StartTwoPointAlign() error {
+	m.mu.Lock()
+	if !m.running {
+		m.mu.Unlock()
+		return fmt.Errorf("请先启动桌面透明悬浮窗后再使用「两点框选贴合」")
+	}
+	m.visible = true
+	m.interactive = true
+	m.twoPointAlignActive = true
+	m.twoPointAlignSeq++
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+
+	m.syncFloatButton()
+	m.notify()
+	return nil
+}
+
+func (m *Manager) FinishTwoPointAlign(keepInteractive bool) {
+	m.mu.Lock()
+	wasInteractive := m.interactive
+	m.twoPointAlignActive = false
+	m.interactive = keepInteractive
+	if wasInteractive && !m.interactive {
+		m.captureAndSaveBoundsLocked()
+	}
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+
+	m.syncFloatButton()
+	m.notify()
+}
+
+func (m *Manager) autoAlignLoop() {
+	defer crashlog.Recover("overlay.autoAlignLoop")
+	ticker := time.NewTicker(800 * time.Millisecond)
+	defer ticker.Stop()
+
+	var readyGen int
+	var readySince time.Time
+
+	for {
+		select {
+		case <-m.stopCh:
+			return
+		case <-ticker.C:
+			func() {
+				defer crashlog.Recover("overlay.autoAlignLoop.tick")
+				m.mu.Lock()
+				enabled := m.running && m.cfg.MinimapEnabled && m.cfg.AutoAlignOnMatchStart != nil && *m.cfg.AutoAlignOnMatchStart
+				srcFn := m.alignSource
+				lastGen := m.lastAutoAlignGen
+				m.mu.Unlock()
+
+				if !enabled || srcFn == nil {
+					readyGen = 0
+					readySince = time.Time{}
+					return
+				}
+
+				ctx := srcFn()
+				if !ctx.InMatch || !ctx.IsGroundScale || ctx.IsAirContext || len(ctx.MapImageBytes) == 0 || !ctx.PlayerAlive || ctx.MapGeneration <= 0 {
+					readyGen = 0
+					readySince = time.Time{}
+					return
+				}
+				if ctx.MapGeneration == lastGen {
+					return
+				}
+
+				now := time.Now()
+				if readyGen != ctx.MapGeneration {
+					readyGen = ctx.MapGeneration
+					readySince = now
+					return
+				}
+				if now.Sub(readySince) < 2*time.Second {
+					return
+				}
+
+				m.mu.Lock()
+				if m.lastAutoAlignGen == ctx.MapGeneration {
+					m.mu.Unlock()
+					return
+				}
+				m.lastAutoAlignGen = ctx.MapGeneration
+				m.mu.Unlock()
+
+				// Run at most once per match generation; silently skip if failed
+				_, _ = m.AutoAlign(false)
+			}()
+		}
+	}
+}
+
+func (m *Manager) monitorFollowLoop() {
+	defer crashlog.Recover("overlay.monitorFollowLoop")
+	ticker := time.NewTicker(1000 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stopCh:
+			return
+		case <-ticker.C:
+			func() {
+				defer crashlog.Recover("overlay.monitorFollowLoop.tick")
+				m.reconcileTargetMonitor(false)
+			}()
 		}
 	}
 }

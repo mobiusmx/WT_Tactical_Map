@@ -1,7 +1,10 @@
 package history
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -345,4 +348,183 @@ func TestIsGhostMatchInput_FiltersGarbagePreservesValid(t *testing.T) {
 	}); ghost {
 		t.Fatalf("expected legitimate stationary cap-hold match to be accepted, got rejected (%s)", reason)
 	}
+}
+
+func TestLegacyHistoryLoadBackwardCompatible(t *testing.T) {
+	dir := t.TempDir()
+	legacyJSON := `[
+  {
+    "id": "m_legacy_1",
+    "timestamp": 1700000000,
+    "map_name": "波兰",
+    "vehicle": "M41A1",
+    "duration_sec": 420,
+    "distance_m": 1800,
+    "max_speed_kmh": 54,
+    "self_deaths": 1,
+    "nearby_ally_losses": 0,
+    "strategy_tier": "balanced",
+    "score": 76,
+    "delta": 0,
+    "source": "rule",
+    "comment": "legacy record"
+  }
+]`
+	if err := os.WriteFile(filepath.Join(dir, "match_history.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy json failed: %v", err)
+	}
+	st := NewStore(dir)
+	recs, sum := st.GetHistory()
+	if len(recs) != 1 || recs[0].ID != "m_legacy_1" || sum.Count != 1 {
+		t.Fatalf("expected legacy history load cleanly, got recs=%+v sum=%+v", recs, sum)
+	}
+	if len(recs[0].TrackPoints) != 0 || len(recs[0].AirEvents) != 0 || recs[0].AirSummary != nil {
+		t.Fatalf("expected nil/empty air fields on legacy record")
+	}
+}
+
+func TestAirEventCollectorAndSummary(t *testing.T) {
+	c := NewAirEventCollector()
+	t0 := time.Unix(1700002000, 0)
+
+	// Frame 1: loft bomb drop (salvo 1) + high threat enemy fighter inside 3km
+	f1 := map[string]any{
+		"status":         "active",
+		"matched_map_id": "avg_poland",
+		"match":          map[string]any{"seq": 1, "started_ts": float64(t0.Unix())},
+		"lifecycle":      map[string]any{"match_id": "m_air_1", "sub_mode": "air", "is_uav": false, "self_deaths": 0},
+		"map_info":       map[string]any{"map_min": []any{-16000.0, -16000.0}, "map_max": []any{16000.0, 16000.0}},
+		"telemetry": map[string]any{
+			"altitude_m":  3200.0,
+			"ias_kmh":     880.0,
+			"tas_kmh":     1020.0,
+			"mach":        0.92,
+			"g_load":      1.4,
+			"heading_deg": 0.0,
+		},
+		"bombing_guidance": map[string]any{"dive_angle_deg": 18.0},
+		"active_bombs": []any{
+			map[string]any{"id": 1, "bomb_id": "us_500lb_mk_82_ldgp", "bomb_name": "MK82", "total_flight_sec": 18.4, "fuze_delay_sec": 1.0, "impact_x": 0.5, "impact_y": 0.38},
+		},
+		"objects": []any{
+			map[string]any{"role": "player", "x": 0.5, "y": 0.6},
+			map[string]any{"role": "enemy", "type": "aircraft", "icon": "Fighter", "x": 0.5, "y": 0.52}, // ~2.56km ahead
+		},
+	}
+	c.ConsumeFrame(f1, t0)
+
+	// Frame 2 (0.5s later): salvo 2 same bomb -> must merge into 1 bomb_drop event with salvo_count=2
+	f2 := map[string]any{
+		"status":         "active",
+		"matched_map_id": "avg_poland",
+		"lifecycle":      map[string]any{"match_id": "m_air_1", "sub_mode": "air", "is_uav": false, "self_deaths": 0},
+		"map_info":       f1["map_info"],
+		"telemetry":      f1["telemetry"],
+		"bombing_guidance": f1["bombing_guidance"],
+		"active_bombs": []any{
+			map[string]any{"id": 1, "bomb_id": "us_500lb_mk_82_ldgp", "bomb_name": "MK82", "total_flight_sec": 18.4, "fuze_delay_sec": 1.0, "impact_x": 0.5, "impact_y": 0.38},
+			map[string]any{"id": 2, "bomb_id": "us_500lb_mk_82_ldgp", "bomb_name": "MK82", "total_flight_sec": 18.4, "fuze_delay_sec": 1.0, "impact_x": 0.5, "impact_y": 0.38},
+		},
+		"objects": f1["objects"],
+	}
+	c.ConsumeFrame(f2, t0.Add(500*time.Millisecond))
+
+	// Frame 3-4: low pullup episode (lowest AGL 38m) -> recover climb_mps >= 0
+	f3 := map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_air_1", "sub_mode": "air", "is_uav": false, "self_deaths": 0},
+		"telemetry": map[string]any{
+			"altitude_m": 120.0, "true_agl_m": 38.0, "ias_kmh": 1060.0, "mach": 0.94, "g_load": 8.1,
+			"climb_mps": -42.0, "pullup_risk": true, "pullup_reason": "ground_dive", "high_g_risk": true,
+		},
+		"objects": []any{map[string]any{"role": "player", "x": 0.51, "y": 0.45}},
+	}
+	c.ConsumeFrame(f3, t0.Add(4*time.Second))
+
+	f4 := map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_air_1", "sub_mode": "air", "is_uav": false, "self_deaths": 0},
+		"telemetry": map[string]any{
+			"altitude_m": 140.0, "true_agl_m": 58.0, "ias_kmh": 920.0, "mach": 0.80, "g_load": 3.5,
+			"climb_mps": 6.0, "pullup_risk": false, "high_g_risk": false,
+		},
+		"objects": []any{map[string]any{"role": "player", "x": 0.52, "y": 0.42}},
+	}
+	c.ConsumeFrame(f4, t0.Add(6*time.Second))
+
+	bundle := c.SnapshotOrConsume("m_air_1")
+	if bundle.MapID != "avg_poland" || len(bundle.TrackPoints) < 2 {
+		t.Fatalf("expected map_id=avg_poland and >=2 track points, got %+v", bundle)
+	}
+	if bundle.AirSummary == nil || bundle.AirSummary.BombDrops != 2 || bundle.AirSummary.BombModes["loft"] != 2 {
+		t.Fatalf("expected 2 merged loft drops, got summary=%+v", bundle.AirSummary)
+	}
+	if bundle.AirSummary.PullupCount != 1 || bundle.AirSummary.MinPullupAglM == nil || *bundle.AirSummary.MinPullupAglM != 38.0 {
+		t.Fatalf("expected 1 pullup with min AGL 38m, got summary=%+v", bundle.AirSummary)
+	}
+	if bundle.AirSummary.HighGCount != 1 || bundle.AirSummary.MissileThreatPeaks != 1 {
+		t.Fatalf("expected 1 high-G and 1 missile threat peak, got summary=%+v", bundle.AirSummary)
+	}
+}
+
+func TestEvaluateMatchTitlesAndAIPromptAirContext(t *testing.T) {
+	agl := 42.0
+	in := MatchInput{
+		MapName:     "波兰",
+		MapID:       "avg_poland",
+		Vehicle:     "fa_18c_late",
+		DurationSec: 360,
+		AliveSec:    350,
+		DistanceM:   45000,
+		SelfDeaths:  0,
+		AirEvents: []AirCombatEvent{
+			{ID: "e1", Type: "bomb_drop", TSec: 120, BombMode: "loft", AltM: 5000, BombName: "MK84", FlightSec: 28.4, SalvoCount: 1, Summary: "仰角甩投 MK84 · 滞空 28.4s"},
+			{ID: "e2", Type: "low_pullup", TSec: 210, AglM: &agl, Summary: "擦地拉起 · 最低 AGL 42m"},
+		},
+		AirSummary: &AirCombatSummary{
+			BombDrops:         1,
+			BombModes:         map[string]int{"loft": 1},
+			MinPullupAglM:     &agl,
+			PullupCount:       1,
+			MaxGLoad:          7.8,
+			MaxIasKmh:         1120,
+			MaxMach:           1.04,
+			TotalDangerEvents: 1,
+		},
+	}
+	ev := ComputeRuleScoreV2(in)
+	titles := EvaluateMatchTitles(in, ev)
+	if len(titles) < 2 {
+		t.Fatalf("expected 2 air titles, got %+v", titles)
+	}
+	prompt := buildAIPrompt(in, ev, nil)
+	for _, needle := range []string{"【空战专项遥测】", "【关键空战事件时间轴】", "仰角甩投", "擦地拉起", "贴地惊鸿"} {
+		if !strings.Contains(prompt, needle) {
+			t.Fatalf("expected AI prompt to contain %q, got:\n%s", needle, prompt)
+		}
+	}
+
+	// Verify classic ground titles still trigger cleanly
+	classicIn := MatchInput{
+		MapName:            "莱茵河畔",
+		Vehicle:            "Tiger II",
+		DurationSec:        720,
+		AliveSec:           690,
+		HoldZoneSec:        220,
+		PressureSurviveSec: 160,
+		NearbyAllyLosses:   3,
+		SelfDeaths:         2,
+		DistanceM:          1200,
+	}
+	classicTitles := EvaluateMatchTitles(classicIn, ComputeRuleScoreV2(classicIn))
+	hasGaixia := false
+	for _, ct := range classicTitles {
+		if ct.ID == "gaixia_siege" || ct.ID == "masu_jieting" {
+			hasGaixia = true
+		}
+	}
+	if !hasGaixia {
+		t.Fatalf("expected classic ground titles preserved, got %+v", classicTitles)
+	}
+	_ = json.Marshal
 }

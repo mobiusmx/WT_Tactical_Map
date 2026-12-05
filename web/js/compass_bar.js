@@ -447,6 +447,26 @@
         }
       }
 
+      // Bombing target beacon (unified with backend world coordinates & flight HUD)
+      const bg = snap.bombingGuidance;
+      if (bg && bg.enabled && typeof bg.target_x === "number" && typeof bg.target_y === "number") {
+        const bgDist =
+          typeof bg.dist_to_target_m === "number" && Number.isFinite(bg.dist_to_target_m)
+            ? bg.dist_to_target_m
+            : Math.hypot((bg.target_x - playerPos.x) * mapSize.w, (bg.target_y - playerPos.y) * mapSize.h);
+        const bgBearing =
+          typeof bg.bearing_deg === "number" && Number.isFinite(bg.bearing_deg)
+            ? wrapDeg360(bg.bearing_deg)
+            : radToCompassDeg(Math.atan2(bg.target_y - playerPos.y, bg.target_x - playerPos.x));
+        beacons.push({
+          kind: bg.in_release_window ? "green-airfield" : "blue-solid",
+          bearingDeg: bgBearing,
+          distM: bgDist,
+          tag: bg.target_source_tag || "轰炸目标",
+          blink: Boolean(bg.in_release_window),
+        });
+      }
+
       return beacons;
     }
 

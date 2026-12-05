@@ -70,11 +70,15 @@ type BombingGuidance struct {
 	TargetElevM          float64  `json:"target_elev_m"`
 	ElevSource           string   `json:"elev_source"`   // "terrain_3c" | "estimated"
 	TargetSource         string   `json:"target_source"` // "manual" | "ingame_marker" | "auto_base" | "none"
+	TargetSourceTag      string   `json:"target_source_tag,omitempty"`
 	TargetName           string   `json:"target_name,omitempty"`
+	TargetAligned        bool     `json:"target_aligned"`
 	TargetX              *float64 `json:"target_x,omitempty"`
 	TargetY              *float64 `json:"target_y,omitempty"`
 	CCIPX                *float64 `json:"ccip_x,omitempty"`
 	CCIPY                *float64 `json:"ccip_y,omitempty"`
+	ReleaseX             *float64 `json:"release_x,omitempty"`
+	ReleaseY             *float64 `json:"release_y,omitempty"`
 	DistToTargetM        *float64 `json:"dist_to_target_m,omitempty"`
 	DistToReleaseM       *float64 `json:"dist_to_release_m,omitempty"`
 	BearingDeg           *float64 `json:"bearing_deg,omitempty"`
@@ -116,45 +120,106 @@ type ActiveBombDrop struct {
 	JustDetonated   bool    `json:"just_detonated"`
 }
 
+// oneEuroFilter implements an adaptive low-pass filter that heavily smooths
+// jittery micro-movements while snapping immediately to intentional fast turns.
+type oneEuroFilter struct {
+	initialized bool
+	prevX       float64
+	prevEdx     float64
+	minCutoff   float64
+	beta        float64
+	dCutoff     float64
+}
+
+func newOneEuroFilter(minCutoff, beta, dCutoff float64) oneEuroFilter {
+	return oneEuroFilter{
+		minCutoff: minCutoff,
+		beta:      beta,
+		dCutoff:   dCutoff,
+	}
+}
+
+func (f *oneEuroFilter) Reset() {
+	f.initialized = false
+	f.prevX = 0
+	f.prevEdx = 0
+}
+
+func oneEuroAlpha(cutoff, dt float64) float64 {
+	if cutoff <= 0 || dt <= 0 {
+		return 1.0
+	}
+	tau := 1.0 / (2.0 * math.Pi * cutoff)
+	return 1.0 / (1.0 + tau/dt)
+}
+
+func (f *oneEuroFilter) Filter(x, dt float64) float64 {
+	if !f.initialized || dt <= 0 || dt > 1.0 {
+		f.initialized = true
+		f.prevX = x
+		f.prevEdx = 0
+		return x
+	}
+	dx := (x - f.prevX) / dt
+	aD := oneEuroAlpha(f.dCutoff, dt)
+	edx := aD*dx + (1.0-aD)*f.prevEdx
+	cutoff := f.minCutoff + f.beta*math.Abs(edx)
+	a := oneEuroAlpha(cutoff, dt)
+	out := a*x + (1.0-a)*f.prevX
+	f.prevX = out
+	f.prevEdx = edx
+	return out
+}
+
 // BombingTracker maintains stateful smoothing, turn-rate/AoS lead, base-lock hysteresis,
 // and multi-salvo bomb impact countdowns across frames.
 type BombingTracker struct {
-	mu              sync.Mutex
-	lastMatchID     string
-	lastAt          time.Time
-	smoothVy        float64
-	hasSmoothVy     bool
-	prevRawVy       float64
-	hasPrevRawVy    bool
-	vyRate          float64
-	smoothGammaDeg  float64
-	hasSmoothGamma  bool
-	prevTrackDeg    float64
-	hasPrevTrack    bool
-	smoothPsiDot    float64
-	prevPx          float64
-	prevPy          float64
-	hasPrevPos      bool
-	aosSign         float64
-	lastDropRangeM  float64
-	hasLastDropR    bool
-	dropRangeRate   float64
-	lockedBaseX     float64
-	lockedBaseY     float64
-	hasLockedBase   bool
-	baseLockEngaged bool
-	nextDropID      int
-	activeDrops     []ActiveBombDrop
+	mu                sync.Mutex
+	lastMatchID       string
+	lastAt            time.Time
+	smoothVy          float64
+	hasSmoothVy       bool
+	prevRawVy         float64
+	hasPrevRawVy      bool
+	vyRate            float64
+	smoothGammaDeg    float64
+	hasSmoothGamma    bool
+	prevCompassDeg    float64
+	hasPrevCompass    bool
+	smoothCompassRate float64
+	smoothPsiDot      float64
+	smoothAoS         float64
+	hasSmoothAoS      bool
+	cdiFilter         oneEuroFilter
+	lastTargetX       float64
+	lastTargetY       float64
+	hasLastTarget     bool
+	lastDropRangeM    float64
+	hasLastDropR      bool
+	dropRangeRate     float64
+	lockedBaseX       float64
+	lockedBaseY       float64
+	hasLockedBase     bool
+	baseLockEngaged   bool
+	manualWorldX      float64
+	manualWorldZ      float64
+	hasManualWorld    bool
+	lastManualRawX    float64
+	lastManualRawY    float64
+	hasLastManualRaw  bool
+	lastBounds        MapBounds
+	hasLastBounds     bool
+	nextDropID        int
+	activeDrops       []ActiveBombDrop
 }
 
 func NewBombingTracker() *BombingTracker {
-	return &BombingTracker{aosSign: 1.0}
+	return &BombingTracker{
+		cdiFilter: newOneEuroFilter(0.85, 0.18, 1.0),
+	}
 }
 
-func (bt *BombingTracker) Reset() {
-	bt.mu.Lock()
-	defer bt.mu.Unlock()
-	bt.lastMatchID = ""
+func (bt *BombingTracker) resetMatchStateLocked() {
 	bt.lastAt = time.Time{}
 	bt.smoothVy = 0
 	bt.hasSmoothVy = false
@@ -163,13 +228,16 @@ func (bt *BombingTracker) Reset() {
 	bt.vyRate = 0
 	bt.smoothGammaDeg = 0
 	bt.hasSmoothGamma = false
-	bt.prevTrackDeg = 0
-	bt.hasPrevTrack = false
+	bt.prevCompassDeg = 0
+	bt.hasPrevCompass = false
+	bt.smoothCompassRate = 0
 	bt.smoothPsiDot = 0
-	bt.prevPx = 0
-	bt.prevPy = 0
-	bt.hasPrevPos = false
-	bt.aosSign = 1.0
+	bt.smoothAoS = 0
+	bt.hasSmoothAoS = false
+	bt.cdiFilter.Reset()
+	bt.lastTargetX = 0
+	bt.lastTargetY = 0
+	bt.hasLastTarget = false
 	bt.lastDropRangeM = 0
 	bt.hasLastDropR = false
 	bt.dropRangeRate = 0
@@ -177,7 +245,22 @@ func (bt *BombingTracker) Reset() {
 	bt.lockedBaseY = 0
 	bt.hasLockedBase = false
 	bt.baseLockEngaged = false
+	bt.manualWorldX = 0
+	bt.manualWorldZ = 0
+	bt.hasManualWorld = false
+	bt.lastManualRawX = 0
+	bt.lastManualRawY = 0
+	bt.hasLastManualRaw = false
+	bt.lastBounds = MapBounds{}
+	bt.hasLastBounds = false
 	bt.activeDrops = nil
+}
+
+func (bt *BombingTracker) Reset() {
+	bt.mu.Lock()
+	defer bt.mu.Unlock()
+	bt.lastMatchID = ""
+	bt.resetMatchStateLocked()
 }
 
 // BombingEvalInput aggregates live telemetry, map context, and user config.
@@ -187,6 +270,7 @@ type BombingEvalInput struct {
 	Telemetry    map[string]any
 	MapInfo      map[string]any
 	Objects      []map[string]any
+	MatchID      string
 }
 
 func isaDensityAndSound(altM float64) (rho, soundMps float64) {
@@ -400,8 +484,15 @@ func resolvePlayerPosAndHeading(tel map[string]any, objects []map[string]any) (p
 	if onMap {
 		px, py, okPos = x, y, true
 	}
-	// Prefer high-precision floating-point ground track vector (dx, dy) from map_obj.json
-	if playerObj != nil {
+	// Primary: high-precision /indicators compass heading (immune to map_obj quantization jitter)
+	if tel != nil {
+		if h, ok := toFloat(tel["heading_deg"]); ok && !math.IsNaN(h) && !math.IsInf(h, 0) {
+			hdgDeg = wrapDeg360(h)
+			okHdg = true
+		}
+	}
+	// Fallback: map_obj.json player track vector when compass is absent
+	if !okHdg && playerObj != nil {
 		if dx, okX := toFloat(playerObj["dx"]); okX {
 			if dy, okY := toFloat(playerObj["dy"]); okY && math.Hypot(dx, dy) > 1e-4 {
 				hdgDeg = wrapDeg360(math.Atan2(dy, dx)*180.0/math.Pi + 90.0)
@@ -409,17 +500,10 @@ func resolvePlayerPosAndHeading(tel map[string]any, objects []map[string]any) (p
 			}
 		}
 	}
-	if !okHdg && tel != nil {
-		if h, ok := toFloat(tel["heading_deg"]); ok && !math.IsNaN(h) && !math.IsInf(h, 0) {
-			hdgDeg = wrapDeg360(h)
-			okHdg = true
-		}
-	}
 	return px, py, hdgDeg, okPos, okHdg
 }
 
 func findInGameBombingMarker(objects []map[string]any) (tx, ty float64, name string, ok bool) {
-	bestRank := -1
 	for _, o := range objects {
 		if o == nil {
 			continue
@@ -428,33 +512,18 @@ func findInGameBombingMarker(objects []map[string]any) (tx, ty float64, name str
 		if role != "ping" {
 			continue
 		}
+		pk := strings.ToLower(strings.TrimSpace(stringVal(o["ping_kind"])))
+		if pk != "bomb_target" {
+			continue
+		}
 		ox, okX := toFloat(o["x"])
 		oy, okY := toFloat(o["y"])
 		if !okX || !okY {
 			continue
 		}
-		pk := strings.ToLower(strings.TrimSpace(stringVal(o["ping_kind"])))
-		rank := 1
-		lbl := "游戏内指示标"
-		switch {
-		case pk == "bomb_target":
-			rank = 4
-			lbl = "轰炸指示标"
-		case isHostileColor(o):
-			rank = 3
-			lbl = "游戏内指示标"
-		case pk == "squad":
-			rank = 2
-			lbl = "小队标点"
-		}
-		if rank >= bestRank {
-			bestRank = rank
-			tx, ty = ox, oy
-			name = lbl
-			ok = true
-		}
+		return ox, oy, "轰炸目标·游戏标点", true
 	}
-	return tx, ty, name, ok
+	return 0, 0, "", false
 }
 
 // ConstantAngleReleaseResult holds the iterative constant-flight-path-angle release solution.
@@ -582,6 +651,30 @@ func SolveConstantAngleRelease(bomb offlinedata.BombSpec, altM, targetElevM, tas
 	}
 }
 
+func worldDeltaAndBearing(ax, ay, bx, by float64, mapInfo map[string]any, mapW, mapH float64) (dWX, dWZ, distM, brgDeg float64) {
+	if wxA, wzA, okA := offlinedata.NormalizedToWorld(ax, ay, mapInfo); okA {
+		if wxB, wzB, okB := offlinedata.NormalizedToWorld(bx, by, mapInfo); okB {
+			dWX = wxB - wxA
+			dWZ = wzB - wzA
+			distM = math.Hypot(dWX, dWZ)
+			brgDeg = wrapDeg360(math.Atan2(dWX, dWZ) * 180.0 / math.Pi)
+			return dWX, dWZ, distM, brgDeg
+		}
+	}
+	dWX = (bx - ax) * mapW
+	dWZ = (ay - by) * mapH
+	distM = math.Hypot(dWX, dWZ)
+	brgDeg = wrapDeg360(math.Atan2(dWX, dWZ) * 180.0 / math.Pi)
+	return dWX, dWZ, distM, brgDeg
+}
+
+func autoBaseLabel(objects []map[string]any) (fullName, shortTag string) {
+	if hasGroundBattleMarkers(objects) {
+		return "轰炸目标·战区", "战区"
+	}
+	return "轰炸目标·敌方基地", "敌方基地"
+}
+
 func findAutoBombingBase(objects []map[string]any, mapInfo map[string]any, px, py, hdgDeg float64, hasHdg bool) (tx, ty float64, name string, ok bool) {
 	mapW, mapH := 2000.0, 2000.0
 	if b, hasB := ExtractMapBounds(mapInfo); hasB {
@@ -592,6 +685,10 @@ func findAutoBombingBase(objects []map[string]any, mapInfo map[string]any, px, p
 	bestSectorDist := math.Inf(1)
 	var sx, sy float64
 	hasSector := false
+
+	bestFwdDist := math.Inf(1)
+	var fx, fy float64
+	hasFwd := false
 
 	bestAnyDist := math.Inf(1)
 	var ax, ay float64
@@ -618,29 +715,35 @@ func findAutoBombingBase(objects []map[string]any, mapInfo map[string]any, px, p
 		if !okX || !okY {
 			continue
 		}
-		dxM := (ox - px) * mapW
-		dyM := (oy - py) * mapH
-		distM := math.Hypot(dxM, dyM)
+		_, _, distM, brg := worldDeltaAndBearing(px, py, ox, oy, mapInfo, mapW, mapH)
 		if distM < bestAnyDist {
 			bestAnyDist = distM
 			ax, ay = ox, oy
 			hasAny = true
 		}
 		if hasHdg {
-			brg := wrapDeg360(math.Atan2(dyM, dxM)*180.0/math.Pi + 90.0)
-			if math.Abs(signedAngleDiffDeg(brg, hdgDeg)) <= 45.0 && distM < bestSectorDist {
+			angDiff := math.Abs(signedAngleDiffDeg(brg, hdgDeg))
+			if angDiff <= 45.0 && distM < bestSectorDist {
 				bestSectorDist = distM
 				sx, sy = ox, oy
 				hasSector = true
+			} else if angDiff <= 90.0 && distM < bestFwdDist {
+				bestFwdDist = distM
+				fx, fy = ox, oy
+				hasFwd = true
 			}
 		}
 	}
 
+	fullName, _ := autoBaseLabel(objects)
 	if hasSector {
-		return sx, sy, "敌方战区", true
+		return sx, sy, fullName, true
 	}
-	if hasAny {
-		return ax, ay, "敌方战区", true
+	if hasFwd {
+		return fx, fy, fullName, true
+	}
+	if !hasHdg && hasAny {
+		return ax, ay, fullName, true
 	}
 	return 0, 0, "", false
 }
@@ -802,6 +905,15 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 	if in.Telemetry == nil {
 		return nil
 	}
+	if ResolveUAVKindFromTelemetry(in.Telemetry, nil, nil) != UAVKindNone {
+		return nil
+	}
+	if bt != nil && in.MatchID != "" {
+		if bt.lastMatchID != "" && bt.lastMatchID != in.MatchID {
+			bt.resetMatchStateLocked()
+		}
+		bt.lastMatchID = in.MatchID
+	}
 	vehType, _ := in.Telemetry["vehicle_type"].(string)
 	bomb := selectBombSpec(in.OfflineStore, vehType, in.Config.SelectedBombID)
 	bombName := bomb.NameZh
@@ -940,117 +1052,174 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 	hasTerrain := in.OfflineStore != nil && in.OfflineStore.HasActiveTerrain()
 
 	mapW, mapH := 2000.0, 2000.0
-	if b, hasB := ExtractMapBounds(in.MapInfo); hasB {
-		mapW = b.Width()
-		mapH = b.Height()
+	curBounds, hasBounds := ExtractMapBounds(in.MapInfo)
+	if hasBounds {
+		mapW = curBounds.Width()
+		mapH = curBounds.Height()
 	}
 
-	// Lateral vector calibration: fuse AoS (sideslip) + displacement track + turn-rate lead
-	velTrackDeg := baseHdgDeg
+	// Turn-rate estimation from smooth compass derivative + coordinated-turn bank physics (zero map_obj position diff),
+	// plus short-window low-pass AoS filtering to suppress instructor micro-rudder jitter.
 	psiDotDegS := 0.0
+	effAoS := 0.0
+	rollVal, hasRoll := toFloat(in.Telemetry["roll_deg"])
 	if okHdg {
-		if okPos && bt != nil {
-			if bt.hasPrevPos {
-				dmx := (px - bt.prevPx) * mapW
-				dmy := (py - bt.prevPy) * mapH
-				if math.Hypot(dmx, dmy) > 12.0 {
-					dispBrg := wrapDeg360(math.Atan2(dmy, dmx)*180.0/math.Pi + 90.0)
-					if aosDeg, okAos := toFloat(in.Telemetry["aos_deg"]); okAos && math.Abs(aosDeg) > 0.6 {
-						c1 := wrapDeg360(baseHdgDeg + bt.aosSign*aosDeg)
-						c2 := wrapDeg360(baseHdgDeg - bt.aosSign*aosDeg)
-						if math.Abs(signedAngleDiffDeg(c2, dispBrg))+0.5 < math.Abs(signedAngleDiffDeg(c1, dispBrg)) {
-							bt.aosSign = -bt.aosSign
-						}
-					}
-					// Blend displacement vector gently when nose heading came from integer compass
-					if _, hasComp := toFloat(in.Telemetry["heading_deg"]); hasComp {
-						diffDisp := signedAngleDiffDeg(dispBrg, baseHdgDeg)
-						if math.Abs(diffDisp) < 18.0 {
-							velTrackDeg = wrapDeg360(baseHdgDeg + 0.35*diffDisp)
-						}
-					}
+		var compassRate float64
+		hasCompassRate := false
+		if bt != nil {
+			if bt.hasPrevCompass && dt >= 0.02 && dt <= 1.0 {
+				instRate := signedAngleDiffDeg(baseHdgDeg, bt.prevCompassDeg) / dt
+				if instRate > 60.0 {
+					instRate = 60.0
+				} else if instRate < -60.0 {
+					instRate = -60.0
 				}
+				alphaC := 1.0 - math.Exp(-dt/0.30)
+				bt.smoothCompassRate += (instRate - bt.smoothCompassRate) * alphaC
+				compassRate = bt.smoothCompassRate
+				hasCompassRate = true
 			}
-			bt.prevPx = px
-			bt.prevPy = py
-			bt.hasPrevPos = true
+			bt.prevCompassDeg = baseHdgDeg
+			bt.hasPrevCompass = true
 		}
-		if aosDeg, okAos := toFloat(in.Telemetry["aos_deg"]); okAos && math.Abs(aosDeg) <= 25.0 {
-			sign := 1.0
-			if bt != nil {
-				sign = bt.aosSign
+
+		var physPsiDot float64
+		hasPhysRate := false
+		if hasRoll && tasMps >= 40.0 {
+			clampedRoll := rollVal
+			if clampedRoll > 70.0 {
+				clampedRoll = 70.0
+			} else if clampedRoll < -70.0 {
+				clampedRoll = -70.0
 			}
-			velTrackDeg = wrapDeg360(velTrackDeg + sign*aosDeg*0.85)
+			physPsiDot = (gravityMps2 * math.Tan(clampedRoll*math.Pi/180.0) / tasMps) * (180.0 / math.Pi)
+			if physPsiDot > 35.0 {
+				physPsiDot = 35.0
+			} else if physPsiDot < -35.0 {
+				physPsiDot = -35.0
+			}
+			hasPhysRate = true
+		}
+
+		switch {
+		case hasCompassRate && hasPhysRate:
+			psiDotDegS = 0.60*compassRate + 0.40*physPsiDot
+		case hasCompassRate:
+			psiDotDegS = compassRate
+		case hasPhysRate:
+			psiDotDegS = physPsiDot
+		}
+		if (!hasRoll || math.Abs(rollVal) < 2.0) && math.Abs(psiDotDegS) < 0.8 {
+			psiDotDegS = 0.0
 		}
 		if bt != nil {
-			if bt.hasPrevTrack && dt >= 0.02 {
-				instPsiDot := signedAngleDiffDeg(velTrackDeg, bt.prevTrackDeg) / dt
-				if instPsiDot > 60.0 {
-					instPsiDot = 60.0
-				} else if instPsiDot < -60.0 {
-					instPsiDot = -60.0
-				}
-				bt.smoothPsiDot = 0.65*bt.smoothPsiDot + 0.35*instPsiDot
+			bt.smoothPsiDot = psiDotDegS
+		}
+
+		if aosRaw, okAos := toFloat(in.Telemetry["aos_deg"]); okAos {
+			if aosRaw > 15.0 {
+				aosRaw = 15.0
+			} else if aosRaw < -15.0 {
+				aosRaw = -15.0
 			}
-			bt.prevTrackDeg = velTrackDeg
-			bt.hasPrevTrack = true
-			psiDotDegS = bt.smoothPsiDot
+			if bt != nil {
+				if !bt.hasSmoothAoS || dt > 1.0 {
+					bt.smoothAoS = aosRaw
+					bt.hasSmoothAoS = true
+				} else {
+					alphaA := 1.0 - math.Exp(-dt/0.45)
+					bt.smoothAoS += (aosRaw - bt.smoothAoS) * alphaA
+				}
+				effAoS = bt.smoothAoS
+			} else {
+				effAoS = aosRaw
+			}
+			if math.Abs(effAoS) < 0.25 {
+				effAoS = 0.0
+			}
 		}
-	}
-	leadHorizon := math.Max(0.0, delaySec+bombSystemLatencySec)
-	predTrackDeg := velTrackDeg
-	if okHdg {
-		turnLeadDeg := psiDotDegS * leadHorizon
-		if turnLeadDeg > 15.0 {
-			turnLeadDeg = 15.0
-		} else if turnLeadDeg < -15.0 {
-			turnLeadDeg = -15.0
-		}
-		predTrackDeg = wrapDeg360(velTrackDeg + turnLeadDeg)
+
 		trRound := round1(psiDotDegS)
-		ptRound := round1(predTrackDeg)
 		out.TurnRateDegS = &trRound
-		out.PredictedTrackDeg = &ptRound
 	}
-	hdgDeg := predTrackDeg
+	hdgDeg := baseHdgDeg
 
 	// Strict target priority:
 	// 1. Manual minimap target > 2. In-game marker (when enabled) > 3. Auto bombing base (with hysteresis)
 	var targetX, targetY float64
 	hasTarget := false
 	if in.Config.ManualTargetX != nil && in.Config.ManualTargetY != nil {
-		targetX = *in.Config.ManualTargetX
-		targetY = *in.Config.ManualTargetY
+		rawMX := *in.Config.ManualTargetX
+		rawMY := *in.Config.ManualTargetY
+		targetX, targetY = rawMX, rawMY
+		if bt != nil && hasBounds {
+			rawChanged := !bt.hasLastManualRaw ||
+				math.Abs(rawMX-bt.lastManualRawX) > 1e-6 ||
+				math.Abs(rawMY-bt.lastManualRawY) > 1e-6
+			boundsChanged := bt.hasLastBounds &&
+				(math.Abs(curBounds.MinX-bt.lastBounds.MinX) > 1.0 ||
+					math.Abs(curBounds.MaxX-bt.lastBounds.MaxX) > 1.0 ||
+					math.Abs(curBounds.MinY-bt.lastBounds.MinY) > 1.0 ||
+					math.Abs(curBounds.MaxY-bt.lastBounds.MaxY) > 1.0)
+			if rawChanged || !bt.hasManualWorld {
+				if wx, wz, okW := offlinedata.NormalizedToWorld(rawMX, rawMY, in.MapInfo); okW {
+					bt.manualWorldX = wx
+					bt.manualWorldZ = wz
+					bt.hasManualWorld = true
+				}
+				bt.lastManualRawX = rawMX
+				bt.lastManualRawY = rawMY
+				bt.hasLastManualRaw = true
+				bt.lastBounds = curBounds
+				bt.hasLastBounds = true
+			} else if boundsChanged && bt.hasManualWorld {
+				if rx, ry, okN := offlinedata.WorldToNormalized(bt.manualWorldX, bt.manualWorldZ, in.MapInfo); okN {
+					targetX, targetY = rx, ry
+				}
+				bt.lastBounds = curBounds
+				bt.hasLastBounds = true
+			}
+		}
 		hasTarget = true
 		out.TargetSource = "manual"
-		out.TargetName = "手动目标"
+		out.TargetSourceTag = "手动标点"
+		out.TargetName = "轰炸目标·手动标点"
 		if bt != nil {
 			bt.hasLockedBase = false
 			bt.baseLockEngaged = false
 		}
-	} else if in.Config.FollowInGameMarker {
-		if mx, my, mName, okM := findInGameBombingMarker(in.Objects); okM {
-			targetX, targetY = mx, my
-			hasTarget = true
-			out.TargetSource = "ingame_marker"
-			out.TargetName = mName
-			if bt != nil {
-				bt.hasLockedBase = false
-				bt.baseLockEngaged = false
+	} else {
+		if bt != nil {
+			bt.hasManualWorld = false
+			bt.hasLastManualRaw = false
+		}
+		if in.Config.FollowInGameMarker {
+			if mx, my, mName, okM := findInGameBombingMarker(in.Objects); okM {
+				targetX, targetY = mx, my
+				hasTarget = true
+				out.TargetSource = "ingame_marker"
+				out.TargetSourceTag = "游戏标点"
+				out.TargetName = mName
+				if bt != nil {
+					bt.hasLockedBase = false
+					bt.baseLockEngaged = false
+				}
 			}
 		}
 	}
 
 	if !hasTarget && okPos {
 		usedHysteresis := false
+		baseFullName, baseShortTag := autoBaseLabel(in.Objects)
 		if bt != nil && bt.hasLockedBase && bt.baseLockEngaged {
 			if lx, ly, exists := baseStillExistsNear(in.Objects, bt.lockedBaseX, bt.lockedBaseY); exists {
-				brgLocked := wrapDeg360(math.Atan2((ly-py)*mapH, (lx-px)*mapW)*180.0/math.Pi + 90.0)
+				_, _, _, brgLocked := worldDeltaAndBearing(px, py, lx, ly, in.MapInfo, mapW, mapH)
 				if !okHdg || math.Abs(signedAngleDiffDeg(brgLocked, hdgDeg)) <= 15.0 {
 					targetX, targetY = lx, ly
 					hasTarget = true
 					out.TargetSource = "auto_base"
-					out.TargetName = "敌方战区"
+					out.TargetSourceTag = baseShortTag
+					out.TargetName = baseFullName
 					usedHysteresis = true
 				} else {
 					bt.baseLockEngaged = false
@@ -1065,6 +1234,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 				targetX, targetY = bx, by
 				hasTarget = true
 				out.TargetSource = "auto_base"
+				out.TargetSourceTag = baseShortTag
 				out.TargetName = bName
 				if bt != nil {
 					bt.lockedBaseX = bx
@@ -1143,24 +1313,24 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		bt.hasLastDropR = true
 	}
 
-	// Project real-time CCIP impact point onto minimap normalized coordinates
-	if okPos && okHdg && in.MapInfo != nil {
-		if wx0, wz0, okW := offlinedata.NormalizedToWorld(px, py, in.MapInfo); okW {
-			rad := hdgDeg * math.Pi / 180.0
-			wxImp := wx0 + math.Sin(rad)*res.DropRangeM
-			wzImp := wz0 + math.Cos(rad)*res.DropRangeM
-			if nx, ny, okN := offlinedata.WorldToNormalized(wxImp, wzImp, in.MapInfo); okN {
-				out.CCIPX = &nx
-				out.CCIPY = &ny
+	// Project real-time CCIP impact point onto minimap normalized coordinates (updated below if two-stage fused)
+	projectCCIP := func(projHdgDeg float64) {
+		if okPos && okHdg && in.MapInfo != nil {
+			if wx0, wz0, okW := offlinedata.NormalizedToWorld(px, py, in.MapInfo); okW {
+				rad := projHdgDeg * math.Pi / 180.0
+				wxImp := wx0 + math.Sin(rad)*res.DropRangeM
+				wzImp := wz0 + math.Cos(rad)*res.DropRangeM
+				if nx, ny, okN := offlinedata.WorldToNormalized(wxImp, wzImp, in.MapInfo); okN {
+					out.CCIPX = &nx
+					out.CCIPY = &ny
+				}
 			}
 		}
 	}
+	projectCCIP(hdgDeg)
 
 	if hasTarget && okPos && in.MapInfo != nil {
-		dxM := (targetX - px) * mapW
-		dyM := (targetY - py) * mapH
-		distM := math.Hypot(dxM, dyM)
-		brg := wrapDeg360(math.Atan2(dyM, dxM)*180.0/math.Pi + 90.0)
+		dWX, dWZ, distM, brg := worldDeltaAndBearing(px, py, targetX, targetY, in.MapInfo, mapW, mapH)
 		dRound := round1(distM)
 		bRound := round1(brg)
 		out.DistToTargetM = &dRound
@@ -1168,39 +1338,27 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 
 		effRangeForZoom := res.DropRangeM
 		if okHdg {
-			errDegRaw := signedAngleDiffDeg(brg, hdgDeg)
-			errDeg := round1(errDegRaw)
-			out.HeadingErrorDeg = &errDeg
-
-			absErrRad := math.Abs(errDegRaw) * math.Pi / 180.0
-			latErrM := distM
-			if math.Abs(errDegRaw) < 90.0 {
-				latErrM = distM * math.Sin(absErrRad)
-			}
-			latRound := round1(latErrM)
-			out.LateralErrM = &latRound
-			switch {
-			case latErrM <= 45.0:
-				out.LateralZone = "green"
-			case latErrM <= 100.0:
-				out.LateralZone = "yellow"
-			default:
-				out.LateralZone = "red"
-			}
-
+			noseErrRaw := signedAngleDiffDeg(brg, baseHdgDeg)
 			horizMps := math.Sqrt(math.Max(1.0, tasMps*tasMps-effClimbMps*effClimbMps))
-			closingMps := horizMps * math.Cos(errDegRaw*math.Pi/180.0)
-			if closingMps > 15.0 && math.Abs(errDegRaw) < 75.0 {
+			closingMps := horizMps * math.Cos(noseErrRaw*math.Pi/180.0)
+			out.TargetAligned = closingMps > 15.0 && math.Abs(noseErrRaw) <= 60.0
+
+			var tRel float64
+			hasRelTime := false
+			if closingMps > 15.0 && math.Abs(noseErrRaw) < 75.0 {
 				ca := SolveConstantAngleRelease(bomb, altM, targetElevM, tasMps, effClimbMps, distM, closingMps, delaySec)
 				estApproachSec := (distM - res.DropRangeM) / closingMps
-				inFinalAttackWindow := math.Abs(errDegRaw) <= 15.0 && (distM <= math.Max(2.0*res.DropRangeM, 2500.0) || estApproachSec <= 15.0)
-				if ca.DiveTooSteep && inFinalAttackWindow {
+				inFinalAttackWindow := math.Abs(noseErrRaw) <= 15.0 && (distM <= math.Max(2.0*res.DropRangeM, 2500.0) || estApproachSec <= 15.0)
+				safeGroundTau := 999.0
+				if effClimbMps < -1.0 {
+					safeGroundTau = (altM - (targetElevM + 20.0)) / (-effClimbMps)
+				}
+				nearGroundRisk := safeGroundTau <= 4.5 || (altM-targetElevM) <= 450.0
+				if ca.DiveTooSteep && inFinalAttackWindow && nearGroundRisk {
 					out.DiveTooSteep = true
 					out.Reason = "dive_too_steep"
 					out.ReleaseBlockedReason = "dive_too_steep"
 				} else {
-					var tRel float64
-					hasRelTime := false
 					if ca.Valid {
 						out.ReleaseRangeM = round1(ca.ReleaseRangeM)
 						effRangeForZoom = out.ReleaseRangeM
@@ -1215,14 +1373,21 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 					}
 
 					// Native CCRP real-time sweep trigger in final 4.5s
-					if hasRelTime && math.Abs(errDegRaw) <= 20.0 && tRel <= 4.5 {
-						alongTrackM := distM * math.Cos(errDegRaw*math.Pi/180.0)
+					if hasRelTime && math.Abs(noseErrRaw) <= 20.0 && tRel <= 4.5 {
+						alongTrackM := distM * math.Cos(noseErrRaw*math.Pi/180.0)
 						sweepRemainM := alongTrackM - res.DropRangeM
 						drDt := 0.0
 						if bt != nil {
 							drDt = bt.dropRangeRate
+							maxDr := closingMps * 0.65
+							if drDt > maxDr {
+								drDt = maxDr
+							} else if drDt < -maxDr {
+								drDt = -maxDr
+							}
 						}
-						sweepSpeedMps := math.Max(15.0, closingMps-drDt)
+						// sweepRemainM = alongTrackM - DropRangeM => d(sweepRemainM)/dt = -(closingMps + drDt)
+						sweepSpeedMps := math.Max(15.0, closingMps+drDt)
 						tSweep := sweepRemainM/sweepSpeedMps - delaySec - bombSystemLatencySec
 						out.SweepMode = true
 						srRound := round1(sweepRemainM)
@@ -1234,63 +1399,163 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 						out.TimeToReleaseS = &tRel
 						dRel := round1(distM - out.ReleaseRangeM)
 						out.DistToReleaseM = &dRel
-
-						// Engage base lock hysteresis within 10-12s & <8 deg
-						if bt != nil && out.TargetSource == "auto_base" && tRel >= -1.0 && tRel <= 12.0 && math.Abs(errDegRaw) < 8.0 {
-							bt.baseLockEngaged = true
-						}
-
-						// Bombing overspeed gating: strictly silent in cruise; active only when locked + aligned (<15 deg) + within T_release <= 12s
-						if out.Enabled && math.Abs(errDegRaw) < 15.0 && tRel >= -1.0 && tRel <= 12.0 {
-							machVal, hasMach := toFloat(in.Telemetry["mach"])
-							iasKmh, hasIas := toFloat(in.Telemetry["ias_kmh"])
-							if (hasMach && machVal >= 0.98) || (hasIas && iasKmh >= 1120.0) {
-								out.BombOverspeed = true
-								out.BombOverspeedHint = "超速/开减速板"
-							}
-						}
-
-						// Attitude instability & final 2s roll-level cue
-						if tRel >= -1.0 && tRel <= 6.0 {
-							rollVal, hasRoll := toFloat(in.Telemetry["roll_deg"])
-							rollAbs := 0.0
-							if hasRoll {
-								rollAbs = math.Abs(rollVal)
-							}
-							gDev := 0.0
-							if g, ok := toFloat(in.Telemetry["g_load"]); ok {
-								gDev = math.Abs(g - 1.0)
-							}
-							if rollAbs > 18.0 || gDev > 0.65 || math.Abs(rawGammaDeg-effGammaDeg) > 3.5 {
-								out.AttitudeUnstable = true
-								out.AttitudeHint = "稳住姿态"
-							}
-							if tRel <= 2.0 && (rollAbs > 10.0 || math.Abs(psiDotDegS) > 3.5) {
-								if hasRoll && rollVal > 10.0 {
-									out.RollLevelCue = "左压改平"
-								} else if hasRoll && rollVal < -10.0 {
-									out.RollLevelCue = "右压改平"
-								} else {
-									out.RollLevelCue = "改平"
-								}
-							}
-						}
-
-						inTimeOrDist := math.Abs(tRel) <= 0.30 || math.Abs(distM-out.ReleaseRangeM) <= 30.0
-						if inTimeOrDist {
-							if out.LateralZone == "red" {
-								out.InReleaseWindow = false
-								out.ReleaseBlockedReason = "lateral_off"
-							} else if math.Abs(errDegRaw) <= 12.0 {
-								out.InReleaseWindow = true
-							}
-						}
 					}
 				}
 			}
+
+			// Two-stage lateral fusion:
+			// T_release > 6s: 100% pure nose heading (zero AoS/lead drift)
+			// 6s -> 2s: smoothstep blend into filtered AoS + fixed short-horizon turn lead (clamped ±2.0°)
+			wFinal := 0.0
+			if hasRelTime {
+				if tRel <= 2.0 {
+					wFinal = 1.0
+				} else if tRel < 6.0 {
+					u := (6.0 - tRel) / 4.0
+					wFinal = u * u * (3.0 - 2.0*u)
+				}
+			}
+			shortLeadSec := delaySec + bombSystemLatencySec
+			if shortLeadSec < 0.15 {
+				shortLeadSec = 0.15
+			} else if shortLeadSec > 0.25 {
+				shortLeadSec = 0.25
+			}
+			turnLeadDeg := psiDotDegS * shortLeadSec
+			if turnLeadDeg > 2.0 {
+				turnLeadDeg = 2.0
+			} else if turnLeadDeg < -2.0 {
+				turnLeadDeg = -2.0
+			}
+			aosCorrDeg := effAoS * 0.85
+			if aosCorrDeg > 4.0 {
+				aosCorrDeg = 4.0
+			} else if aosCorrDeg < -4.0 {
+				aosCorrDeg = -4.0
+			}
+			fusedHdgDeg := wrapDeg360(baseHdgDeg + wFinal*(aosCorrDeg+turnLeadDeg))
+			ptRound := round1(fusedHdgDeg)
+			out.PredictedTrackDeg = &ptRound
+			projectCCIP(fusedHdgDeg)
+
+			rawErrDeg := signedAngleDiffDeg(brg, fusedHdgDeg)
+			if bt != nil {
+				if !bt.hasLastTarget || math.Hypot(targetX-bt.lastTargetX, targetY-bt.lastTargetY) > 0.005 {
+					bt.cdiFilter.Reset()
+				}
+				bt.lastTargetX = targetX
+				bt.lastTargetY = targetY
+				bt.hasLastTarget = true
+			}
+			filteredErr := rawErrDeg
+			if bt != nil {
+				filteredErr = bt.cdiFilter.Filter(rawErrDeg, dt)
+			}
+			// ±0.15° zero-point micro-deadband
+			if math.Abs(filteredErr) <= 0.15 {
+				filteredErr = 0.0
+			}
+			errDeg := round1(filteredErr)
+			out.HeadingErrorDeg = &errDeg
+
+			// Geometrically consistent lateral offset derived from the exact displayed angle
+			absErrRad := math.Abs(filteredErr) * math.Pi / 180.0
+			latErrM := distM
+			if math.Abs(filteredErr) < 90.0 {
+				latErrM = distM * math.Sin(absErrRad)
+			}
+			latRound := round1(latErrM)
+			out.LateralErrM = &latRound
+
+			if hasRelTime && tRel > 6.0 {
+				// Far-range alignment: pure angular zone decoupled from target distance
+				absErrDeg := math.Abs(filteredErr)
+				switch {
+				case absErrDeg <= 1.5:
+					out.LateralZone = "green"
+				case absErrDeg <= 4.5:
+					out.LateralZone = "yellow"
+				default:
+					out.LateralZone = "red"
+				}
+			} else {
+				switch {
+				case latErrM <= 45.0:
+					out.LateralZone = "green"
+				case latErrM <= 100.0:
+					out.LateralZone = "yellow"
+				default:
+					out.LateralZone = "red"
+				}
+			}
+
+			if hasRelTime && !out.DiveTooSteep {
+				// Engage base lock hysteresis within 10-12s & <8 deg
+				if bt != nil && out.TargetSource == "auto_base" && tRel >= -1.0 && tRel <= 12.0 && math.Abs(filteredErr) < 8.0 {
+					bt.baseLockEngaged = true
+				}
+
+				// Bombing overspeed gating: strictly silent in cruise; active only when locked + aligned (<15 deg) + within T_release <= 12s
+				if out.Enabled && math.Abs(filteredErr) < 15.0 && tRel >= -1.0 && tRel <= 12.0 {
+					machVal, hasMach := toFloat(in.Telemetry["mach"])
+					iasKmh, hasIas := toFloat(in.Telemetry["ias_kmh"])
+					if (hasMach && machVal >= 0.98) || (hasIas && iasKmh >= 1120.0) {
+						out.BombOverspeed = true
+						out.BombOverspeedHint = "超速/开减速板"
+					}
+				}
+
+				// Attitude instability & final 2s roll-level cue
+				if tRel >= -1.0 && tRel <= 6.0 {
+					rollAbs := 0.0
+					if hasRoll {
+						rollAbs = math.Abs(rollVal)
+					}
+					gDev := 0.0
+					if g, ok := toFloat(in.Telemetry["g_load"]); ok {
+						gDev = math.Abs(g - 1.0)
+					}
+					if rollAbs > 18.0 || gDev > 0.65 || math.Abs(rawGammaDeg-effGammaDeg) > 3.5 {
+						out.AttitudeUnstable = true
+						out.AttitudeHint = "稳住姿态"
+					}
+					if tRel <= 2.0 && (rollAbs > 10.0 || math.Abs(psiDotDegS) > 3.5) {
+						if hasRoll && rollVal > 10.0 {
+							out.RollLevelCue = "左压改平"
+						} else if hasRoll && rollVal < -10.0 {
+							out.RollLevelCue = "右压改平"
+						} else {
+							out.RollLevelCue = "改平"
+						}
+					}
+				}
+
+				inTimeOrDist := math.Abs(tRel) <= 0.30 || math.Abs(distM-out.ReleaseRangeM) <= 30.0
+				if inTimeOrDist {
+					if out.LateralZone == "red" {
+						out.InReleaseWindow = false
+						out.ReleaseBlockedReason = "lateral_off"
+					} else if math.Abs(filteredErr) <= 12.0 {
+						out.InReleaseWindow = true
+					}
+				}
+			}
+
 			if out.DistToReleaseM == nil {
 				dRel := round1(distM - out.ReleaseRangeM)
 				out.DistToReleaseM = &dRel
+			}
+			if out.TargetAligned && distM > 1.0 && out.ReleaseRangeM > 0 && distM >= out.ReleaseRangeM*0.85 {
+				if tgtWX, tgtWZ, okW := offlinedata.NormalizedToWorld(targetX, targetY, in.MapInfo); okW {
+					ux := -dWX / distM
+					uz := -dWZ / distM
+					relWX := tgtWX + ux*out.ReleaseRangeM
+					relWZ := tgtWZ + uz*out.ReleaseRangeM
+					if rx, ry, okN := offlinedata.WorldToNormalized(relWX, relWZ, in.MapInfo); okN {
+						out.ReleaseX = &rx
+						out.ReleaseY = &ry
+					}
+				}
 			}
 		} else {
 			dRel := round1(distM - out.ReleaseRangeM)

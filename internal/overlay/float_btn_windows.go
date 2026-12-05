@@ -8,6 +8,8 @@ import (
 	"sync"
 	"syscall"
 	"unsafe"
+
+	"wt-tactical-map/internal/crashlog"
 )
 
 var (
@@ -57,9 +59,10 @@ const (
 	wmRButtonDown   = 0x0204
 	wmRButtonUp     = 0x0205
 	wmMouseLeave    = 0x02A3
-	wmApp           = 0x8000
-	wmSyncFloatBtn  = wmApp + 1
-	wmStopFloatBtn  = wmApp + 2
+	wmApp                   = 0x8000
+	wmSyncFloatBtn          = wmApp + 1
+	wmStopFloatBtn          = wmApp + 2
+	wmEnsureTopMostFloatBtn = wmApp + 3
 
 	maNoActivate = 3
 	idcHand      = 32649
@@ -118,13 +121,14 @@ type winMsg struct {
 }
 
 type floatBtnState struct {
-	running     bool
-	enabled     bool
-	visible     bool
-	interactive bool
-	posSet      bool
-	x           int
-	y           int
+	running      bool
+	enabled      bool
+	visible      bool
+	interactive  bool
+	posSet       bool
+	x            int
+	y            int
+	anchorBounds OverlayBounds
 }
 
 type floatButton struct {
@@ -148,6 +152,7 @@ var (
 	floatBtnClsDone bool
 
 	floatBtnProc = syscall.NewCallback(func(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+		defer crashlog.Recover("overlay.floatBtnProc")
 		floatBtnRegMu.RLock()
 		fb := floatBtnReg[hwnd]
 		floatBtnRegMu.RUnlock()
@@ -205,7 +210,7 @@ func (fb *floatButton) EnsureTopMost() {
 	if !st.running || !st.enabled {
 		return
 	}
-	_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, 0, 0, 0, 0, uintptr(swpNoMove|swpNoSize|swpNoActivate))
+	_, _, _ = procPostMessageW.Call(hwnd, wmEnsureTopMostFloatBtn, 0, 0)
 }
 
 func (fb *floatButton) Close() {
@@ -241,6 +246,7 @@ func registerFloatBtnClass(hInst uintptr) bool {
 }
 
 func (fb *floatButton) runLoop(ready chan struct{}) {
+	defer crashlog.Recover("overlay.floatButton.runLoop")
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	ensureProcessDPIAwareness()
@@ -262,6 +268,9 @@ func (fb *floatButton) runLoop(ready chan struct{}) {
 		0, 0, hInst, 0,
 	)
 	if hwnd == 0 {
+		fb.mu.Lock()
+		fb.started = false
+		fb.mu.Unlock()
 		close(ready)
 		return
 	}
@@ -281,7 +290,10 @@ func (fb *floatButton) runLoop(ready chan struct{}) {
 
 	rgn, _, _ := procCreateRoundRectRgn.Call(0, 0, uintptr(size+1), uintptr(size+1), 10, 10)
 	if rgn != 0 {
-		_, _, _ = procSetWindowRgn.Call(hwnd, rgn, 1)
+		rgnOk, _, _ := procSetWindowRgn.Call(hwnd, rgn, 1)
+		if rgnOk == 0 {
+			_, _, _ = procDeleteObject.Call(rgn)
+		}
 	}
 
 	floatBtnRegMu.Lock()
@@ -374,12 +386,15 @@ func (fb *floatButton) applySync(hwnd uintptr) {
 	if !dragging {
 		x, y := st.x, st.y
 		if !st.posSet {
-			mon := primaryMonitorBounds()
+			mon := st.anchorBounds
+			if mon.Width < 320 || mon.Height < 240 {
+				mon = primaryMonitorBounds()
+			}
 			x = mon.X + mon.Width - size - 16
 			y = mon.Y + mon.Height/2 - size/2
 		}
 		x, y = clampToVirtualScreen(x, y, size)
-		_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, uintptr(x), uintptr(y), uintptr(size), uintptr(size), uintptr(swpNoActivate|swpShowWindow))
+		_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, uintptr(int32(x)), uintptr(int32(y)), uintptr(size), uintptr(size), uintptr(swpNoActivate|swpShowWindow))
 	}
 	_, _, _ = procShowWindow.Call(hwnd, swShowNoActivate)
 	_, _, _ = procInvalidateRect.Call(hwnd, 0, 1)
@@ -403,6 +418,13 @@ func (fb *floatButton) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 
 	case wmStopFloatBtn:
 		_, _, _ = procDestroyWindow.Call(hwnd)
+		return 0
+
+	case wmEnsureTopMostFloatBtn:
+		st := fb.mgr.getFloatButtonState()
+		if st.running && st.enabled {
+			_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, 0, 0, 0, 0, uintptr(swpNoMove|swpNoSize|swpNoActivate))
+		}
 		return 0
 
 	case wmDestroy:
@@ -452,7 +474,7 @@ func (fb *floatButton) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 				fb.dragging = true
 				fb.mu.Unlock()
 				nx, ny := clampToVirtualScreen(int(startRc.Left)+dx, int(startRc.Top)+dy, size)
-				_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, uintptr(nx), uintptr(ny), 0, 0, uintptr(swpNoSize|swpNoActivate))
+				_, _, _ = procSetWindowPos.Call(hwnd, hwndTopMost, uintptr(int32(nx)), uintptr(int32(ny)), 0, 0, uintptr(swpNoSize|swpNoActivate))
 			}
 		}
 		return 0
@@ -553,11 +575,16 @@ func (fb *floatButton) paint(hwnd uintptr) {
 		// Hidden eye / slash circle
 		r := s / 5
 		iconBrush, _, _ := procCreateSolidBrush.Call(bg)
-		_, _, _ = procSelectObject.Call(hdc, iconBrush)
+		if iconBrush != 0 {
+			_, _, _ = procSelectObject.Call(hdc, iconBrush)
+		}
 		_, _, _ = procEllipse.Call(hdc, uintptr(cx-r), uintptr(cy-r), uintptr(cx+r), uintptr(cy+r))
 		_, _, _ = procMoveToEx.Call(hdc, uintptr(cx-r-3), uintptr(cy+r+3), 0)
 		_, _, _ = procLineTo.Call(hdc, uintptr(cx+r+3), uintptr(cy-r-3))
-		_, _, _ = procDeleteObject.Call(iconBrush)
+		if iconBrush != 0 {
+			_, _, _ = procSelectObject.Call(hdc, brush)
+			_, _, _ = procDeleteObject.Call(iconBrush)
+		}
 	} else {
 		// Padlock body
 		bw := s * 42 / 100
@@ -568,9 +595,14 @@ func (fb *floatButton) paint(hwnd uintptr) {
 		by1 := by0 + bh
 
 		bodyBrush, _, _ := procCreateSolidBrush.Call(iconColor)
-		_, _, _ = procSelectObject.Call(hdc, bodyBrush)
+		if bodyBrush != 0 {
+			_, _, _ = procSelectObject.Call(hdc, bodyBrush)
+		}
 		_, _, _ = procRoundRect.Call(hdc, uintptr(bx0), uintptr(by0), uintptr(bx1), uintptr(by1), 3, 3)
-		_, _, _ = procDeleteObject.Call(bodyBrush)
+		if bodyBrush != 0 {
+			_, _, _ = procSelectObject.Call(hdc, brush)
+			_, _, _ = procDeleteObject.Call(bodyBrush)
+		}
 
 		// Shackle arc (closed when locked, raised/shifted when interactive)
 		sw := bw * 64 / 100
@@ -589,7 +621,13 @@ func (fb *floatButton) paint(hwnd uintptr) {
 
 	_, _, _ = procSelectObject.Call(hdc, oldBrush)
 	_, _, _ = procSelectObject.Call(hdc, oldPen)
-	_, _, _ = procDeleteObject.Call(iconPen)
-	_, _, _ = procDeleteObject.Call(pen)
-	_, _, _ = procDeleteObject.Call(brush)
+	if iconPen != 0 {
+		_, _, _ = procDeleteObject.Call(iconPen)
+	}
+	if pen != 0 {
+		_, _, _ = procDeleteObject.Call(pen)
+	}
+	if brush != 0 {
+		_, _, _ = procDeleteObject.Call(brush)
+	}
 }

@@ -70,6 +70,12 @@ function makeCanvasStub(width = 800, height = 600) {
     width,
     height,
     style: {},
+    classList: {
+      add: () => {},
+      remove: () => {},
+      toggle: () => {},
+      contains: () => false,
+    },
     parentElement: {
       getBoundingClientRect: () => ({ width, height, left: 0, top: 0 }),
     },
@@ -118,6 +124,14 @@ const sandbox = {
   },
   document: {
     hidden: false,
+    documentElement: {
+      classList: {
+        add: () => {},
+        remove: () => {},
+        toggle: () => {},
+        contains: () => false,
+      },
+    },
     createElement: (tag) => {
       if (tag === "canvas") return makeCanvasStub(256, 256);
       return { style: {}, addEventListener: () => {} };
@@ -203,5 +217,518 @@ assert.strictEqual(tc._dangerZones.length, 1, "dangerZones must sync from backen
 assert.strictEqual(tc._dangerZones[0].count, 3, "dangerZones count must match backend");
 
 tc._render(1000);
+
+// Verify mapToScreen <-> screenToMap round-trip consistency under overlay inner calibration
+tc.setOverlayMode(true, 0.0);
+tc.setOverlayAlignmentConfig({
+  mapBgOpacity: 0.0,
+  tacticalOpacity: 0.98,
+  dedupeNativeIcons: true,
+  mapInnerScale: 1.085,
+  mapInnerOffsetX: -14.5,
+  mapInnerOffsetY: 9.25,
+});
+tc._render(1016);
+for (const [nx, ny] of [[0.15, 0.25], [0.5, 0.5], [0.82, 0.71]]) {
+  const sp = tc.mapToScreen(nx, ny);
+  const back = tc.screenToMap(sp.x, sp.y);
+  assert(Math.abs(back.x - nx) < 1e-6 && Math.abs(back.y - ny) < 1e-6, "mapToScreen/screenToMap round-trip mismatch");
+}
+
+// 3. Overlay Air Auto-Restore & Edge Quick-Toggle Button Verification
+function createDomElementStub(tag, id) {
+  const classSet = new Set();
+  const listeners = new Map();
+  const attrs = new Map();
+  const children = [];
+  const el = {
+    tagName: String(tag || "div").toUpperCase(),
+    id: id || "",
+    type: "",
+    draggable: true,
+    checked: false,
+    value: "",
+    textContent: "",
+    innerHTML: "",
+    title: "",
+    disabled: false,
+    style: {
+      setProperty() {},
+      getPropertyValue() { return ""; },
+    },
+    dataset: {},
+    parentElement: null,
+    children,
+    classList: {
+      add: (...cls) => cls.forEach((c) => classSet.add(c)),
+      remove: (...cls) => cls.forEach((c) => classSet.delete(c)),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (classSet.has(c)) { classSet.delete(c); return false; }
+          classSet.add(c); return true;
+        }
+        if (force) classSet.add(c); else classSet.delete(c);
+        return Boolean(force);
+      },
+      contains: (c) => classSet.has(c),
+    },
+    setAttribute: (k, v) => attrs.set(String(k), String(v)),
+    getAttribute: (k) => (attrs.has(String(k)) ? attrs.get(String(k)) : null),
+    appendChild: (child) => {
+      if (child) {
+        child.parentElement = el;
+        children.push(child);
+      }
+      return child;
+    },
+    closest: (selector) => {
+      const parts = String(selector || "").split(",").map((s) => s.trim()).filter(Boolean);
+      let cur = el;
+      while (cur) {
+        for (const p of parts) {
+          if (p.startsWith(".") && cur.classList.contains(p.slice(1))) return cur;
+          if (p.toUpperCase() === cur.tagName) return cur;
+        }
+        cur = cur.parentElement;
+      }
+      return null;
+    },
+    contains: (other) => {
+      let cur = other;
+      while (cur) {
+        if (cur === el) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    },
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const list = listeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchEvent: (ev) => {
+      ev.target = ev.target || el;
+      let propStopped = false;
+      ev.preventDefault = ev.preventDefault || (() => {});
+      ev.stopPropagation = () => { propStopped = true; };
+      let cur = el;
+      while (cur && !propStopped) {
+        const list = cur._getListeners(ev.type);
+        for (const fn of list) {
+          fn(ev);
+        }
+        cur = cur.parentElement;
+      }
+      return true;
+    },
+    _getListeners: (type) => listeners.get(type) || [],
+    getBoundingClientRect: () => ({ left: 100, top: 100, width: 320, height: 320 }),
+  };
+  return el;
+}
+
+function createOverlayControllerEnv(searchStr) {
+  const byId = new Map();
+  const rootEl = createDomElementStub("html", "");
+  const bodyEl = createDomElementStub("body", "");
+  const stageEl = createDomElementStub("div", "mapCanvasStage");
+  const canvasEl = createDomElementStub("canvas", "mapCanvas");
+  stageEl.appendChild(canvasEl);
+  byId.set("mapCanvasStage", stageEl);
+  byId.set("mapCanvas", canvasEl);
+  for (const id of [
+    "chkSidebarHideMapBg",
+    "chkModalHideMapBg",
+    "chkSidebarAutoRestoreAirBg",
+    "chkModalAutoRestoreAirBg",
+    "sidebarOverlayAirRestoreHint",
+    "rangeSidebarMapBgOpacity",
+    "lblSidebarMapBgOpacity",
+    "rangeOverlayMapOpacityInline",
+    "lblOverlayMapOpacityInline",
+    "btnOverlayClearBombTarget",
+    "chkSidebarDedupeNativeIcons",
+    "chkOverlayDedupeNativeIcons",
+    "overlayTwoPointLayer",
+    "overlayTwoPointBanner",
+    "overlayTwoPointBox",
+    "overlayCalibrateBar",
+  ]) {
+    const el = createDomElementStub(id.startsWith("chk") || id.startsWith("range") ? "input" : "div", id);
+    if (id === "chkSidebarAutoRestoreAirBg" || id === "chkModalAutoRestoreAirBg") el.checked = true;
+    byId.set(id, el);
+  }
+
+  const fetchCalls = [];
+  const env = {
+    console,
+    Math,
+    Date,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Set,
+    Map,
+    WeakMap,
+    RegExp,
+    JSON,
+    Error,
+    TypeError,
+    Promise,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    devicePixelRatio: 1,
+    innerWidth: 1920,
+    innerHeight: 1080,
+    location: { search: searchStr, hash: "" },
+    getComputedStyle: () => ({ getPropertyValue: () => "320" }),
+    fetch: async (url, opts) => {
+      const body = opts && opts.body ? JSON.parse(opts.body) : null;
+      fetchCalls.push({ url, body });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    },
+    document: {
+      documentElement: rootEl,
+      body: bodyEl,
+      activeElement: null,
+      getElementById: (id) => byId.get(id) || null,
+      querySelectorAll: () => [],
+      createElement: (tag) => {
+        const created = createDomElementStub(tag, "");
+        const origSetId = Object.getOwnPropertyDescriptor(created, "id");
+        let curId = "";
+        Object.defineProperty(created, "id", {
+          get: () => curId,
+          set: (v) => {
+            curId = v;
+            if (v) byId.set(v, created);
+          },
+          configurable: true,
+        });
+        void origSetId;
+        return created;
+      },
+      addEventListener: () => {},
+    },
+    Image: sandbox.Image,
+    ResizeObserver: sandbox.ResizeObserver,
+    navigator: {},
+  };
+  env.window = env;
+  env.globalThis = env;
+  env.window.addEventListener = () => {};
+  env.window.matchMedia = () => ({ matches: false });
+
+  const ctx = vm.createContext(env);
+  for (const file of ["vehicle_meta.js", "tactical_engine.js", "map_canvas.js", "overlay_controller.js"]) {
+    const fullPath = path.join(jsDir, file);
+    vm.runInContext(fs.readFileSync(fullPath, "utf8"), ctx, { filename: fullPath });
+  }
+  return { env, byId, stageEl, canvasEl, rootEl, fetchCalls };
+}
+
+// 3a. Non-overlay mode (desktop / mobile) must NOT render #btnOverlayQuickBgToggle
+{
+  const desktopEnv = createOverlayControllerEnv("");
+  const desktopCtrl = new desktopEnv.env.WTOverlayController({
+    mapCanvas: null,
+    compassBar: null,
+    achievementToast: null,
+    showToast: () => {},
+  });
+  assert.strictEqual(desktopEnv.byId.get("btnOverlayQuickBgToggle"), undefined, "Desktop/mobile mode must not render edge toggle button");
+  void desktopCtrl;
+}
+
+// 3b. Overlay mode assertions
+{
+  const ovEnv = createOverlayControllerEnv("?mode=overlay&overlay_host=1");
+  const ovCanvasStub = makeCanvasStub(320, 320);
+  const ovMap = new ovEnv.env.TacticalCanvas(ovCanvasStub, {});
+  const ovCtrl = new ovEnv.env.WTOverlayController({
+    mapCanvas: ovMap,
+    compassBar: null,
+    achievementToast: null,
+    showToast: () => {},
+  });
+
+  const edgeBtn = ovEnv.byId.get("btnOverlayQuickBgToggle");
+  assert(edgeBtn, "Overlay mode must render #btnOverlayQuickBgToggle inside #mapCanvasStage");
+  assert.strictEqual(edgeBtn.parentElement, ovEnv.stageEl, "Edge button must be mounted inside #mapCanvasStage");
+
+  // detectAirOverlayContext assertions
+  const detect = ovEnv.env.WTOverlayController.detectAirOverlayContext;
+  assert.strictEqual(detect({ status: "active", in_match: true, lifecycle: { sub_mode: "air" }, telemetry: { army: "air", vehicle_type: "f_16c" }, objects: [{ role: "player", type: "aircraft", icon: "Fighter" }] }), true);
+  assert.strictEqual(detect({ status: "active", in_match: true, lifecycle: { sub_mode: "ground" }, telemetry: { army: "tank", vehicle_type: "us_m1a2_abrams" }, objects: [{ role: "player", type: "ground_model", icon: "Player" }, { role: "capture_zone" }] }), false);
+  assert.strictEqual(detect({ status: "active", in_match: true, lifecycle: { sub_mode: "heli" }, telemetry: { army: "helicopter", vehicle_type: "ah_64d" }, objects: [{ role: "player", type: "helicopter", icon: "Helicopter" }, { role: "capture_zone" }] }), true);
+  assert.strictEqual(detect({ status: "active", in_match: true, lifecycle: { sub_mode: "ground", is_uav: true, is_recon_uav: true }, telemetry: { is_uav: true, is_recon_uav: true }, objects: [{ role: "capture_zone" }] }), true);
+  assert.strictEqual(detect({ status: "active", in_match: true, lifecycle: { sub_mode: "ground" }, map_info: { map_min: [-10000, -10000], map_max: [10000, 10000] }, telemetry: { army: "ship", vehicle_type: "us_destroyer_fletcher" }, objects: [{ role: "player", type: "ship", icon: "Destroyer" }, { role: "capture_zone" }] }), false);
+
+  // Initialize ground 0% see-through + dedupe + inner calibration
+  ovCtrl.onOverlaySnapshot({
+    running: true,
+    visible: true,
+    interactive: false,
+    config: {
+      overlay_map_bg_opacity: 0.0,
+      minimap_opacity: 0.85,
+      overlay_tactical_opacity: 0.98,
+      overlay_dedupe_native_icons: true,
+      overlay_auto_restore_bg_in_air: true,
+      map_inner_scale: 1.085,
+      map_inner_offset_x: -14.5,
+      map_inner_offset_y: 9.25,
+    },
+  });
+
+  // First live frame in ground tank -> 0% transparent bg, dedupe true, inner calibration preserved
+  const groundState = {
+    status: "active",
+    in_match: true,
+    match_id: "m_mixed_1",
+    lifecycle: { sub_mode: "ground", match_id: "m_mixed_1" },
+    telemetry: { army: "tank", vehicle_type: "us_m1a2_abrams", valid: true },
+    objects: [{ role: "player", type: "ground_model", icon: "Player", x: 0.5, y: 0.5 }, { role: "capture_zone", x: 0.5, y: 0.4 }],
+  };
+  ovCtrl.onLiveState(groundState, 1000);
+  let eff = ovMap.getEffectiveOverlayParams();
+  assert.strictEqual(eff.airContextActive, false);
+  assert.strictEqual(eff.effectiveMapBgOpacity, 0.0);
+  assert.strictEqual(eff.effectiveDedupeNativeIcons, true);
+  assert.strictEqual(eff.effectiveInnerScale, 1.085);
+
+  // Single transient jitter frame to air must NOT flip due to 350ms debounce
+  const casAirState = {
+    status: "active",
+    in_match: true,
+    match_id: "m_mixed_1",
+    lifecycle: { sub_mode: "air", match_id: "m_mixed_1" },
+    telemetry: { army: "air", vehicle_type: "a_10a_early", valid: true },
+    objects: [{ role: "player", type: "aircraft", icon: "Assault", x: 0.2, y: 0.8 }, { role: "capture_zone", x: 0.5, y: 0.4 }],
+  };
+  ovCtrl.onLiveState(casAirState, 1100);
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().airContextActive, false, "Transient 100ms air flicker must be debounced");
+
+  // Sustained air CAS past 350ms -> auto-restores bg (0.85), resets innerScale=1.0 & offset=(0,0), disables dedupe
+  ovCtrl.onLiveState(casAirState, 1500);
+  eff = ovMap.getEffectiveOverlayParams();
+  assert.strictEqual(eff.airContextActive, true);
+  assert.strictEqual(eff.airAutoRestored, true);
+  assert(Math.abs(eff.effectiveMapBgOpacity - 0.85) < 1e-6, "Air mode must auto-restore bg opacity");
+  assert.strictEqual(eff.effectiveInnerScale, 1.0, "Air mode must reset innerScale to 1.0");
+  assert.strictEqual(eff.effectiveInnerOffsetX, 0, "Air mode must reset innerOffsetX to 0");
+  assert.strictEqual(eff.effectiveInnerOffsetY, 0, "Air mode must reset innerOffsetY to 0");
+  assert.strictEqual(eff.effectiveDedupeNativeIcons, false, "Air mode with visible bg must disable native icon dedupe");
+  assert.strictEqual(ovCtrl.overlayState.config.overlay_map_bg_opacity, 0.0, "Persistent ground bg opacity must remain untouched");
+  assert.strictEqual(ovCtrl.overlayState.config.map_inner_scale, 1.085, "Persistent ground innerScale must remain untouched");
+  assert.strictEqual(
+    ovEnv.byId.get("lblSidebarMapBgOpacity").textContent,
+    "0% → 空中自动 85%",
+    "Sidebar bg opacity label must explicitly indicate air auto-override"
+  );
+  assert.strictEqual(
+    ovEnv.byId.get("lblOverlayMapOpacityInline").textContent,
+    "0% → 空中自动 85%",
+    "Overlay inline bg opacity label must explicitly indicate air auto-override"
+  );
+  assert.strictEqual(ovEnv.byId.get("lblSidebarMapBgOpacity").classList.contains("is-air-override"), true);
+
+  // Dragging sidebar or overlay inline bg slider in air mode -> immediately applies session override without mutating ground config
+  const cfgBeforeSlider = ovEnv.fetchCalls.filter((c) => c.url === "/api/overlay/config").length;
+  ovEnv.byId.get("rangeSidebarMapBgOpacity").value = "0";
+  ovEnv.byId.get("rangeSidebarMapBgOpacity").dispatchEvent({ type: "input" });
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity, 0.0, "Dragging sidebar slider to 0% in air must immediately hide bg");
+  assert.strictEqual(ovEnv.byId.get("lblSidebarMapBgOpacity").textContent, "空中手动 0%");
+  assert.strictEqual(ovEnv.fetchCalls.filter((c) => c.url === "/api/overlay/config").length, cfgBeforeSlider, "Air slider drag must NOT persist to /api/overlay/config");
+
+  ovEnv.byId.get("rangeOverlayMapOpacityInline").value = "40";
+  ovEnv.byId.get("rangeOverlayMapOpacityInline").dispatchEvent({ type: "change" });
+  assert(Math.abs(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity - 0.4) < 1e-6, "Dragging inline slider to 40% in air must immediately render 40%");
+  assert.strictEqual(ovEnv.byId.get("lblOverlayMapOpacityInline").textContent, "0% → 空中手动 40%");
+  const lastManualAction = ovEnv.fetchCalls[ovEnv.fetchCalls.length - 1];
+  assert(lastManualAction && lastManualAction.url === "/api/overlay/action" && lastManualAction.body.action === "set_air_manual_bg_opacity" && Math.abs(lastManualAction.body.value - 0.4) < 1e-6);
+
+  // Toggling chkSidebarHideMapBg in air mode -> immediately hides to 0%, then restores
+  ovEnv.byId.get("chkSidebarHideMapBg").checked = true;
+  ovEnv.byId.get("chkSidebarHideMapBg").dispatchEvent({ type: "change" });
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity, 0.0, "Checking HideMapBg in air mode must immediately hide bg");
+  ovEnv.byId.get("chkSidebarHideMapBg").checked = false;
+  ovEnv.byId.get("chkSidebarHideMapBg").dispatchEvent({ type: "change" });
+  assert(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity >= 0.25, "Unchecking HideMapBg in air mode must restore bg");
+  assert.strictEqual(ovCtrl.overlayState.config.overlay_map_bg_opacity, 0.0, "Persistent ground 0% must remain unpolluted");
+
+  // Unchecking auto-restore in air mode -> strictly follows persisted 0% slider value
+  ovEnv.byId.get("chkSidebarAutoRestoreAirBg").checked = false;
+  ovEnv.byId.get("chkSidebarAutoRestoreAirBg").dispatchEvent({ type: "change" });
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity, 0.0, "Disabling air auto-restore must follow persisted 0% immediately");
+  ovEnv.byId.get("chkSidebarAutoRestoreAirBg").checked = true;
+  ovEnv.byId.get("chkSidebarAutoRestoreAirBg").dispatchEvent({ type: "change" });
+  assert(Math.abs(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity - 0.85) < 1e-6, "Re-enabling air auto-restore must restore 85%");
+
+  // mapToScreen <-> screenToMap consistency under air effective params
+  for (const [nx, ny] of [[0.1, 0.2], [0.5, 0.5], [0.9, 0.85]]) {
+    const sp = ovMap.mapToScreen(nx, ny);
+    const back = ovMap.screenToMap(sp.x, sp.y);
+    assert(Math.abs(back.x - nx) < 1e-6 && Math.abs(back.y - ny) < 1e-6, "Air effective mapToScreen/screenToMap round-trip mismatch");
+  }
+
+  // Event-bubble isolation on #btnOverlayQuickBgToggle: parent stage/canvas must receive 0 events
+  let stageEventCount = 0;
+  let canvasEventCount = 0;
+  for (const evtName of ["pointerdown", "mousedown", "mouseup", "click", "dblclick", "contextmenu"]) {
+    ovEnv.stageEl.addEventListener(evtName, () => { stageEventCount++; });
+    ovEnv.canvasEl.addEventListener(evtName, () => { canvasEventCount++; });
+  }
+  for (const evtName of ["pointerdown", "mousedown", "mouseup", "dblclick", "contextmenu"]) {
+    edgeBtn.dispatchEvent({ type: evtName, button: 0 });
+  }
+  assert.strictEqual(stageEventCount, 0, "Edge toggle button must stopPropagation for pointer/mouse/dblclick/contextmenu");
+  assert.strictEqual(canvasEventCount, 0, "Canvas must receive 0 bubbled events from edge toggle button");
+
+  // Click edge button in air mode -> temporary session hide without /api/overlay/config call (syncs via /api/overlay/action)
+  const cfgCallsBeforeAirClick = ovEnv.fetchCalls.filter((c) => c.url === "/api/overlay/config").length;
+  edgeBtn.dispatchEvent({ type: "click", button: 0 });
+  const cfgCallsAfterAirClick = ovEnv.fetchCalls.filter((c) => c.url === "/api/overlay/config").length;
+  assert.strictEqual(cfgCallsAfterAirClick, cfgCallsBeforeAirClick, "Air-mode quick toggle must NOT persist to /api/overlay/config");
+  const lastAirAction = ovEnv.fetchCalls[ovEnv.fetchCalls.length - 1];
+  assert(lastAirAction && lastAirAction.url === "/api/overlay/action" && lastAirAction.body.action === "set_air_manual_bg_opacity", "Air-mode quick toggle must sync session override via /api/overlay/action");
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveMapBgOpacity, 0.0, "Air-mode quick toggle should temporarily hide bg");
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveDedupeNativeIcons, true, "Hiding bg should re-enable dedupe");
+  assert.strictEqual(stageEventCount, 0, "Click on edge toggle button must not bubble to stage");
+
+  // Switch back to ground tank (past 650ms debounce) -> clears temporary air override & restores ground 0% + innerScale=1.085
+  ovCtrl.onLiveState(groundState, 1600);
+  ovCtrl.onLiveState(groundState, 2300);
+  eff = ovMap.getEffectiveOverlayParams();
+  assert.strictEqual(eff.airContextActive, false);
+  assert.strictEqual(ovCtrl._airManualBgOverride, null, "Returning to ground must clear air manual bg override");
+  assert.strictEqual(eff.effectiveMapBgOpacity, 0.0);
+  assert.strictEqual(eff.effectiveDedupeNativeIcons, true);
+  assert.strictEqual(eff.effectiveInnerScale, 1.085);
+
+  // Ground click on edge button -> bidirectional persistent toggle to 0.85 & disables dedupe
+  edgeBtn.dispatchEvent({ type: "click", button: 0 });
+  const lastCfgCall = ovEnv.fetchCalls[ovEnv.fetchCalls.length - 1];
+  assert(lastCfgCall && lastCfgCall.url === "/api/overlay/config", "Ground quick toggle must persist via /api/overlay/config");
+  assert(Math.abs(lastCfgCall.body.overlay_map_bg_opacity - 0.85) < 1e-6, "Ground quick toggle must restore remembered bg opacity");
+  assert.strictEqual(ovEnv.byId.get("chkSidebarHideMapBg").checked, false, "Sidebar hide-bg checkbox must sync to false");
+  assert.strictEqual(ovEnv.byId.get("rangeSidebarMapBgOpacity").value, "85", "Sidebar bg opacity slider must sync to 85");
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveDedupeNativeIcons, false, "Restoring bg >= 0.25 must disable dedupe");
+
+  // Ground click again -> hides back to 0% & syncs sidebar
+  edgeBtn.dispatchEvent({ type: "click", button: 0 });
+  const lastCfgCall2 = ovEnv.fetchCalls[ovEnv.fetchCalls.length - 1];
+  assert.strictEqual(lastCfgCall2.body.overlay_map_bg_opacity, 0.0);
+  assert.strictEqual(ovEnv.byId.get("chkSidebarHideMapBg").checked, true);
+  assert.strictEqual(ovEnv.byId.get("rangeSidebarMapBgOpacity").value, "0");
+  assert.strictEqual(ovMap.getEffectiveOverlayParams().effectiveDedupeNativeIcons, true);
+
+  // Calibration / two-point align hides edge toggle button
+  ovCtrl.toggleManualCalibrate(true);
+  assert.strictEqual(edgeBtn.classList.contains("hidden"), true, "Manual calibration must hide edge toggle button");
+  ovCtrl.toggleManualCalibrate(false);
+  assert.strictEqual(edgeBtn.classList.contains("hidden"), false);
+  ovCtrl._enterTwoPointAlignMode();
+  assert.strictEqual(edgeBtn.classList.contains("hidden"), true, "Two-point align must hide edge toggle button");
+  ovCtrl._exitTwoPointAlignLayer();
+  assert.strictEqual(edgeBtn.classList.contains("hidden"), false);
+
+  // 4. Task 2: Oahu mixed-scale CAS / Bombing consistency, HUD negative release dist, and match reset
+  const engineRes = ovEnv.env.WTTacticalEngine.computeCasCorridors(
+    [
+      { role: "player", type: "aircraft", icon: "Fighter", x: 0.48, y: 0.55 },
+      { role: "capture_zone", x: 0.5, y: 0.5 },
+      { role: "spawn_ally", type: "tank", x: 0.49, y: 0.51 },
+      { role: "spawn_enemy", type: "tank", x: 0.51, y: 0.49 },
+    ],
+    [{ x: 0.505, y: 0.495, count: 3, alpha: 1 }],
+    { role: "player", x: 0.48, y: 0.55 },
+    {
+      isGroundScale: false,
+      mapInfo: { map_min: [-65536, -65536], map_max: [65536, 65536] },
+      subMode: "air",
+      bombingGuidance: { enabled: true, valid: true, drop_range_m: 6887 },
+    }
+  );
+  if (engineRes && Array.isArray(engineRes.corridors)) {
+    for (const cor of engineRes.corridors) {
+      assert.strictEqual(cor.releasePoint, null, "computeCasCorridors must not synthesize conflicting virtual releasePoint");
+    }
+  }
+
+  // FlightHud + CompassBar distance consistency & negative dist_to_release_m handling
+  for (const extraFile of ["flight_hud.js", "compass_bar.js"]) {
+    const fp = path.join(jsDir, extraFile);
+    vm.runInContext(fs.readFileSync(fp, "utf8"), ovEnv.env, { filename: fp });
+  }
+  const hudEl = ovEnv.env.document.createElement("div");
+  const hud = new ovEnv.env.WTFlightHud(hudEl);
+  const sharedGuidance = {
+    enabled: true,
+    valid: true,
+    bomb_id: "us_500lb_mk_82_ldgp",
+    bomb_name: "Mk 82",
+    target_source: "manual",
+    target_source_tag: "手动标点",
+    target_name: "轰炸目标·手动标点",
+    target_x: 0.5,
+    target_y: 0.42,
+    dist_to_target_m: 5272,
+    bearing_deg: 0,
+    drop_range_m: 6887,
+    release_range_m: 6887,
+    dist_to_release_m: -1615,
+    elev_source: "terrain_3c",
+    target_elev_m: 12,
+  };
+  hud.update(
+    {
+      status: "active",
+      in_match: true,
+      lifecycle: { sub_mode: "air" },
+      telemetry: { valid: true, vehicle_type: "fa_18c_late", ias_kmh: 900, altitude_m: 1500 },
+      bombing_guidance: sharedGuidance,
+    },
+    { isCasMode: true }
+  );
+  assert(hudEl.innerHTML.includes("轰炸目标·手动标点"), "FlightHud must show explicit target source");
+  assert(hudEl.innerHTML.includes("5.27km"), "FlightHud must display unified dist_to_target_m");
+  assert(hudEl.innerHTML.includes("已超投弹圈"), "FlightHud must not show bare Math.abs for negative dist_to_release_m");
+
+  const compass = new ovEnv.env.WTCompassBar(null, () => null);
+  const airBeacons = compass._computeAirBeacons(
+    {
+      isCASMode: true,
+      mapInfo: { map_min: [-65536, -65536], map_max: [65536, 65536] },
+      bombingGuidance: sharedGuidance,
+      telemetry: {},
+      objects: [],
+    },
+    { x: 0.5, y: 0.5 },
+    { w: 131072, h: 131072 },
+    0.016
+  );
+  const bombBeacon = airBeacons.find((b) => b.tag === "手动标点");
+  assert(bombBeacon && Math.abs(bombBeacon.distM - 5272) < 1e-6, "CompassBar bombing beacon must use unified dist_to_target_m");
+
+  // Match exit clears _recentPings and waypoint
+  ovMap._recentPings.push({ id: "p1", x: 0.5, y: 0.5, expiresAt: Date.now() + 5000 });
+  ovMap.setWaypoint({ x: 0.4, y: 0.4 });
+  ovMap.updateLiveState({ status: "standby", in_match: false, objects: [] });
+  assert.strictEqual(ovMap._recentPings.length, 0, "Exiting match must clear _recentPings");
+  assert.strictEqual(ovMap.waypoint, null, "Exiting match must clear waypoint");
+}
 
 console.log("check_frontend_init: ALL CHECKS PASSED");

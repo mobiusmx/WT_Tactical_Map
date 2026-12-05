@@ -26,8 +26,11 @@ import (
 
 	"wt-tactical-map/internal/aihub"
 	"wt-tactical-map/internal/airloadout"
+	"wt-tactical-map/internal/crashlog"
 	"wt-tactical-map/internal/history"
 	"wt-tactical-map/internal/hotkeys"
+	// [SLICE-3E: INTEL TRACKER]
+	"wt-tactical-map/internal/intel"
 	"wt-tactical-map/internal/mock"
 	"wt-tactical-map/internal/netprobe"
 	"wt-tactical-map/internal/offlinedata"
@@ -73,6 +76,7 @@ type serverCtx struct {
 	appCfg       wtclient.AppConfig
 	routeStore   *store.RouteStore
 	historyStore *history.Store
+	airCollector *history.AirEventCollector
 	aiHub        *aihub.Hub
 	airLoadouts  *airloadout.Store
 	offlineData  *offlinedata.Store
@@ -80,6 +84,9 @@ type serverCtx struct {
 	targetCtrl   *hotkeys.TargetControlQueue
 	overlayMgr   *overlay.Manager
 	uiStore      *uistate.Store
+	// [SLICE-3E: INTEL TRACKER]
+	intelTracker *intel.Tracker
+	intelMock    *intel.MockRunner
 	devMode      bool
 	baseDir      string
 	httpClient   *http.Client
@@ -618,6 +625,10 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			if s.uiStore != nil {
 				st["ui_state"] = s.uiStore.Snapshot()
 			}
+			// [SLICE-3E: INTEL TRACKER]
+			if s.intelTracker != nil {
+				st["intel_tracker"] = s.intelTracker.Snapshot(time.Now())
+			}
 			lanURLs, lanEntries := s.getNetworkInfo(false)
 			st["network"] = map[string]any{
 				"listen_host": s.listenHost,
@@ -626,6 +637,42 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				"lan_entries": lanEntries,
 			}
 			writeJSON(w, r, http.StatusOK, st)
+			return
+
+		case path == "/api/status":
+			st := s.wtClient.GetState()
+			tel, _ := st["telemetry"].(map[string]any)
+			lc, _ := st["lifecycle"].(map[string]any)
+			out := map[string]any{
+				"status":             st["status"],
+				"in_match":           st["in_match"],
+				"source_host":        st["source_host"],
+				"sub_mode":           nil,
+				"is_uav":             false,
+				"is_recon_uav":       false,
+				"is_strike_ucav":     false,
+				"uav_kind":           "",
+				"stall_risk":         false,
+				"raw_indicator_type": "",
+				"mfuel_kg":           nil,
+				"mfuel0_kg":          nil,
+				"map_player_icon":    "",
+			}
+			if lc != nil {
+				out["sub_mode"] = lc["sub_mode"]
+				out["is_uav"] = lc["is_uav"]
+				out["is_recon_uav"] = lc["is_recon_uav"]
+				out["is_strike_ucav"] = lc["is_strike_ucav"]
+				out["uav_kind"] = lc["uav_kind"]
+			}
+			if tel != nil {
+				out["stall_risk"] = tel["stall_risk"]
+				out["raw_indicator_type"] = tel["raw_indicator_type"]
+				out["mfuel_kg"] = tel["mfuel_kg"]
+				out["mfuel0_kg"] = tel["mfuel0_kg"]
+				out["map_player_icon"] = tel["map_player_icon"]
+			}
+			writeJSON(w, r, http.StatusOK, out)
 			return
 
 		case path == "/api/stream":
@@ -883,6 +930,21 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, r, http.StatusOK, s.overlayMgr.Snapshot())
 			return
 
+		case path == "/api/overlay/monitors":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusOK, map[string]any{"monitors": []overlay.MonitorDescriptor{}})
+				return
+			}
+			snap := s.overlayMgr.RefreshMonitors()
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"monitors":           snap.Monitors,
+				"active_monitor_key": snap.ActiveMonitorKey,
+				"game_monitor_key":   snap.GameMonitorKey,
+				"config":             snap.Config,
+				"overlay":            snap,
+			})
+			return
+
 		case path == "/api/ui-state":
 			if s.uiStore == nil {
 				writeJSON(w, r, http.StatusOK, uistate.DefaultUIState())
@@ -1029,6 +1091,19 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			s.serveWebAsset(w, r, strings.TrimPrefix(path, "/"))
 			return
 
+		// [SLICE-3E: INTEL TRACKER]
+		case path == "/api/debug/intel_mock":
+			s.handleIntelMock(w, r, r.URL.Query().Get("action"))
+			return
+
+		case path == "/api/debug/intel_diag":
+			if s.intelTracker == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "intel tracker unavailable"})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, s.intelTracker.Diagnostics())
+			return
+
 		default:
 			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
@@ -1045,6 +1120,19 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPost {
+		// [SLICE-3E: INTEL TRACKER] Allow empty POST body for /api/debug/intel_mock
+		if path == "/api/debug/intel_mock" {
+			rawBody, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+			action := ""
+			if len(bytes.TrimSpace(rawBody)) > 0 {
+				var body map[string]any
+				if err := json.Unmarshal(rawBody, &body); err == nil && body != nil {
+					action, _ = body["action"].(string)
+				}
+			}
+			s.handleIntelMock(w, r, action)
+			return
+		}
 		rawBody, err := io.ReadAll(io.LimitReader(r.Body, 5*1024*1024))
 		if err != nil {
 			writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid request body"})
@@ -1207,6 +1295,21 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		case "/api/history/record":
 			var in history.MatchInput
 			_ = json.Unmarshal(rawBody, &in)
+			if s.airCollector != nil {
+				bundle := s.airCollector.SnapshotOrConsume(in.MatchID)
+				if strings.TrimSpace(in.MapID) == "" && bundle.MapID != "" {
+					in.MapID = bundle.MapID
+				}
+				if len(in.TrackPoints) == 0 && len(bundle.TrackPoints) > 0 {
+					in.TrackPoints = bundle.TrackPoints
+				}
+				if len(in.AirEvents) == 0 && len(bundle.AirEvents) > 0 {
+					in.AirEvents = bundle.AirEvents
+				}
+				if in.AirSummary == nil && bundle.AirSummary != nil {
+					in.AirSummary = bundle.AirSummary
+				}
+			}
 			if isGhost, reason := history.IsGhostMatchInput(in); isGhost {
 				recs, sum := s.historyStore.GetHistory()
 				writeJSON(w, r, http.StatusOK, map[string]any{
@@ -1536,11 +1639,33 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				v, _ := body["value"].(bool)
 				s.overlayMgr.SetInteractive(v)
 			case "fit_monitor":
-				s.overlayMgr.FitPrimaryMonitor()
+				s.overlayMgr.FitTargetMonitor()
+			case "refresh_monitors":
+				s.overlayMgr.RefreshMonitors()
+			case "start_two_point_align":
+				if err := s.overlayMgr.StartTwoPointAlign(); err != nil {
+					writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+					return
+				}
+			case "finish_two_point_align":
+				s.overlayMgr.FinishTwoPointAlign(true)
+			case "cancel_two_point_align":
+				s.overlayMgr.FinishTwoPointAlign(false)
 			case "dismiss_fullscreen_warn":
 				s.overlayMgr.DismissFullscreenWarning()
 			case "check_fullscreen":
 				s.overlayMgr.CheckFullscreenNow()
+			case "set_air_manual_bg_opacity":
+				if raw, hasVal := body["value"]; hasVal && raw != nil {
+					if fv, okF := raw.(float64); okF && fv == fv && fv > -1e9 && fv < 1e9 {
+						s.overlayMgr.SetAirManualBgOpacity(&fv)
+					} else {
+						writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid air_manual_bg_opacity value"})
+						return
+					}
+				} else {
+					s.overlayMgr.SetAirManualBgOpacity(nil)
+				}
 			default:
 				writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "Invalid overlay action"})
 				return
@@ -1587,6 +1712,27 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			s.overlayMgr.SetMinimapRect(mr)
 			writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+			return
+
+		case "/api/overlay/auto_align":
+			if s.overlayMgr == nil {
+				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
+				return
+			}
+			match, err := s.overlayMgr.AutoAlign(true)
+			if err != nil {
+				writeJSON(w, r, http.StatusBadRequest, map[string]any{
+					"ok":      false,
+					"error":   err.Error(),
+					"overlay": s.overlayMgr.Snapshot(),
+				})
+				return
+			}
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"ok":      true,
+				"match":   match,
+				"overlay": s.overlayMgr.Snapshot(),
+			})
 			return
 
 		default:
@@ -1637,6 +1783,54 @@ func (s *serverCtx) handlePatchUIStateBody(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// [SLICE-3E: INTEL TRACKER] Local debug mock trigger (/api/debug/intel_mock).
+func (s *serverCtx) handleIntelMock(w http.ResponseWriter, r *http.Request, action string) {
+	if s.intelMock == nil || s.intelTracker == nil {
+		writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "intel tracker unavailable"})
+		return
+	}
+	act := strings.TrimSpace(strings.ToLower(action))
+	if act == "" {
+		if r.Method == http.MethodGet {
+			act = "status"
+		} else {
+			act = "start"
+		}
+	}
+	notify := func() {
+		if s.wtClient != nil {
+			s.wtClient.NotifyExtraStateChanged()
+		}
+	}
+	switch act {
+	case "start":
+		if s.uiStore != nil && !s.uiStore.Snapshot().IntelTrackerEnabled {
+			if snap, changed, err := s.uiStore.Patch(map[string]any{"intel_tracker_enabled": true}, "intel_mock"); err == nil && changed {
+				s.syncSharedUIStateToSubsystems(snap)
+			}
+		}
+		ok, msg := s.intelMock.Start(notify)
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":            ok,
+			"message":       msg,
+			"intel_tracker": s.intelTracker.Snapshot(time.Now()),
+		})
+	case "stop":
+		s.intelMock.Stop(notify)
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":            true,
+			"message":       "mock scenario stopped",
+			"intel_tracker": s.intelTracker.Snapshot(time.Now()),
+		})
+	default:
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":            true,
+			"running":       s.intelMock.IsRunning(),
+			"intel_tracker": s.intelTracker.Snapshot(time.Now()),
+		})
+	}
+}
+
 func extractSharedOverlayPatch(body map[string]any) map[string]any {
 	out := make(map[string]any)
 	copyIf := func(srcKey, dstKey string) {
@@ -1660,6 +1854,10 @@ func extractSharedOverlayPatch(body map[string]any) map[string]any {
 func (s *serverCtx) syncSharedUIStateToSubsystems(snap uistate.UIState) {
 	if s.wtClient != nil {
 		s.wtClient.SetDangerConfig(snap.WreckDangerRadiusM, snap.DangerZoneMode)
+	}
+	// [SLICE-3E: INTEL TRACKER]
+	if s.intelTracker != nil {
+		s.intelTracker.SetEnabled(snap.IntelTrackerEnabled)
 	}
 	if s.overlayMgr != nil {
 		cur := s.overlayMgr.Snapshot().Config
@@ -1972,6 +2170,11 @@ func resolveBaseDir() string {
 
 func main() {
 	baseDir := resolveBaseDir()
+	if _, crashErr := crashlog.Init(baseDir); crashErr != nil {
+		fmt.Fprintf(os.Stderr, "[WT Tactical Map] 初始化崩溃日志失败: %v\n", crashErr)
+	}
+	defer crashlog.Recover("main")
+
 	appCfg := loadAppConfig(baseDir)
 
 	hostFlag := flag.String("host", appCfg.ServerHost, "Bind host address")
@@ -1985,6 +2188,7 @@ func main() {
 
 	rs, err := store.NewRouteStore(baseDir, EmbeddedRoutesConfig)
 	if err != nil {
+		crashlog.LogError("main.NewRouteStore", "%v", err)
 		fmt.Fprintf(os.Stderr, "[WT Tactical Map] 初始化 RouteStore 失败: %v\n", err)
 		os.Exit(1)
 	}
@@ -2007,6 +2211,45 @@ func main() {
 	defer stopHotkeys()
 
 	overlayMgr := overlay.NewManager(baseDir, rs.RoutesDir)
+	overlayMgr.SetAutoAlignSource(func() overlay.MatchAlignContext {
+		st := client.GetState()
+		inMatch, _ := st["in_match"].(bool)
+		isGround, _ := st["is_ground_scale"].(bool)
+		var mapGen int
+		switch g := st["map_generation"].(type) {
+		case int:
+			mapGen = g
+		case float64:
+			mapGen = int(g)
+		}
+		playerAlive := false
+		if objsTyped, ok := st["objects"].([]map[string]any); ok {
+			for _, m := range objsTyped {
+				if role, _ := m["role"].(string); role == "player" {
+					playerAlive = true
+					break
+				}
+			}
+		} else if objs, ok := st["objects"].([]any); ok {
+			for _, raw := range objs {
+				if m, ok := raw.(map[string]any); ok {
+					if role, _ := m["role"].(string); role == "player" {
+						playerAlive = true
+						break
+					}
+				}
+			}
+		}
+		imgBytes, _ := client.GetMapImage()
+		return overlay.MatchAlignContext{
+			InMatch:       inMatch,
+			IsGroundScale: isGround,
+			IsAirContext:  wtclient.IsAirOverlayContext(st),
+			MapGeneration: mapGen,
+			PlayerAlive:   playerAlive,
+			MapImageBytes: imgBytes,
+		}
+	})
 	overlayMgr.SetOnChange(func() {
 		client.NotifyExtraStateChanged()
 	})
@@ -2035,8 +2278,68 @@ func main() {
 	airLoadouts := airloadout.NewStore(baseDir)
 	offlineData := offlinedata.NewStore(baseDir)
 	client.SetOfflineStore(offlineData)
+	// [SLICE-3E: INTEL TRACKER]
+	intelTracker := intel.NewTracker(func(veh string) (bool, bool) {
+		if offlineData == nil {
+			return false, false
+		}
+		if spec, ok := offlineData.LookupAircraft(veh); ok && spec != nil {
+			return spec.Category == "helicopter" || spec.Category == "fixed_wing", true
+		}
+		return false, false
+	})
+	intelMock := intel.NewMockRunner(intelTracker)
+	client.SetFrameObserver(func(obs wtclient.FrameObservation) {
+		if obs.InMatch && intelMock.IsRunning() {
+			intelMock.Stop(nil)
+		}
+		dmg := make([]intel.HudItem, 0, len(obs.HudDamage))
+		for _, it := range obs.HudDamage {
+			dmg = append(dmg, intel.HudItem{
+				ID:     it.ID,
+				Msg:    it.Msg,
+				Sender: it.Sender,
+				Enemy:  it.Enemy,
+				Mode:   it.Mode,
+				Time:   it.Time,
+			})
+		}
+		intelTracker.Step(intel.FrameInput{
+			Now:                  obs.Now,
+			MatchID:              obs.MatchID,
+			InMatch:              obs.InMatch,
+			MatchEnding:          obs.MatchEnding,
+			MapInfo:              obs.MapInfo,
+			Objects:              obs.Objects,
+			HudDamage:            dmg,
+			ConfiguredOwner:      obs.ConfiguredOwner,
+			SelfDeathCount:       obs.SelfDeathCount,
+			LatestSelfDeathModel: obs.LatestSelfDeathModel,
+			HudKills:             obs.HudKills,
+		})
+	})
+	client.SetResetObserver(func() {
+		if !intelMock.IsRunning() {
+			intelTracker.Reset()
+		}
+		if snap := uiStore.Snapshot(); snap.BombingManualTargetX != nil || snap.BombingManualTargetY != nil {
+			_, _, _ = uiStore.Patch(map[string]any{
+				"bombing_manual_target_x": nil,
+				"bombing_manual_target_y": nil,
+			}, "match_reset")
+		}
+	})
 	histStore := history.NewStore(rs.RoutesDir)
 	histStore.SetAIHub(aiHub)
+	airCollector := history.NewAirEventCollector()
+	_, hubCh, _, hubCancel := client.Hub().Subscribe()
+	defer hubCancel()
+	go func() {
+		defer crashlog.Recover("main.airCollector")
+		for frame := range hubCh {
+			airCollector.ConsumeStateJSON(frame.JSON)
+		}
+	}()
 
 	attachAirEnvelopeResolver(client, airLoadouts, offlineData, uiStore)
 	client.SetBombingConfigProvider(func() wtclient.BombingConfig {
@@ -2092,6 +2395,7 @@ func main() {
 		appCfg:       appCfg,
 		routeStore:   rs,
 		historyStore: histStore,
+		airCollector: airCollector,
 		aiHub:        aiHub,
 		airLoadouts:  airLoadouts,
 		offlineData:  offlineData,
@@ -2099,6 +2403,9 @@ func main() {
 		targetCtrl:   targetCtrl,
 		overlayMgr:   overlayMgr,
 		uiStore:      uiStore,
+		// [SLICE-3E: INTEL TRACKER]
+		intelTracker: intelTracker,
+		intelMock:    intelMock,
 		devMode:      *devFlag,
 		baseDir:      baseDir,
 		httpClient: &http.Client{
@@ -2120,6 +2427,7 @@ func main() {
 	addr := net.JoinHostPort(*hostFlag, strconv.Itoa(*portFlag))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
+		crashlog.LogError("main.listen", "监听 %s 失败: %v", addr, err)
 		fmt.Fprintf(os.Stderr, "[战雷战术面板] 监听 %s 失败: %v\n", addr, err)
 		os.Exit(1)
 	}
@@ -2147,6 +2455,8 @@ func main() {
 			"ui_state":       srvCtx.uiStore.Snapshot(),
 			"target_control": srvCtx.targetCtrl.Snapshot(),
 			"overlay":        srvCtx.overlayMgr.Snapshot(),
+			// [SLICE-3E: INTEL TRACKER]
+			"intel_tracker":  srvCtx.intelTracker.Snapshot(time.Now()),
 			"network": map[string]any{
 				"listen_host": srvCtx.listenHost,
 				"listen_port": srvCtx.listenPort,
@@ -2190,22 +2500,29 @@ func main() {
 	browserURL := fmt.Sprintf("http://%s:%d", browserHost, actualPort)
 	if !*noBrowser {
 		time.AfterFunc(600*time.Millisecond, func() {
+			defer crashlog.Recover("main.openBrowser")
 			openBrowser(browserURL)
 		})
 	}
 	if *overlayFlag {
 		time.AfterFunc(900*time.Millisecond, func() {
+			defer crashlog.Recover("main.autoStartOverlay")
 			if err := overlayMgr.Start(browserURL); err != nil {
+				crashlog.LogError("main.autoStartOverlay", "%v", err)
 				fmt.Fprintf(os.Stderr, "[WT Tactical Map] 自动启动桌面悬浮窗失败: %v\n", err)
 			}
 		})
 	}
 
-	go srvCtx.prewarmCommonMaps()
+	go func() {
+		defer crashlog.Recover("main.prewarmCommonMaps")
+		srvCtx.prewarmCommonMaps()
+	}()
 
 	httpSrv := &http.Server{Handler: mux}
 	errCh := make(chan error, 1)
 	go func() {
+		defer crashlog.Recover("main.httpSrv")
 		if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 			errCh <- err
 		}
@@ -2217,6 +2534,7 @@ func main() {
 	case <-sigCh:
 		fmt.Println("\n[WT Tactical Map] 正在关闭服务...")
 	case err := <-errCh:
+		crashlog.LogError("main.httpSrv", "HTTP 服务异常退出: %v", err)
 		fmt.Fprintf(os.Stderr, "[WT Tactical Map] HTTP 服务异常退出: %v\n", err)
 	}
 	_ = httpSrv.Close()

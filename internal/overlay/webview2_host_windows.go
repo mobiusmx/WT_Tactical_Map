@@ -10,9 +10,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"wt-tactical-map/internal/crashlog"
 )
 
 var (
@@ -44,8 +47,10 @@ const (
 	wmNcCalcSize       = 0x0083
 	wmDpiChanged       = 0x02E0
 
-	wmSyncHostState = wmApp + 10
-	wmCloseHost     = wmApp + 11
+	wmSyncHostState    = wmApp + 10
+	wmCloseHost        = wmApp + 11
+	wmRefreshDpiBounds = wmApp + 12
+	wmEnsureTopMost    = wmApp + 13
 
 	dwmwaBorderColor = 34
 	dwmwaColorNone   = 0xFFFFFFFE
@@ -221,8 +226,9 @@ type comHandlerVtbl struct {
 }
 
 type comHandlerObj struct {
-	vtbl uintptr
-	id   uintptr
+	vtbl     uintptr
+	id       uintptr
+	refCount int32
 }
 
 var (
@@ -232,13 +238,15 @@ var (
 	wvHostClsName  = "WTTacticalOverlayWebView2Host"
 	wvHostClsDone  bool
 
-	comCbMu   sync.Mutex
-	comCbSeq  uintptr
-	comCbMap  = make(map[uintptr]func(hr uintptr, iface uintptr))
-	comVtbl   *comHandlerVtbl
-	comVtblMu sync.Once
+	comCbMu      sync.Mutex
+	comCbSeq     uintptr
+	comCbMap     = make(map[uintptr]func(hr uintptr, iface uintptr))
+	comLiveObjs  = make(map[uintptr]uintptr) // ptr -> id, tracks non-freed GlobalAlloc blocks
+	comVtbl      *comHandlerVtbl
+	comVtblMu    sync.Once
 
 	wvHostWndProc = syscall.NewCallback(func(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+		defer crashlog.Recover("overlay.wvHostWndProc")
 		if msg == wmNcCalcSize && wParam == 1 {
 			return 0
 		}
@@ -260,16 +268,44 @@ func getComHandlerVtbl() uintptr {
 				if ppv == 0 {
 					return eNoInterface
 				}
+				if this != 0 {
+					obj := (*comHandlerObj)(unsafe.Pointer(this))
+					atomic.AddInt32(&obj.refCount, 1)
+				}
 				*(*uintptr)(unsafe.Pointer(ppv)) = this
 				return sOK
 			}),
 			AddRef: syscall.NewCallback(func(this uintptr) uintptr {
-				return 1
+				if this == 0 {
+					return 0
+				}
+				obj := (*comHandlerObj)(unsafe.Pointer(this))
+				return uintptr(atomic.AddInt32(&obj.refCount, 1))
 			}),
 			Release: syscall.NewCallback(func(this uintptr) uintptr {
-				return 1
+				if this == 0 {
+					return 0
+				}
+				comCbMu.Lock()
+				id, alive := comLiveObjs[this]
+				if !alive {
+					comCbMu.Unlock()
+					return 0
+				}
+				obj := (*comHandlerObj)(unsafe.Pointer(this))
+				n := atomic.AddInt32(&obj.refCount, -1)
+				if n <= 0 {
+					delete(comLiveObjs, this)
+					delete(comCbMap, id)
+					comCbMu.Unlock()
+					_, _, _ = procGlobalFree.Call(this)
+					return 0
+				}
+				comCbMu.Unlock()
+				return uintptr(n)
 			}),
 			Invoke: syscall.NewCallback(func(this, hr, iface uintptr) uintptr {
+				defer crashlog.Recover("overlay.comHandler.Invoke")
 				obj := (*comHandlerObj)(unsafe.Pointer(this))
 				comCbMu.Lock()
 				fn := comCbMap[obj.id]
@@ -294,22 +330,42 @@ func allocComHandler(fn func(hr uintptr, iface uintptr)) uintptr {
 
 	ptr, _, _ := procGlobalAlloc.Call(gptrAllocFlags, unsafe.Sizeof(comHandlerObj{}))
 	if ptr == 0 {
+		comCbMu.Lock()
+		delete(comCbMap, id)
+		comCbMu.Unlock()
 		return 0
 	}
 	obj := (*comHandlerObj)(unsafe.Pointer(ptr))
 	obj.vtbl = getComHandlerVtbl()
 	obj.id = id
+	obj.refCount = 1
+
+	comCbMu.Lock()
+	comLiveObjs[ptr] = id
+	comCbMu.Unlock()
 	return ptr
 }
 
-func freeComHandler(ptr uintptr) {
-	if ptr != 0 {
-		obj := (*comHandlerObj)(unsafe.Pointer(ptr))
-		comCbMu.Lock()
-		delete(comCbMap, obj.id)
+func releaseComHandler(ptr uintptr) {
+	if ptr == 0 {
+		return
+	}
+	comCbMu.Lock()
+	id, alive := comLiveObjs[ptr]
+	if !alive {
+		comCbMu.Unlock()
+		return
+	}
+	delete(comCbMap, id)
+	obj := (*comHandlerObj)(unsafe.Pointer(ptr))
+	n := atomic.AddInt32(&obj.refCount, -1)
+	if n <= 0 {
+		delete(comLiveObjs, ptr)
 		comCbMu.Unlock()
 		_, _, _ = procGlobalFree.Call(ptr)
+		return
 	}
+	comCbMu.Unlock()
 }
 
 func comCall(obj uintptr, slot int, args ...uintptr) uintptr {
@@ -534,6 +590,16 @@ func (h *webview2Host) EnsureTopMost() {
 	show := h.desired.shouldShow
 	h.mu.Unlock()
 	if !closed && hwnd != 0 && show {
+		_, _, _ = procPostMessageW.Call(hwnd, wmEnsureTopMost, 0, 0)
+	}
+}
+
+func (h *webview2Host) applyEnsureTopMost(hwnd uintptr) {
+	h.mu.Lock()
+	closed := h.closed
+	show := h.desired.shouldShow
+	h.mu.Unlock()
+	if !closed && hwnd != 0 && show {
 		// Dirty check: only call SetWindowPos when WS_EX_TOPMOST is lost or a foreign window sits above us.
 		ex := getWindowLongPtr(hwnd, gwlExStyle)
 		needTop := (ex & wsExTopMost) == 0
@@ -573,6 +639,7 @@ func (h *webview2Host) Close() {
 }
 
 func (h *webview2Host) runLoop(targetURL, profileDir, dllPath string, bounds OverlayBounds, readyCh chan error) {
+	defer crashlog.Recover("overlay.webview2Host.runLoop")
 	defer close(h.doneCh)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -604,7 +671,7 @@ func (h *webview2Host) runLoop(targetURL, profileDir, dllPath string, bounds Ove
 		uintptr(unsafe.Pointer(clsPtr)),
 		uintptr(unsafe.Pointer(titlePtr)),
 		style,
-		uintptr(bounds.X), uintptr(bounds.Y), uintptr(bounds.Width), uintptr(bounds.Height),
+		uintptr(int32(bounds.X)), uintptr(int32(bounds.Y)), uintptr(int32(bounds.Width)), uintptr(int32(bounds.Height)),
 		0, 0, hInst, 0,
 	)
 	if hwnd == 0 {
@@ -722,6 +789,9 @@ func (h *webview2Host) runLoop(targetURL, profileDir, dllPath string, bounds Ove
 		_, _, _ = procDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
 
+	runtime.KeepAlive(profilePtr)
+	runtime.KeepAlive(urlPtr)
+
 	h.cleanupComLocked()
 
 	wvHostRegMu.Lock()
@@ -759,8 +829,8 @@ func (h *webview2Host) cleanupComLocked() {
 	comRelease(c2)
 	comRelease(c)
 	comRelease(env)
-	freeComHandler(ch)
-	freeComHandler(eh)
+	releaseComHandler(ch)
+	releaseComHandler(eh)
 	freeEnvOptions(eo)
 }
 
@@ -768,11 +838,16 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 	h.mu.Lock()
 	st := h.desired
 	ctrl := h.controller
+	closed := h.closed
 	prevShown := h.lastShown
 	prevBounds := h.lastBounds
 	hasAppliedEx := h.hasAppliedExStyle
 	prevAppliedEx := h.lastAppliedExStyle
 	h.mu.Unlock()
+
+	if closed {
+		return
+	}
 
 	if !st.shouldShow {
 		if prevShown || !hasAppliedEx {
@@ -832,12 +907,31 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 		_, _, _ = procSetWindowPos.Call(
 			hwnd,
 			hwndTopMost,
-			uintptr(b.X),
-			uintptr(b.Y),
-			uintptr(b.Width),
-			uintptr(b.Height),
+			uintptr(int32(b.X)),
+			uintptr(int32(b.Y)),
+			uintptr(int32(b.Width)),
+			uintptr(int32(b.Height)),
 			flags,
 		)
+		if boundsChanged {
+			// Guard against cross-DPI WM_DPICHANGED scaling offsets during SetWindowPos
+			var actualRc winRect
+			if r1, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&actualRc))); r1 != 0 {
+				aw := int(actualRc.Right - actualRc.Left)
+				ah := int(actualRc.Bottom - actualRc.Top)
+				if actualRc.Left != int32(b.X) || actualRc.Top != int32(b.Y) || aw != b.Width || ah != b.Height {
+					_, _, _ = procSetWindowPos.Call(
+						hwnd,
+						hwndTopMost,
+						uintptr(int32(b.X)),
+						uintptr(int32(b.Y)),
+						uintptr(int32(b.Width)),
+						uintptr(int32(b.Height)),
+						uintptr(swpNoZOrder|swpNoActivate),
+					)
+				}
+			}
+		}
 	}
 	if !prevShown {
 		if st.clickThrough {
@@ -865,6 +959,43 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 		h.posWriteCount++
 	}
 	h.mu.Unlock()
+}
+
+func (h *webview2Host) refreshDpiBounds(hwnd uintptr) {
+	h.mu.Lock()
+	st := h.desired
+	ctrl := h.controller
+	closed := h.closed
+	h.mu.Unlock()
+
+	if closed || !st.shouldShow {
+		return
+	}
+	b := st.bounds
+	if b.Width >= 320 && b.Height >= 240 {
+		var actualRc winRect
+		if r1, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&actualRc))); r1 != 0 {
+			aw := int(actualRc.Right - actualRc.Left)
+			ah := int(actualRc.Bottom - actualRc.Top)
+			if actualRc.Left != int32(b.X) || actualRc.Top != int32(b.Y) || aw != b.Width || ah != b.Height {
+				_, _, _ = procSetWindowPos.Call(
+					hwnd,
+					hwndTopMost,
+					uintptr(int32(b.X)),
+					uintptr(int32(b.Y)),
+					uintptr(int32(b.Width)),
+					uintptr(int32(b.Height)),
+					uintptr(swpNoZOrder|swpNoActivate),
+				)
+			}
+		}
+	}
+	if ctrl != 0 {
+		var rc winRect
+		_, _, _ = procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
+		comCall(ctrl, 6, uintptr(unsafe.Pointer(&rc))) // put_Bounds(&rc)
+		comCall(ctrl, 23)                               // NotifyParentWindowPositionChanged
+	}
 }
 
 func (h *webview2Host) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
@@ -929,10 +1060,25 @@ func (h *webview2Host) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 		h.applySync(hwnd)
 		return 0
 
-	case wmDisplayChange, wmDpiChanged:
+	case wmDisplayChange:
 		if h.mgr != nil {
 			h.mgr.ScheduleDisplayChange()
 		}
+		return 0
+
+	case wmDpiChanged:
+		_, _, _ = procPostMessageW.Call(hwnd, wmRefreshDpiBounds, 0, 0)
+		if h.mgr != nil {
+			h.mgr.ScheduleDisplayChange()
+		}
+		return 0
+
+	case wmRefreshDpiBounds:
+		h.refreshDpiBounds(hwnd)
+		return 0
+
+	case wmEnsureTopMost:
+		h.applyEnsureTopMost(hwnd)
 		return 0
 
 	case wmCloseHost:

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"wt-tactical-map/internal/crashlog"
 )
 
 type ActionItem struct {
@@ -87,6 +89,7 @@ func StartGlobalNumpadListener(q *TargetControlQueue) func() {
 	prevDown := make(map[uintptr]bool, len(vkMap))
 
 	go func() {
+		defer crashlog.Recover("hotkeys.StartGlobalNumpadListener")
 		ticker := time.NewTicker(40 * time.Millisecond)
 		defer ticker.Stop()
 		for {

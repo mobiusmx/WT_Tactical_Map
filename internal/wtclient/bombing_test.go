@@ -454,3 +454,299 @@ func Test3D4BombingBallisticsSweepOverspeedAndMultiSalvo(t *testing.T) {
 		t.Fatalf("expected fuze delay 1.5s added to detonate countdown, got %+v", drops[0])
 	}
 }
+
+func Test3D41BombingHeadingStabilityAndTwoStageFusion(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	mapInfo := map[string]any{
+		"map_min": []any{-32768.0, -32768.0},
+		"map_max": []any{32768.0, 32768.0},
+	}
+	t0 := time.Unix(1700030000, 0)
+
+	// 1. 15km far-range stability under map_obj position/dx-dy jitter + ±1.8° AoS noise
+	bt := NewBombingTracker()
+	minErr, maxErr := 999.0, -999.0
+	for i := 0; i < 120; i++ {
+		now := t0.Add(time.Duration(i) * 67 * time.Millisecond) // ~15Hz
+		jitterX := 0.5 + 0.00025*math.Sin(float64(i)*1.9)
+		jitterY := 0.72929 - float64(i)*0.00025
+		dxNoise := 0.08 * math.Sin(float64(i)*2.7)
+		aosNoise := 1.8 * math.Sin(float64(i)*2.3)
+		objs := []map[string]any{
+			{"role": "player", "x": jitterX, "y": jitterY, "dx": dxNoise, "dy": -1.0},
+			{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.5}, // ~15km North
+		}
+		tel := map[string]any{
+			"valid":        true,
+			"vehicle_type": "fa_18c_late",
+			"altitude_m":   3500.0,
+			"tas_kmh":      900.0,
+			"ias_kmh":      760.0,
+			"climb_mps":    0.0,
+			"heading_deg":  0.0, // Pure compass dead-on North
+			"roll_deg":     0.0,
+			"aos_deg":      aosNoise,
+		}
+		g := bt.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.25},
+			Telemetry:    tel,
+			MapInfo:      mapInfo,
+			Objects:      objs,
+		}, now)
+		if g == nil || g.HeadingErrorDeg == nil {
+			t.Fatalf("frame %d: expected valid heading_error_deg", i)
+		}
+		e := *g.HeadingErrorDeg
+		if e < minErr {
+			minErr = e
+		}
+		if e > maxErr {
+			maxErr = e
+		}
+		if i > 15 && g.LateralZone != "green" {
+			t.Fatalf("frame %d: expected far-range aligned LateralZone=green, got %s (err=%.2f)", i, g.LateralZone, e)
+		}
+	}
+	if p2p := maxErr - minErr; p2p >= 0.25 {
+		t.Fatalf("expected 15km far-range CDI peak-to-peak jitter < 0.25°, got %.3f° (min=%.2f, max=%.2f)", p2p, minErr, maxErr)
+	}
+
+	// 2. T_release > 6s: nose aimed at target -> 0.0° error even with 25° bank & 3.0° AoS
+	bt2 := NewBombingTracker()
+	objsFar := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.72},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.5}, // ~14.4km ahead, T_rel > 25s
+	}
+	telBankFar := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   3500.0,
+		"tas_kmh":      900.0,
+		"climb_mps":    0.0,
+		"heading_deg":  0.0,
+		"roll_deg":     25.0,
+		"aos_deg":      3.0,
+	}
+	gFar := bt2.Evaluate(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.25},
+		Telemetry:    telBankFar,
+		MapInfo:      mapInfo,
+		Objects:      objsFar,
+	}, t0)
+	if gFar.TimeToReleaseS == nil || *gFar.TimeToReleaseS <= 6.0 {
+		t.Fatalf("expected T_release > 6s, got %v", gFar.TimeToReleaseS)
+	}
+	if gFar.HeadingErrorDeg == nil || *gFar.HeadingErrorDeg != 0.0 {
+		t.Fatalf("expected 0.0° error when nose aligned at T_release > 6s, got %v", gFar.HeadingErrorDeg)
+	}
+
+	// 3. Final window (T_release <= 2s): blends AoS + clamped ±2.0° turn lead & keeps lateral_err_m geometrically consistent
+	bt3 := NewBombingTracker()
+	objsFinal := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.562},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.5}, // ~4063m ahead (T_rel ~ 0.8s)
+	}
+	var gFinal *BombingGuidance
+	for i := 0; i < 15; i++ {
+		telFinal := map[string]any{
+			"valid":        true,
+			"vehicle_type": "fa_18c_late",
+			"altitude_m":   1200.0,
+			"tas_kmh":      900.0,
+			"climb_mps":    0.0,
+			"heading_deg":  0.0,
+			"roll_deg":     45.0, // high bank turn rate (~2.2 deg/s)
+			"aos_deg":      2.0,
+		}
+		gFinal = bt3.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ReleaseDelaySec: 0.20},
+			Telemetry:    telFinal,
+			MapInfo:      mapInfo,
+			Objects:      objsFinal,
+		}, t0.Add(time.Duration(i)*67*time.Millisecond))
+	}
+	if gFinal.TimeToReleaseS == nil || *gFinal.TimeToReleaseS > 2.0 {
+		t.Fatalf("expected T_release <= 2.0s for final fusion test, got %v", gFinal.TimeToReleaseS)
+	}
+	if gFinal.PredictedTrackDeg == nil || math.Abs(signedAngleDiffDeg(*gFinal.PredictedTrackDeg, 0.0)) > 6.0 {
+		t.Fatalf("expected bounded fused track correction, got %v", gFinal.PredictedTrackDeg)
+	}
+	if gFinal.HeadingErrorDeg == nil || gFinal.LateralErrM == nil || gFinal.DistToTargetM == nil {
+		t.Fatalf("missing lateral metrics in final window")
+	}
+	expectedLat := *gFinal.DistToTargetM * math.Sin(math.Abs(*gFinal.HeadingErrorDeg)*math.Pi/180.0)
+	if math.Abs(*gFinal.LateralErrM-expectedLat) > 6.0 {
+		t.Fatalf("expected lateral_err_m (%.1f) consistent with heading_error_deg (%.1f -> %.1f)",
+			*gFinal.LateralErrM, *gFinal.HeadingErrorDeg, expectedLat)
+	}
+
+	// 4. One-Euro Filter fast turn responsiveness (0° -> +12° step tracks >= 85% within 0.4s) and zero deadband recovery
+	bt4 := NewBombingTracker()
+	objsTurn := []map[string]any{
+		{"role": "player", "x": 0.5, "y": 0.72},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.5},
+	}
+	// Prime at 0°
+	for i := 0; i < 5; i++ {
+		bt4.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp"},
+			Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 3500.0, "tas_kmh": 900.0, "heading_deg": 0.0},
+			MapInfo:      mapInfo,
+			Objects:      objsTurn,
+		}, t0.Add(time.Duration(i)*67*time.Millisecond))
+	}
+	// Rapid yaw to 348° (bearing 0° - 348° = +12°) over 0.40s (6 frames @ 15Hz)
+	var gTurn *BombingGuidance
+	for i := 5; i < 11; i++ {
+		gTurn = bt4.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp"},
+			Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 3500.0, "tas_kmh": 900.0, "heading_deg": 348.0},
+			MapInfo:      mapInfo,
+			Objects:      objsTurn,
+		}, t0.Add(time.Duration(i)*67*time.Millisecond))
+	}
+	if gTurn.HeadingErrorDeg == nil || *gTurn.HeadingErrorDeg < 10.2 {
+		t.Fatalf("expected 1€ filter to track +12° turn >= 85%% (10.2°) within 0.4s, got %v", gTurn.HeadingErrorDeg)
+	}
+	// Level back to 0.1° (inside ±0.15° deadband) -> settles to 0.0°
+	var gSettle *BombingGuidance
+	for i := 11; i < 35; i++ {
+		gSettle = bt4.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp"},
+			Telemetry:    map[string]any{"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 3500.0, "tas_kmh": 900.0, "heading_deg": 359.9},
+			MapInfo:      mapInfo,
+			Objects:      objsTurn,
+		}, t0.Add(time.Duration(i)*67*time.Millisecond))
+	}
+	if gSettle.HeadingErrorDeg == nil || *gSettle.HeadingErrorDeg != 0.0 {
+		t.Fatalf("expected ±0.15° deadband to settle to 0.0°, got %v", gSettle.HeadingErrorDeg)
+	}
+}
+
+func TestBombingMixedMapScaleConsistencyAndMatchReset(t *testing.T) {
+	st := loadTestOfflineStore(t)
+
+	// 1. 8111 classifyObject must NOT misclassify Oahu mission/port hostile markers as bomb_target,
+	// and findInGameBombingMarker must ignore normal squad/team pings.
+	rawMissionMarker := map[string]any{
+		"type": "mission_target", "icon": "port_marker", "color": "#FF2020", "blink": 0, "x": 0.48, "y": 0.52,
+	}
+	classifiedMission := classifyObject(rawMissionMarker)
+	if classifiedMission["role"] == "ping" && classifiedMission["ping_kind"] == "bomb_target" {
+		t.Fatalf("expected mission_target not to be classified as ping/bomb_target, got %+v", classifiedMission)
+	}
+
+	rawSquadPing := map[string]any{
+		"type": "attention", "icon": "squad", "color": "#FFFF00", "blink": 1, "x": 0.42, "y": 0.42,
+	}
+	classifiedPing := classifyObject(rawSquadPing)
+	if _, _, _, ok := findInGameBombingMarker([]map[string]any{classifiedPing}); ok {
+		t.Fatalf("expected normal squad ping NOT to be locked as bombing target")
+	}
+
+	rawTrueDesignator := map[string]any{
+		"type": "target_point", "icon": "target_point", "color": "#FF2020", "blink": 0, "x": 0.50, "y": 0.44,
+	}
+	classifiedTrue := classifyObject(rawTrueDesignator)
+	if tx, ty, name, ok := findInGameBombingMarker([]map[string]any{classifiedTrue}); !ok || name != "轰炸目标·游戏标点" || math.Abs(tx-0.50) > 1e-6 || math.Abs(ty-0.44) > 1e-6 {
+		t.Fatalf("expected explicit target_point to lock as 轰炸目标·游戏标点, got ok=%v name=%s (%v,%v)", ok, name, tx, ty)
+	}
+
+	// 2. Oahu full-map [-65536, 65536] vs local ground-zone [-4000, 4000] zoom consistency
+	// World coordinates: Target at (0, 3500), Player at (0, -3500) -> 7000m due North (0 deg)
+	airMap := map[string]any{"map_min": []any{-65536.0, -65536.0}, "map_max": []any{65536.0, 65536.0}}
+	gndMap := map[string]any{"map_min": []any{-4000.0, -4000.0}, "map_max": []any{4000.0, 4000.0}}
+
+	pAirX, pAirY, _ := offlinedata.WorldToNormalized(0, -3500, airMap)
+	tAirX, tAirY, _ := offlinedata.WorldToNormalized(0, 3500, airMap)
+	pGndX, pGndY, _ := offlinedata.WorldToNormalized(0, -3500, gndMap)
+	tGndX, tGndY, _ := offlinedata.WorldToNormalized(0, 3500, gndMap)
+
+	tel := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   1500.0,
+		"tas_kmh":      850.0,
+		"climb_mps":    0.0,
+		"heading_deg":  0.0,
+	}
+
+	bt := NewBombingTracker()
+	t0 := time.Unix(1700050000, 0)
+	gAir := bt.Evaluate(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ManualTargetX: &tAirX, ManualTargetY: &tAirY},
+		Telemetry:    tel,
+		MapInfo:      airMap,
+		Objects:      []map[string]any{{"role": "player", "x": pAirX, "y": pAirY}},
+		MatchID:      "oahu_match_1",
+	}, t0)
+
+	// Switch to ground-scale viewport with same raw manual config (reprojected via world coords)
+	gGnd := bt.Evaluate(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ManualTargetX: &tAirX, ManualTargetY: &tAirY},
+		Telemetry:    tel,
+		MapInfo:      gndMap,
+		Objects:      []map[string]any{{"role": "player", "x": pGndX, "y": pGndY}},
+		MatchID:      "oahu_match_1",
+	}, t0.Add(100*time.Millisecond))
+
+	if gAir == nil || gGnd == nil || !gAir.Valid || !gGnd.Valid {
+		t.Fatalf("expected valid guidance in both viewports, got air=%+v gnd=%+v", gAir, gGnd)
+	}
+	if gAir.DistToTargetM == nil || gGnd.DistToTargetM == nil || math.Abs(*gAir.DistToTargetM-7000.0) > 1.0 || math.Abs(*gGnd.DistToTargetM-7000.0) > 1.0 {
+		t.Fatalf("expected 7000m dist in both air and ground viewports, got air=%v gnd=%v", gAir.DistToTargetM, gGnd.DistToTargetM)
+	}
+	if gGnd.TargetX == nil || gGnd.TargetY == nil || math.Abs(*gGnd.TargetX-tGndX) > 1e-4 || math.Abs(*gGnd.TargetY-tGndY) > 1e-4 {
+		t.Fatalf("expected manual target reprojected to ground viewport (%v,%v), got (%v,%v)", tGndX, tGndY, gGnd.TargetX, gGnd.TargetY)
+	}
+	if gAir.CCIPX == nil || gGnd.CCIPX == nil || gAir.ReleaseX == nil || gGnd.ReleaseX == nil {
+		t.Fatalf("expected valid CCIP and ReleaseX/Y in both viewports")
+	}
+	ccipAirWX, ccipAirWZ, _ := offlinedata.NormalizedToWorld(*gAir.CCIPX, *gAir.CCIPY, airMap)
+	ccipGndWX, ccipGndWZ, _ := offlinedata.NormalizedToWorld(*gGnd.CCIPX, *gGnd.CCIPY, gndMap)
+	if math.Hypot(ccipAirWX-ccipGndWX, ccipAirWZ-ccipGndWZ) > 1.0 {
+		t.Fatalf("expected CCIP world impact to match across zoom scales, diff=%.2fm", math.Hypot(ccipAirWX-ccipGndWX, ccipAirWZ-ccipGndWZ))
+	}
+	relAirWX, relAirWZ, _ := offlinedata.NormalizedToWorld(*gAir.ReleaseX, *gAir.ReleaseY, airMap)
+	relGndWX, relGndWZ, _ := offlinedata.NormalizedToWorld(*gGnd.ReleaseX, *gGnd.ReleaseY, gndMap)
+	if math.Hypot(relAirWX-relGndWX, relAirWZ-relGndWZ) > 1.0 {
+		t.Fatalf("expected CCRP ReleaseX/Y world coords to match across zoom scales, diff=%.2fm", math.Hypot(relAirWX-relGndWX, relAirWZ-relGndWZ))
+	}
+
+	// 3. Flying away from target (heading 180 South while target is North) -> TargetAligned=false, ReleaseX/Y=nil
+	telSouth := map[string]any{
+		"valid": true, "vehicle_type": "fa_18c_late", "altitude_m": 1500.0, "tas_kmh": 850.0, "climb_mps": 0.0, "heading_deg": 180.0,
+	}
+	gAway := bt.Evaluate(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp", ManualTargetX: &tAirX, ManualTargetY: &tAirY},
+		Telemetry:    telSouth,
+		MapInfo:      airMap,
+		Objects:      []map[string]any{{"role": "player", "x": pAirX, "y": pAirY}},
+		MatchID:      "oahu_match_1",
+	}, t0.Add(200*time.Millisecond))
+	if gAway.TargetAligned || gAway.ReleaseX != nil || gAway.ReleaseY != nil {
+		t.Fatalf("expected TargetAligned=false and ReleaseX/Y=nil when flying away, got aligned=%v relX=%v", gAway.TargetAligned, gAway.ReleaseX)
+	}
+
+	// 4. MatchID change resets tracker manual world cache & locks
+	bt.Evaluate(BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_500lb_mk_82_ldgp"},
+		Telemetry:    tel,
+		MapInfo:      airMap,
+		Objects:      []map[string]any{{"role": "player", "x": pAirX, "y": pAirY}},
+		MatchID:      "oahu_match_2",
+	}, t0.Add(300*time.Millisecond))
+	if bt.hasManualWorld || bt.hasLastManualRaw || bt.hasLockedBase {
+		t.Fatalf("expected MatchID change to clear manualWorld & lockedBase caches")
+	}
+}

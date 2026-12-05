@@ -78,6 +78,31 @@ func (m *Manager) SetInteractive(v bool) bool {
 	return v
 }
 
+// SetAirManualBgOpacity sets or clears the runtime-only air-mode background opacity override.
+func (m *Manager) SetAirManualBgOpacity(v *float64) *float64 {
+	m.mu.Lock()
+	out := m.setAirManualBgOpacityLocked(v)
+	m.mu.Unlock()
+	m.notify()
+	return out
+}
+
+func (m *Manager) FitTargetMonitor() OverlayBounds {
+	return m.FitPrimaryMonitor()
+}
+
+func (m *Manager) RefreshMonitors() OverlaySnapshot {
+	mons := enumerateMonitors()
+	m.mu.Lock()
+	m.monitors = mons
+	if len(mons) > 0 && m.activeMonitorKey == "" {
+		m.activeMonitorKey = mons[0].ProfileKey
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+	return snap
+}
+
 func (m *Manager) FitPrimaryMonitor() OverlayBounds {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -99,7 +124,7 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 	m.mu.Lock()
 	err := m.applyConfigPatchLocked(patch)
-	cfg := m.cfg
+	cfg := CloneOverlayConfig(m.cfg)
 	m.mu.Unlock()
 	if err == nil {
 		m.notify()
@@ -140,6 +165,22 @@ func (m *Manager) DismissFullscreenWarning() {
 	m.mu.Lock()
 	m.fullscreenDismissed = true
 	m.fullscreen.WarningActive = false
+	m.mu.Unlock()
+	m.notify()
+}
+
+func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
+	return nil, fmt.Errorf("视觉自动贴合仅支持 Windows 桌面悬浮窗")
+}
+
+func (m *Manager) StartTwoPointAlign() error {
+	return fmt.Errorf("两点框选贴合仅支持 Windows 桌面悬浮窗")
+}
+
+func (m *Manager) FinishTwoPointAlign(keepInteractive bool) {
+	m.mu.Lock()
+	m.twoPointAlignActive = false
+	m.interactive = keepInteractive
 	m.mu.Unlock()
 	m.notify()
 }

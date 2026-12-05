@@ -24,10 +24,16 @@
         <div id="overlayMapInlineBar" class="ov-map-inline-bar">
           <span id="lblOverlayMapSizeInline" class="ov-map-size-tag">320px</span>
           <label class="ov-map-opacity-label">
-            <span>透明</span>
-            <input id="rangeOverlayMapOpacityInline" type="range" min="25" max="100" step="1" value="88" class="range-input ov-inline-range">
+            <span>底图</span>
+            <input id="rangeOverlayMapOpacityInline" type="range" min="0" max="100" step="1" value="88" class="range-input ov-inline-range">
             <span id="lblOverlayMapOpacityInline" class="ov-inline-val">88%</span>
           </label>
+          <!-- [SLICE-3E: INTEL TRACKER] -->
+          <label class="switch-label compact ov-intel-switch" title="战报态势追踪 / 击杀链标点">
+            <input type="checkbox" id="chkOverlayMapIntelTracker" checked>
+            <span>击杀链</span>
+          </label>
+          <button id="btnOverlayClearBombTarget" class="btn-mini hidden" type="button" title="清除当前轰炸目标">清靶</button>
         </div>
       </div>
 
@@ -59,8 +65,16 @@
               <input id="rangeOverlayInlineOpacity" type="range" min="25" max="100" step="1" value="92" class="range-input ov-inline-range">
               <span id="lblOverlayInlineOpacity" class="ov-inline-val">92%</span>
             </label>
-            <button id="btnOverlayFitMonitor" class="btn-mini" type="button">铺满主屏</button>
+            <button id="btnOverlayFitMonitor" class="btn-mini" type="button">铺满当前屏</button>
+            <button id="btnOverlayInlineAutoAlign" class="btn-mini btn-accent" type="button" title="自动识别游戏原生小地图并贴合">一键自动贴合</button>
+            <button id="btnOverlayInlineTwoPointAlign" class="btn-mini" type="button" title="依次点击原生小地图左上角与右下角完成精准框选">两点框选贴合</button>
+            <button id="btnOverlayToggleCalibrate" class="btn-mini" type="button" title="开启像素级微调校准模式">微调校准</button>
             <button id="btnOverlayOpenSettings" class="btn-mini" type="button">完整设置</button>
+            <!-- [SLICE-3E: INTEL TRACKER] -->
+            <label class="switch-label compact ov-intel-switch" title="战报态势追踪 / 击杀链标点">
+              <input type="checkbox" id="chkOverlayInlineIntelTracker" checked>
+              <span>击杀链标点</span>
+            </label>
             <button id="btnOverlayLockNow" class="btn-mini btn-accent" type="button">锁定外框（内图可拖）</button>
           </div>
         </div>
@@ -72,6 +86,22 @@
         <div class="ov-resize-handle ov-resize-ne" data-resize="ne"></div>
         <div class="ov-resize-handle ov-resize-sw" data-resize="sw"></div>
         <div class="ov-resize-handle ov-resize-se" data-resize="se"></div>
+      </div>
+
+      <!-- 手动像素级微调校准悬浮条 -->
+      <div id="overlayCalibrateBar" class="ov-calibrate-bar hidden" aria-label="像素级微调校准工具条">
+        <span class="ov-cal-title">像素级微调：方向键 1px 移外框 · Shift+方向键微调内图 · +/- 缩放内图</span>
+        <span id="lblOverlayCalibrateInfo" class="ov-inline-val">缩放 1.000x · 偏移 (0, 0)</span>
+        <button id="btnOverlayCalScaleDown" class="btn-mini" type="button" title="缩小内图 (-0.005)">-</button>
+        <button id="btnOverlayCalScaleUp" class="btn-mini" type="button" title="放大内图 (+0.005)">+</button>
+        <button id="btnOverlayCalReset" class="btn-mini" type="button">重置</button>
+        <button id="btnOverlayCalDone" class="btn-mini btn-accent" type="button">完成锁定</button>
+      </div>
+
+      <!-- 两点框选贴合全屏十字准星选点层 -->
+      <div id="overlayTwoPointLayer" class="ov-two-point-layer hidden" aria-label="两点框选贴合选点层">
+        <div id="overlayTwoPointBanner" class="ov-two-point-banner">请依次点击游戏原生小地图的【左上角顶点】和【右下角顶点】（按 Esc 取消）</div>
+        <div id="overlayTwoPointBox" class="ov-two-point-box hidden"></div>
       </div>
 
       <!-- 浏览器直接打开 ?mode=overlay 时的轻量恢复控制 -->
@@ -222,6 +252,8 @@
           <button type="button" id="btnMobileDraw" class="mobile-qbtn" title="开启/退出标绘模式">标绘</button>
           <button type="button" id="btnMobileUndo" class="mobile-qbtn" title="快捷撤回">撤回</button>
           <button type="button" id="btnMobileClearDraw" class="mobile-qbtn mobile-qbtn-warn" title="快捷清空标绘/路标">清空</button>
+          <!-- [SLICE-3E: INTEL TRACKER] -->
+          <button type="button" id="btnMobileIntel" class="mobile-qbtn" title="展开敌方动态态势花名册">态势</button>
         </div>
       </div>
 
@@ -351,6 +383,52 @@
             <button id="btnToggleDesktopOverlay" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
             <button id="btnOpenOverlaySettings" class="btn btn-secondary" type="button">热键与 HUD 设置</button>
           </div>
+          <div class="overlay-monitor-field spaced-top">
+            <div class="overlay-monitor-head">
+              <label class="overlay-monitor-label" for="selSidebarOverlayMonitor">悬浮窗目标显示器</label>
+              <span id="lblSidebarOverlayMonitorHint" class="overlay-monitor-hint">自动跟随战雷</span>
+            </div>
+            <select id="selSidebarOverlayMonitor" class="select-input">
+              <option value="auto_game">自动跟随战雷窗口（默认）</option>
+            </select>
+          </div>
+          <div class="btn-grid-2 spaced-top">
+            <button id="btnSidebarAutoAlign" class="btn btn-secondary" type="button" title="视觉识别游戏原生小地图并一键自动贴合">一键自动贴合</button>
+            <button id="btnSidebarTwoPointAlign" class="btn btn-secondary" type="button" title="在游戏屏依次点击原生小地图左上角和右下角顶点，100% 精准贴合">两点框选贴合</button>
+          </div>
+          <div class="btn-grid-2 spaced-top">
+            <label class="switch-label compact" for="chkSidebarHideMapBg" title="开启后仅隐藏悬浮窗底图（0%），关闭时恢复原底图透明度">
+              <input type="checkbox" id="chkSidebarHideMapBg">
+              <span>隐藏悬浮窗底图</span>
+            </label>
+            <label class="switch-label compact" for="chkSidebarSeeThroughAlign" title="底图 0% 透底 + 隐藏重复点位，只叠加预测敌情与路线">
+              <input type="checkbox" id="chkSidebarSeeThroughAlign">
+              <span>透底贴合</span>
+            </label>
+          </div>
+          <label class="switch-label compact spaced-top" for="chkSidebarAutoRestoreAirBg" title="空战及驾驶飞机/直升机/无人机时无游戏原生小地图，自动临时恢复底图、完整图标与无裁切缩放，切回地面自动还原">
+            <input type="checkbox" id="chkSidebarAutoRestoreAirBg" checked>
+            <span>空战/空中自动恢复底图</span>
+          </label>
+          <div id="sidebarOverlayAirRestoreHint" class="overlay-info-mini hidden">
+            空中模式：已自动恢复底图，切回地面自动还原透底
+          </div>
+          <div class="sidebar-ov-sliders spaced-top">
+            <div class="sidebar-ov-slider-row">
+              <span class="sidebar-ov-slider-label">底图透明</span>
+              <input id="rangeSidebarMapBgOpacity" type="range" min="0" max="100" step="1" value="88" class="range-input">
+              <span id="lblSidebarMapBgOpacity" class="ov-inline-val">88%</span>
+            </div>
+            <div class="sidebar-ov-slider-row">
+              <span class="sidebar-ov-slider-label">战术透明</span>
+              <input id="rangeSidebarTacticalOpacity" type="range" min="20" max="100" step="1" value="100" class="range-input">
+              <span id="lblSidebarTacticalOpacity" class="ov-inline-val">100%</span>
+            </div>
+          </div>
+          <label class="switch-label compact spaced-top" for="chkSidebarDedupeNativeIcons" title="悬浮窗隐藏与游戏原生小地图重复的 A/B/C 点和普通友军图标">
+            <input type="checkbox" id="chkSidebarDedupeNativeIcons">
+            <span>贴合去重（隐藏原生已有 A/B/C 与友军）</span>
+          </label>
           <button id="btnOpenWebOverlay" class="btn btn-secondary full-width spaced-top" type="button" title="在独立浏览器标签页打开纯净叠加视图 (?mode=overlay)">
             打开网页纯净叠加视图
           </button>
@@ -470,7 +548,7 @@
                 <input type="range" id="rangeBombDelay" min="-0.2" max="1.0" step="0.05" value="0.25" class="range-input">
                 <span id="lblBombDelay" class="alert-range-val">0.25s</span>
               </div>
-              <div class="alert-range-row">
+              <div class="alert-range-row alert-row-wrap">
                 <span class="alert-range-label">引信/按键</span>
                 <select id="selBombFuzeDelay" class="select-input select-compact" title="炸弹定时引信延迟（叠加到落弹倒计时）">
                   <option value="0">瞬发 (0.0s)</option>
@@ -512,6 +590,27 @@
               <span id="airLoadoutCurrentBadge" class="badge badge-muted">未在固定翼空战</span>
             </div>
           </div>
+
+          <!-- [SLICE-3E: INTEL TRACKER] 战报态势追踪总开关与敌方动态花名册 -->
+          <div id="intelRosterCard" class="intel-roster-box">
+            <div class="intel-roster-header">
+              <span class="intel-roster-title">敌方动态态势</span>
+              <div class="intel-roster-badges">
+                <span id="intelAirAlertBadge" class="badge badge-warn hidden">✈ 空情活跃</span>
+                <span id="intelCountBadge" class="badge badge-muted">待命中</span>
+              </div>
+            </div>
+            <div class="toggle-row">
+              <label class="switch-label compact" for="chkIntelTrackerEnabled">
+                <input type="checkbox" id="chkIntelTrackerEnabled" checked>
+                <span>战报态势追踪（击杀链标点）</span>
+              </label>
+              <button id="btnIntelMockDemo" class="btn-mini btn-accent" type="button" title="无需启动游戏，分步演练击杀链与空情提醒">运行战报追踪演示</button>
+            </div>
+            <div id="intelMockBanner" class="intel-mock-banner hidden"></div>
+            <div id="intelRosterList" class="intel-roster-list"></div>
+          </div>
+
           <div class="alert-config-block">
             <div class="toggle-row">
               <label class="switch-label" for="chkAllyLossAlert">
@@ -853,6 +952,47 @@
         </div>
       </div>
 
+      <div id="matchReplaySection" class="replay-section hidden">
+        <div class="replay-header-row">
+          <div class="replay-title-group">
+            <span class="replay-title">单局轨迹复盘与战报卡</span>
+            <span id="replayMatchMeta" class="meta-line">--</span>
+          </div>
+          <div class="replay-controls">
+            <label class="switch-label compact" for="chkReplayBaseTrack">
+              <input type="checkbox" id="chkReplayBaseTrack" checked>
+              <span>基础航迹</span>
+            </label>
+            <label class="switch-label compact" for="chkReplayAirEvents">
+              <input type="checkbox" id="chkReplayAirEvents" checked>
+              <span>空战事件层</span>
+            </label>
+            <button id="btnExportReplayPng" class="btn btn-primary btn-xs" type="button">导出战报 PNG</button>
+          </div>
+        </div>
+        <div id="replayTitlesRow" class="replay-titles-row hidden"></div>
+        <div class="replay-grid">
+          <div class="replay-canvas-col">
+            <div class="replay-canvas-wrap">
+              <canvas id="matchReplayCanvas" width="420" height="420" aria-label="单局轨迹与空战事件复盘画布"></canvas>
+            </div>
+            <div class="replay-legend">
+              <span><i class="lg-dot lg-track"></i>航迹(S→E)</span>
+              <span><i class="lg-dot lg-bomb"></i>投弹→落点</span>
+              <span><i class="lg-dot lg-pullup"></i>擦地拉起</span>
+              <span><i class="lg-dot lg-g"></i>过载/极速</span>
+              <span><i class="lg-dot lg-threat"></i>导弹威胁</span>
+            </div>
+          </div>
+          <div class="replay-info-col">
+            <div id="replayAirSummaryBar" class="replay-air-summary"></div>
+            <div id="replayCommentBox" class="replay-comment-box"></div>
+            <div class="replay-timeline-head">空战事件时间轴（点击定位）</div>
+            <div id="replayAirEventTimeline" class="replay-timeline"></div>
+          </div>
+        </div>
+      </div>
+
       <details id="historyDetailDetails" class="history-detail-details" open>
         <summary class="history-detail-summary">展开 / 收起局后明细表格</summary>
         <div class="history-table-wrap">
@@ -1127,11 +1267,20 @@
           <div class="overlay-settings-subtitle">悬浮窗宿主与状态控制</div>
           <div class="btn-grid-2">
             <button id="btnModalOverlayStartStop" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
-            <button id="btnModalOverlayFitMonitor" class="btn btn-secondary" type="button">铺满主显示器</button>
+            <button id="btnModalOverlayFitMonitor" class="btn btn-secondary" type="button">铺满目标显示器</button>
           </div>
           <div class="btn-grid-2 spaced-top">
             <button id="btnModalOverlayToggleVisible" class="btn btn-secondary" type="button" disabled>隐藏悬浮窗</button>
             <button id="btnModalOverlayToggleInteractive" class="btn btn-secondary" type="button" disabled>解锁外框（调位置大小）</button>
+          </div>
+          <div class="overlay-monitor-field spaced-top">
+            <div class="overlay-monitor-head">
+              <label class="overlay-monitor-label" for="selModalOverlayMonitor">悬浮窗目标显示器</label>
+              <button id="btnRefreshOverlayMonitors" class="btn-mini" type="button">刷新显示器</button>
+            </div>
+            <select id="selModalOverlayMonitor" class="select-input">
+              <option value="auto_game">自动跟随战雷窗口（默认）</option>
+            </select>
           </div>
           <div class="alert-range-row spaced-top">
             <span class="alert-range-label">整体透明度</span>
@@ -1183,6 +1332,33 @@
 
         <div class="overlay-settings-box">
           <div class="overlay-settings-subtitle">顶部罗盘航标与小地图布局</div>
+          <div class="btn-grid-2">
+            <button id="btnModalAutoAlign" class="btn btn-primary" type="button" title="视觉识别游戏原生小地图并一键贴合">一键自动贴合原生小地图</button>
+            <button id="btnModalTwoPointAlign" class="btn btn-secondary" type="button" title="依次点击原生小地图左上角与右下角顶点，进入半透明微调确认">两点框选贴合</button>
+          </div>
+          <div class="btn-grid-2 spaced-top">
+            <button id="btnResetMapAlignment" class="btn btn-secondary" type="button" title="恢复内图缩放 1.0 与偏移 (0, 0)">重置贴合校准</button>
+            <label class="switch-label compact" for="chkModalHideMapBg" title="开启后底图透明度设为 0%，关闭时恢复记忆的非零底图透明度">
+              <input type="checkbox" id="chkModalHideMapBg">
+              <span>隐藏悬浮窗底图</span>
+            </label>
+          </div>
+          <label class="switch-label spaced-top" for="chkModalAutoRestoreAirBg">
+            <input type="checkbox" id="chkModalAutoRestoreAirBg" checked>
+            <span>空战/空中自动恢复底图（纯空战/CAS 自动恢复底图与完整图标）</span>
+          </label>
+          <label class="switch-label" for="chkAutoAlignOnMatchStart">
+            <input type="checkbox" id="chkAutoAlignOnMatchStart" checked>
+            <span>开局自动贴合一次（新进陆战/海战对局底图就绪约 2 秒后）</span>
+          </label>
+          <label class="switch-label" for="chkOverlaySeeThroughAlign">
+            <input type="checkbox" id="chkOverlaySeeThroughAlign">
+            <span>透底贴合游戏小地图（0% 底图 + 98% 战术层 + 去重原生图标）</span>
+          </label>
+          <label class="switch-label" for="chkOverlayDedupeNativeIcons">
+            <input type="checkbox" id="chkOverlayDedupeNativeIcons">
+            <span>贴合去重（悬浮窗隐藏与原生小地图重复的 A/B/C 点与友军图标）</span>
+          </label>
           <label class="switch-label" for="chkOverlayMinimapEnabled">
             <input type="checkbox" id="chkOverlayMinimapEnabled" checked>
             <span>启用桌面透明战术小地图悬浮窗</span>
@@ -1191,6 +1367,14 @@
             <input type="checkbox" id="chkOverlayMinimapHideStandby">
             <span>待机未进图时自动隐藏小地图</span>
           </label>
+          <!-- [SLICE-3E: INTEL TRACKER] -->
+          <div class="toggle-row">
+            <label class="switch-label" for="chkOverlayModalIntelTracker">
+              <input type="checkbox" id="chkOverlayModalIntelTracker" checked>
+              <span>战报态势追踪（击杀链标点）</span>
+            </label>
+            <button id="btnOverlayModalIntelMock" class="btn-mini btn-accent" type="button">运行战报追踪演示</button>
+          </div>
           <label class="switch-label" for="chkOverlayCompassEnabled">
             <input type="checkbox" id="chkOverlayCompassEnabled" checked>
             <span>启用屏幕顶部罗盘条（陆战前瞻 / 空战爬升与机场返航）</span>
@@ -1226,7 +1410,7 @@
           </div>
           <div class="alert-range-row">
             <span class="alert-range-label">小地图尺寸</span>
-            <input id="rangeMinimapSize" type="range" min="160" max="720" step="8" value="320" class="range-input">
+            <input id="rangeMinimapSize" type="range" min="160" max="1400" step="4" value="320" class="range-input">
             <span class="ov-num-field">
               <input id="inputMinimapSize" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="320" aria-label="小地图尺寸">
               <span class="ov-num-unit">px</span>
@@ -1250,11 +1434,23 @@
           </div>
           <div class="alert-range-row">
             <span class="alert-range-label">底图透明</span>
-            <input id="rangeMinimapOpacity" type="range" min="25" max="100" step="1" value="88" class="range-input">
+            <input id="rangeMinimapOpacity" type="range" min="0" max="100" step="1" value="88" class="range-input">
             <span class="ov-num-field">
               <input id="inputMinimapOpacity" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="88" aria-label="底图透明">
               <span class="ov-num-unit">%</span>
             </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">战术层透明</span>
+            <input id="rangeOverlayTacticalOpacity" type="range" min="20" max="100" step="1" value="100" class="range-input">
+            <span class="ov-num-field">
+              <input id="inputOverlayTacticalOpacity" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="100" aria-label="战术层透明">
+              <span class="ov-num-unit">%</span>
+            </span>
+          </div>
+          <div class="alert-range-row">
+            <span class="alert-range-label">内图校准</span>
+            <span id="lblModalAlignmentStats" class="ov-inline-val">缩放 1.000x · 偏移 (0, 0)</span>
           </div>
         </div>
 
@@ -1345,6 +1541,14 @@
             <li><b>目标切换热键</b>：<code>Tab</code> / <code>Shift+Tab</code> 或全局小键盘 <code>+</code>/<code>-</code>/<code>/</code>（<code>4</code>/<code>1</code>/<code>0</code>）；可用 <code>--no-hotkeys</code> 关闭。</li>
           </ul>
         </section>
+
+        <section class="help-sec">
+          <h4>5. 单局轨迹复盘、空战事件时间轴与 PNG 导出</h4>
+          <ul>
+            <li><b>空战事件自动录制</b>：旁路记录投弹（含平飞/甩投/俯冲与预计落点）、擦地最低 AGL 拉起、高过载/极速险情与高危空空导弹威胁。</li>
+            <li><b>轨迹复盘与导出</b>：在「评分与走势」中点击任意对局的<b>复盘</b>，可独立勾选显隐<b>基础航迹</b>与<b>空战事件层</b>，点击时间轴在画布高亮定位，并一键<b>导出战报 PNG</b>（含历史典故称号徽章与 AI 点评）。</li>
+          </ul>
+        </section>
       </div>
       <div class="modal-actions">
         <button id="btnCloseHelpGuideFooter" class="btn btn-primary" type="button">我知道了</button>
@@ -1365,6 +1569,9 @@
   <script src="/js/air_loadout.js"></script>
   <script src="/js/achievement_toast.js"></script>
   <script src="/js/ui_state_sync.js"></script>
+  <!-- [SLICE-3E: INTEL TRACKER] -->
+  <script src="/js/intel_layer.js"></script>
+  <script src="/js/intel_roster.js"></script>
   <script src="/js/overlay_controller.js"></script>
   <script src="/js/app.js"></script>
 </body>

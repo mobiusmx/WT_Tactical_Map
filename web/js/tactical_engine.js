@@ -444,7 +444,7 @@
       .join(" ")
       .toLowerCase();
     if (!text) return false;
-    return /(uav|ucav|drone|recon_micro|micro_uav|scout_uav|mq[_-]?1|mq[_-]?9|predator|reaper|orion|wing[_-]?loong|wingloong|forpost|lancet|switchblade|bayraktar|tb2|hermes|korsar|granat|orlan)/.test(
+    return /(uav|ucav|drone|recon_micro|micro_uav|scout_uav|mq[_-]?1|mq[_-]?9|predator|(?:uav|ucav|drone)[_-]?reaper|reaper[_-]?(?:uav|ucav|drone)|orion|wing[_-]?loong|wingloong|forpost|lancet|switchblade|bayraktar|tb2|hermes|korsar|granat|orlan)/.test(
       text
     );
   }
@@ -2796,25 +2796,35 @@
     }
 
     const isWideScale = Boolean(options && !options.isGroundScale);
-    let mapSizeM = 0;
+    let mapW = 0;
+    let mapH = 0;
     const mapInfo = options && options.mapInfo;
     if (mapInfo && Array.isArray(mapInfo.map_min) && Array.isArray(mapInfo.map_max) && mapInfo.map_min.length >= 2 && mapInfo.map_max.length >= 2) {
       const w = Math.abs(Number(mapInfo.map_max[0]) - Number(mapInfo.map_min[0]));
       const h = Math.abs(Number(mapInfo.map_max[1]) - Number(mapInfo.map_min[1]));
-      if (w > 100 && h > 100) mapSizeM = (w + h) * 0.5;
+      if (w > 100 && h > 100) {
+        mapW = w;
+        mapH = h;
+      }
     }
-    if (mapSizeM <= 100 && mapInfo && Array.isArray(mapInfo.grid_size) && mapInfo.grid_size.length >= 2) {
+    if ((mapW <= 100 || mapH <= 100) && mapInfo && Array.isArray(mapInfo.grid_size) && mapInfo.grid_size.length >= 2) {
       const w = Math.abs(Number(mapInfo.grid_size[0]));
       const h = Math.abs(Number(mapInfo.grid_size[1]));
-      if (w > 100 && h > 100) mapSizeM = (w + h) * 0.5;
+      if (w > 100 && h > 100) {
+        mapW = w;
+        mapH = h;
+      }
     }
-    if (mapSizeM <= 100) {
-      mapSizeM = clamp(
+    if (mapW <= 100 || mapH <= 100) {
+      const fallbackSize = clamp(
         (isWideScale ? 2200 : 1800) / Math.max(gSpan, 0.06),
         isWideScale ? 8000 : 1600,
         32768
       );
+      mapW = fallbackSize;
+      mapH = fallbackSize;
     }
+    const mapSizeM = (mapW + mapH) * 0.5;
     const metersToNorm = 1 / mapSizeM;
 
     const SAFE_MIN = 0.04;
@@ -3135,52 +3145,9 @@
         distToTarget * 2.0 -
         Math.abs(tiltDeg) * 0.005;
 
-      // Compute dynamic physics release point along attack run / ingress polyline
-      let releasePoint = null;
-      if (bombDropM > 0) {
-        const dropNorm = bombDropM * metersToNorm;
-        const projT =
-          (target.x - attackRunStart[0]) * uAtkX + (target.y - attackRunStart[1]) * uAtkY;
-        const tgtOnLine = [
-          attackRunStart[0] + uAtkX * projT,
-          attackRunStart[1] + uAtkY * projT,
-        ];
-        let rx = tgtOnLine[0] - uAtkX * dropNorm;
-        let ry = tgtOnLine[1] - uAtkY * dropNorm;
-
-        // If drop range extends upstream past attackRunStart, walk back along ingressPoints
-        const remPastStart = dropNorm - projT;
-        if (remPastStart > 0 && ingressPoints.length >= 2) {
-          let rem = remPastStart;
-          rx = ingressPoints[ingressPoints.length - 1][0];
-          ry = ingressPoints[ingressPoints.length - 1][1];
-          for (let k = ingressPoints.length - 1; k >= 1; k--) {
-            const pA = ingressPoints[k];
-            const pB = ingressPoints[k - 1];
-            const segLen = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
-            if (segLen <= 1e-6) continue;
-            if (rem <= segLen) {
-              const f = rem / segLen;
-              rx = pA[0] + (pB[0] - pA[0]) * f;
-              ry = pA[1] + (pB[1] - pA[1]) * f;
-              rem = 0;
-              break;
-            }
-            rem -= segLen;
-            rx = pB[0];
-            ry = pB[1];
-          }
-        }
-        releasePoint = {
-          x: clamp(rx, SAFE_MIN, SAFE_MAX),
-          y: clamp(ry, SAFE_MIN, SAFE_MAX),
-          dropRangeM: Math.round(bombDropM),
-          tofSec: bombing.time_of_flight_sec || 0,
-          bombName: bombing.bomb_name || "",
-          isRetarded: Boolean(bombing.is_retarded),
-          source: "physics",
-        };
-      }
+      // Authoritative CCRP release point is computed in world coordinates by backend bombing_guidance;
+      // do not synthesize a conflicting virtual releasePoint along the flank corridor.
+      const releasePoint = null;
 
       return {
         side,

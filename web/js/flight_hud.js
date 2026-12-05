@@ -26,6 +26,10 @@
     if (!raw || typeof raw !== "string") return "";
     let s = raw.trim();
     if (!s) return "";
+    const low = s.toLowerCase();
+    if (/^(?:dummy_plane|unknown|unknown_fixed_wing|none|null|tankmodel[s]?|未知固定翼|未知载具|载具|陆战载具)$/.test(low) || low.startsWith("tankmodel")) {
+      return "";
+    }
     s = s.replace(/^(?:us|ussr|germ|uk|jp|cn|it|fr|sw|il|usa|ger|gbr|jpn|chn|ita|fra|swe|isr)[_-]+/i, "");
     s = s.replace(/_/g, "-").toUpperCase();
     return s;
@@ -44,10 +48,72 @@
     return "战斗机";
   }
 
+  // Piecewise pure-angle CDI mapping (decoupled from target distance):
+  // High-precision inner zone ±3° maps to ±22% (28%~72%), outer ±3°~±12° compresses to ±22% (6%~28%, 72%~94%).
+  function mapAngleToCdiPct(errDeg) {
+    const e = Number(errDeg) || 0;
+    const absE = Math.abs(e);
+    const sign = e < 0 ? -1 : 1;
+    let offset = 0;
+    if (absE <= 3.0) {
+      offset = (absE / 3.0) * 22.0;
+    } else {
+      const outer = Math.min(1.0, (absE - 3.0) / 9.0);
+      offset = 22.0 + outer * 22.0;
+    }
+    return Math.max(6, Math.min(94, 50 + sign * offset));
+  }
+
   class WTFlightHud {
     constructor(rootEl) {
       this.root = rootEl || document.getElementById("flightHudBar");
       this.active = false;
+      this._cdiCurrentPct = null;
+      this._cdiTargetPct = null;
+      this._cdiRafId = 0;
+      this._cdiLastTs = 0;
+    }
+
+    _stopCdiSmoothLoop() {
+      if (this._cdiRafId && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(this._cdiRafId);
+      }
+      this._cdiRafId = 0;
+      this._cdiLastTs = 0;
+    }
+
+    _resetCdiSmooth() {
+      this._stopCdiSmoothLoop();
+      this._cdiCurrentPct = null;
+      this._cdiTargetPct = null;
+    }
+
+    _startCdiSmoothLoop() {
+      if (this._cdiRafId || typeof requestAnimationFrame !== "function") return;
+      const tick = (ts) => {
+        this._cdiRafId = 0;
+        if (!this.active || this._cdiTargetPct === null) return;
+        if (this._cdiCurrentPct === null) {
+          this._cdiCurrentPct = this._cdiTargetPct;
+        } else {
+          const dt = this._cdiLastTs > 0 ? Math.min(0.08, Math.max(0.004, (ts - this._cdiLastTs) / 1000)) : 1 / 60;
+          const alpha = 1 - Math.exp(-dt * 18);
+          this._cdiCurrentPct += (this._cdiTargetPct - this._cdiCurrentPct) * alpha;
+        }
+        this._cdiLastTs = ts;
+        const needle = this.root?.querySelector(".fhud-bomb-cdi-needle");
+        if (needle) {
+          needle.style.left = `${this._cdiCurrentPct.toFixed(2)}%`;
+        }
+        if (Math.abs(this._cdiTargetPct - this._cdiCurrentPct) > 0.08) {
+          this._cdiRafId = requestAnimationFrame(tick);
+        } else {
+          this._cdiCurrentPct = this._cdiTargetPct;
+          if (needle) needle.style.left = `${this._cdiCurrentPct.toFixed(2)}%`;
+          this._cdiLastTs = 0;
+        }
+      };
+      this._cdiRafId = requestAnimationFrame(tick);
     }
 
     update(live, opts) {
@@ -56,11 +122,18 @@
       const tel = (live && live.telemetry) || {};
       const subMode = lc.sub_mode || "ground";
       const isActive = Boolean(live && live.status === "active");
-      const isFlight = isActive && (subMode === "air" || subMode === "heli") && !lc.is_uav;
+      const isStrikeUcav = Boolean(lc.is_strike_ucav || tel.is_strike_ucav);
+      const isReconUav = Boolean(
+        lc.is_recon_uav ||
+          tel.is_recon_uav ||
+          ((lc.is_uav || tel.is_uav) && !isStrikeUcav)
+      );
+      const isFlight = isActive && (subMode === "air" || subMode === "heli") && !isReconUav;
 
       this.active = isFlight;
       document.documentElement.classList.toggle("flight-hud-active", isFlight);
       if (!isFlight) {
+        this._resetCdiSmooth();
         this.root.classList.add("hidden");
         return false;
       }
@@ -78,6 +151,8 @@
       let modeText = "";
       if (lc.is_nuke) {
         modeText = "核载机";
+      } else if (isStrikeUcav) {
+        modeText = isCas ? `CAS 攻击无人机${modelPart}` : `空战 · 攻击无人机${modelPart}`;
       } else if (isCas) {
         modeText = isHeli ? `CAS 直升机${modelPart}` : `CAS ${detectFixedWingRole(live)}${modelPart}`;
       } else {
@@ -218,20 +293,27 @@
       // Bombing guidance compact block
       let bombHtml = "";
       const bg = live && live.bombing_guidance ? live.bombing_guidance : null;
-      if (bg && bg.enabled && !isHeli) {
+      if (bg && bg.enabled && !isHeli && !isStrikeUcav && !isReconUav) {
         const elevTag = bg.elev_source === "terrain_3c" ? `实测${Math.round(bg.target_elev_m || 0)}m` : "估算0m";
+        const tgtDistTag =
+          typeof bg.dist_to_target_m === "number" && Number.isFinite(bg.dist_to_target_m)
+            ? ` 距${fmtDist(bg.dist_to_target_m)}`
+            : "";
         const tgtText =
           bg.target_source === "manual"
-            ? `手动目标·${elevTag}`
+            ? `${bg.target_name || "轰炸目标·手动标点"}${tgtDistTag}·${elevTag}`
             : bg.target_source === "ingame_marker"
-              ? `${bg.target_name || "轰炸指示标"}·${elevTag}`
+              ? `${bg.target_name || "轰炸目标·游戏标点"}${tgtDistTag}·${elevTag}`
               : bg.target_source === "auto_base"
-                ? `${bg.target_name || "敌方战区"}·${elevTag}`
+                ? `${bg.target_name || "轰炸目标·敌方基地"}${tgtDistTag}·${elevTag}`
                 : `CCIP·${elevTag}`;
         const bombTag = `${bg.bomb_name || "炸弹"}${bg.is_retarded ? "[高阻]" : ""}`;
-        const dispRange =
-          typeof bg.release_range_m === "number" && bg.release_range_m > 0 ? bg.release_range_m : bg.drop_range_m;
-        const dropStr = bg.valid && typeof dispRange === "number" ? `R${Math.round(dispRange)}m` : "--";
+        const dropM = bg.valid && typeof bg.drop_range_m === "number" ? Math.round(bg.drop_range_m) : null;
+        const relM = bg.valid && typeof bg.release_range_m === "number" && bg.release_range_m > 0 ? Math.round(bg.release_range_m) : null;
+        const dropStr =
+          dropM !== null
+            ? (relM !== null && Math.abs(relM - dropM) > 30 ? `抛程${dropM}m/环${relM}m` : `抛程${dropM}m`)
+            : "--";
         const tofStr =
           bg.valid && typeof bg.time_of_flight_sec === "number" && bg.time_of_flight_sec > 0
             ? ` 滞空${bg.time_of_flight_sec.toFixed(1)}s`
@@ -252,13 +334,19 @@
             errHtml = `<span class="fhud-bomb-err ${zCls}">${arrow} ${Math.abs(e).toFixed(1)}°${latStr}</span>`;
           }
 
-          const scaleDeg = Math.max(1.5, Math.min(5.0, Number(bg.auto_zoom_scale_deg) || 3.0));
-          const needlePct = Math.max(6, Math.min(94, 50 + (e / scaleDeg) * 44));
+          const targetPct = mapAngleToCdiPct(e);
+          this._cdiTargetPct = targetPct;
+          if (this._cdiCurrentPct === null || typeof requestAnimationFrame !== "function") {
+            this._cdiCurrentPct = targetPct;
+          }
+          const renderPct = this._cdiCurrentPct;
           cdiHtml =
-            `<span class="fhud-bomb-cdi" title="自动变焦偏航游标 (±${scaleDeg.toFixed(1)}°)">` +
+            `<span class="fhud-bomb-cdi" title="分段角度偏航游标 (高精区±3° / 满量程±12°)">` +
             `<span class="fhud-bomb-cdi-center"></span>` +
-            `<span class="fhud-bomb-cdi-needle is-${latZone}" style="left:${needlePct.toFixed(1)}%"></span>` +
+            `<span class="fhud-bomb-cdi-needle is-${latZone}" style="left:${renderPct.toFixed(2)}%"></span>` +
             `</span>`;
+        } else {
+          this._resetCdiSmooth();
         }
 
         let tRelHtml = "";
@@ -277,7 +365,9 @@
           if (tr >= 0 && tr <= 3.5) bombCls += " is-soon";
           tRelHtml = `<span class="fhud-bomb-trel">T${tr >= 0 ? "-" : "+"}${Math.abs(tr).toFixed(1)}s</span>`;
         } else if (typeof bg.dist_to_release_m === "number") {
-          tRelHtml = `<span class="fhud-bomb-trel">${fmtDist(Math.abs(bg.dist_to_release_m))}</span>`;
+          tRelHtml = bg.dist_to_release_m < 0
+            ? '<span class="fhud-bomb-trel">已超投弹圈</span>'
+            : `<span class="fhud-bomb-trel">距投弹 ${fmtDist(bg.dist_to_release_m)}</span>`;
         }
 
         const attHintHtml = bg.attitude_unstable
@@ -301,12 +391,14 @@
           attHintHtml +
           bombOverHtml +
           `</span>`;
+      } else {
+        this._resetCdiSmooth();
       }
 
       // Post-release active bomb impact/detonation countdown pills
       let activeBombsHtml = "";
       const activeBombs = Array.isArray(live && live.active_bombs) ? live.active_bombs : [];
-      if (!isHeli && activeBombs.length > 0) {
+      if (!isHeli && !isStrikeUcav && !isReconUav && activeBombs.length > 0) {
         const pills = activeBombs.slice(-4).map((b) => {
           if (b.just_detonated) {
             return `<span class="fhud-bomb-drop is-det blink">起爆!</span>`;
@@ -333,6 +425,10 @@
         bombHtml +
         activeBombsHtml +
         (warnBadges.length ? `<span class="fhud-alerts">${warnBadges.join("")}</span>` : "");
+
+      if (this._cdiTargetPct !== null && this._cdiCurrentPct !== null && Math.abs(this._cdiTargetPct - this._cdiCurrentPct) > 0.08) {
+        this._startCdiSmoothLoop();
+      }
 
       return true;
     }

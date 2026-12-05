@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -300,5 +301,318 @@ func TestMonitorProfileKeyAndMultiScreenClamp(t *testing.T) {
 	ApplyMonitorProfile(&cfg, prof, smallMon)
 	if cfg.MinimapSize > 696 || cfg.MinimapOffsetX+cfg.MinimapSize > 1280 || cfg.MinimapOffsetY+cfg.MinimapSize > 720 || cfg.CompassOffsetY > 300 {
 		t.Fatalf("expected inner layout clamped within 1280x720, got size=%d x=%d y=%d compY=%d", cfg.MinimapSize, cfg.MinimapOffsetX, cfg.MinimapOffsetY, cfg.CompassOffsetY)
+	}
+}
+
+func TestResolveTargetMonitor_AutoFollowAndManualSwitch(t *testing.T) {
+	laptopPrimary := MonitorDescriptor{
+		ProfileKey:  "DISPLAY_BOE0912@1920x1080",
+		DeviceName:  `\\.\DISPLAY1`,
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 1920, Bottom: 1080},
+		WorkRect:    ScreenRect{Left: 0, Top: 0, Right: 1920, Bottom: 1020},
+		Width:       1920,
+		Height:      1080,
+		IsPrimary:   true,
+	}
+	extGaming := MonitorDescriptor{
+		ProfileKey:  "DISPLAY_DELA123@2560x1440",
+		DeviceName:  `\\.\DISPLAY2`,
+		DPI:         96,
+		ScaleFactor: 1.0,
+		MonitorRect: ScreenRect{Left: 1920, Top: 0, Right: 4480, Bottom: 1440},
+		WorkRect:    ScreenRect{Left: 1920, Top: 0, Right: 4480, Bottom: 1400},
+		Width:       2560,
+		Height:      1440,
+		IsPrimary:   false,
+	}
+	monitors := FormatMonitorLabels([]MonitorDescriptor{extGaming, laptopPrimary})
+
+	// 1. Default auto_game + War Thunder running on external monitor -> pick external monitor
+	picked, hMon, ok := ResolveTargetMonitor(monitors, "auto_game", "", laptopPrimary.ProfileKey, OverlayBounds{}, &extGaming, 0x2222)
+	if !ok || picked.ProfileKey != extGaming.ProfileKey || hMon != 0x2222 {
+		t.Fatalf("expected external monitor 0x2222, got ok=%v key=%q hMon=0x%X", ok, picked.ProfileKey, hMon)
+	}
+
+	// 2. Game moves back to laptop primary -> pick laptop primary
+	picked, hMon, ok = ResolveTargetMonitor(monitors, "auto_game", "", extGaming.ProfileKey, OverlayBounds{}, &laptopPrimary, 0x1111)
+	if !ok || picked.ProfileKey != laptopPrimary.ProfileKey || hMon != 0x1111 {
+		t.Fatalf("expected laptop primary 0x1111, got ok=%v key=%q hMon=0x%X", ok, picked.ProfileKey, hMon)
+	}
+
+	// 3. Game not running -> stay on last remembered active monitor if still connected
+	picked, _, ok = ResolveTargetMonitor(monitors, "auto_game", "", extGaming.ProfileKey, OverlayBounds{}, nil, 0)
+	if !ok || picked.ProfileKey != extGaming.ProfileKey {
+		t.Fatalf("expected fallback to remembered external monitor, got %q", picked.ProfileKey)
+	}
+
+	// 4. Manual mode locked to external monitor even while game is on primary
+	picked, _, ok = ResolveTargetMonitor(monitors, "manual", extGaming.ProfileKey, laptopPrimary.ProfileKey, OverlayBounds{}, &laptopPrimary, 0x1111)
+	if !ok || picked.ProfileKey != extGaming.ProfileKey {
+		t.Fatalf("expected manual mode to lock onto external monitor, got %q", picked.ProfileKey)
+	}
+
+	// 5. Manual monitor unplugged -> graceful fallback to primary
+	onlyPrimary := []MonitorDescriptor{laptopPrimary}
+	picked, _, ok = ResolveTargetMonitor(onlyPrimary, "manual", extGaming.ProfileKey, extGaming.ProfileKey, OverlayBounds{X: 1920, Y: 0, Width: 2560, Height: 1440}, nil, 0)
+	if !ok || picked.ProfileKey != laptopPrimary.ProfileKey {
+		t.Fatalf("expected graceful fallback to primary when manual monitor unplugged, got %q", picked.ProfileKey)
+	}
+}
+
+func TestNegativeCoordSecondaryMonitorAndMixedDPI(t *testing.T) {
+	leftNeg := MonitorDescriptor{
+		ProfileKey:  "DISPLAY_LEFT@2560x1440",
+		DeviceName:  `\\.\DISPLAY2`,
+		DPI:         96,
+		ScaleFactor: 1.0,
+		MonitorRect: ScreenRect{Left: -2560, Top: 0, Right: 0, Bottom: 1440},
+		Width:       2560,
+		Height:      1440,
+		IsPrimary:   false,
+	}
+	topNeg := MonitorDescriptor{
+		ProfileKey:  "DISPLAY_TOP@1920x1080",
+		DeviceName:  `\\.\DISPLAY3`,
+		DPI:         120,
+		ScaleFactor: 1.25,
+		MonitorRect: ScreenRect{Left: 0, Top: -1080, Right: 1920, Bottom: 0},
+		Width:       1920,
+		Height:      1080,
+		IsPrimary:   false,
+	}
+	mainHiDPI := MonitorDescriptor{
+		ProfileKey:  "DISPLAY_MAIN@1920x1080",
+		DeviceName:  `\\.\DISPLAY1`,
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 1920, Bottom: 1080},
+		Width:       1920,
+		Height:      1080,
+		IsPrimary:   true,
+	}
+	labeled := FormatMonitorLabels([]MonitorDescriptor{leftNeg, topNeg, mainHiDPI})
+	if len(labeled) != 3 || !labeled[0].IsPrimary || labeled[0].Label != "显示器 1 (1920×1080 · 150% 主屏)" {
+		t.Fatalf("unexpected labeled primary monitor: %+v", labeled)
+	}
+	if labeled[1].ProfileKey != leftNeg.ProfileKey || labeled[1].Label != "显示器 2 (2560×1440)" {
+		t.Fatalf("unexpected labeled left negative monitor: %+v", labeled[1])
+	}
+
+	// Point lookup on negative coordinate monitors
+	hitLeft, ok := SelectTargetMonitorByPoint(labeled, -1280, 720)
+	if !ok || hitLeft.ProfileKey != leftNeg.ProfileKey {
+		t.Fatalf("expected point (-1280, 720) to hit left negative monitor, got ok=%v key=%q", ok, hitLeft.ProfileKey)
+	}
+	hitTop, ok := SelectTargetMonitorByPoint(labeled, 500, -500)
+	if !ok || hitTop.ProfileKey != topNeg.ProfileKey {
+		t.Fatalf("expected point (500, -500) to hit top negative monitor, got ok=%v key=%q", ok, hitTop.ProfileKey)
+	}
+
+	// ClampBoundsToMonitor preserves negative origin
+	clamped := ClampBoundsToMonitor(OverlayBounds{X: -2560, Y: 0, Width: 2560, Height: 1440}, leftNeg)
+	if clamped.X != -2560 || clamped.Y != 0 || clamped.Width != 2560 || clamped.Height != 1440 {
+		t.Fatalf("expected negative monitor bounds preserved, got %+v", clamped)
+	}
+
+	// ComputePhysicalMinimapRect with negative window origin and 1.25 DPR
+	physRect, dpr, ok := ComputePhysicalMinimapRect(-2560, 0, MinimapClientRect{
+		Visible: true,
+		Left:    20,
+		Top:     40,
+		Width:   320,
+		Height:  320,
+		DPR:     1.25,
+	})
+	if !ok || dpr != 1.25 || physRect.Left != -2535 || physRect.Top != 50 || physRect.Right != -2135 || physRect.Bottom != 450 {
+		t.Fatalf("unexpected negative-origin physical minimap rect: ok=%v dpr=%v rect=%+v", ok, dpr, physRect)
+	}
+
+	// 150% DPI on 1920x1080 physical => 1280x720 logical CSS viewport: inner layout must clamp to 1280x720
+	cfg := DefaultOverlayConfig()
+	cfg.Bounds = OverlayBounds{X: 0, Y: 0, Width: 1920, Height: 1080}
+	cfg.MinimapSize = 400
+	cfg.MinimapOffsetX = 1600
+	cfg.MinimapOffsetY = 900
+	prof := ProfileFromConfig(cfg, mainHiDPI)
+	ApplyMonitorProfile(&cfg, prof, mainHiDPI)
+	if cfg.MinimapOffsetX+cfg.MinimapSize > 1280 || cfg.MinimapOffsetY+cfg.MinimapSize > 720 {
+		t.Fatalf("expected HiDPI inner layout clamped to logical 1280x720, got size=%d x=%d y=%d", cfg.MinimapSize, cfg.MinimapOffsetX, cfg.MinimapOffsetY)
+	}
+}
+
+func TestMonitorSwitchDeduplication(t *testing.T) {
+	s1 := MonitorTargetState{
+		MonitorHandle: 0x1001,
+		ProfileKey:    "MON_A@2560x1440",
+		Bounds:        OverlayBounds{X: 1920, Y: 0, Width: 2560, Height: 1440},
+		DPI:           96,
+	}
+	if !ShouldMigrateOverlay(MonitorTargetState{}, false, s1) {
+		t.Fatalf("expected initial target without prev state to migrate")
+	}
+	if ShouldMigrateOverlay(s1, true, s1) {
+		t.Fatalf("expected identical MonitorTargetState to skip migration (deduplication)")
+	}
+
+	diffHandle := s1
+	diffHandle.MonitorHandle = 0x1002
+	if !ShouldMigrateOverlay(s1, true, diffHandle) {
+		t.Fatalf("expected handle change to trigger migration")
+	}
+
+	diffBounds := s1
+	diffBounds.Bounds.X = -2560
+	if !ShouldMigrateOverlay(s1, true, diffBounds) {
+		t.Fatalf("expected negative topology bounds change to trigger migration")
+	}
+
+	diffDPI := s1
+	diffDPI.DPI = 144
+	if !ShouldMigrateOverlay(s1, true, diffDPI) {
+		t.Fatalf("expected DPI change to trigger migration")
+	}
+}
+
+func TestTargetMonitorConfigPersistence(t *testing.T) {
+	dir := t.TempDir()
+	routesDir := filepath.Join(dir, "routes")
+	mgr := NewManager(dir, routesDir)
+	defer mgr.Close()
+
+	if snap := mgr.Snapshot(); snap.Config.TargetMonitorMode != "auto_game" {
+		t.Fatalf("expected default target_monitor_mode=auto_game, got %q", snap.Config.TargetMonitorMode)
+	}
+
+	cfg, err := mgr.UpdateConfig(map[string]any{
+		"target_monitor_mode": "manual",
+		"target_monitor_key":  "DISPLAY_DELA123@2560x1440",
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if cfg.TargetMonitorMode != "manual" || cfg.TargetMonitorKey != "DISPLAY_DELA123@2560x1440" {
+		t.Fatalf("unexpected target monitor config: %+v", cfg)
+	}
+
+	mgr2 := NewManager(dir, routesDir)
+	defer mgr2.Close()
+	snap2 := mgr2.Snapshot()
+	if snap2.Config.TargetMonitorMode != "manual" || snap2.Config.TargetMonitorKey != "DISPLAY_DELA123@2560x1440" {
+		t.Fatalf("reloaded target monitor config mismatch: %+v", snap2.Config)
+	}
+}
+
+func TestOverlayAutoRestoreBgInAirDefaultAndLegacyPersistence(t *testing.T) {
+	def := DefaultOverlayConfig()
+	if def.OverlayAutoRestoreBgInAir == nil || !*def.OverlayAutoRestoreBgInAir {
+		t.Fatalf("expected DefaultOverlayConfig().OverlayAutoRestoreBgInAir to default to true")
+	}
+
+	dir := t.TempDir()
+	routesDir := filepath.Join(dir, "routes")
+	if err := os.MkdirAll(routesDir, 0o755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+	// Legacy config missing overlay_auto_restore_bg_in_air must default to true
+	legacyJSON := `{"opacity": 0.9, "overlay_map_bg_opacity": 0.0}`
+	if err := os.WriteFile(filepath.Join(routesDir, "overlay_config.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy config failed: %v", err)
+	}
+
+	mgr := NewManager(dir, routesDir)
+	defer mgr.Close()
+	snap := mgr.Snapshot()
+	if snap.Config.OverlayAutoRestoreBgInAir == nil || !*snap.Config.OverlayAutoRestoreBgInAir {
+		t.Fatalf("expected legacy config OverlayAutoRestoreBgInAir to default to true")
+	}
+
+	// Verify CloneOverlayConfig deep-copies pointer independently
+	cloned := CloneOverlayConfig(snap.Config)
+	*cloned.OverlayAutoRestoreBgInAir = false
+	if !*mgr.Snapshot().Config.OverlayAutoRestoreBgInAir {
+		t.Fatalf("expected CloneOverlayConfig to isolate OverlayAutoRestoreBgInAir pointer")
+	}
+
+	// Persist false to disk and reload
+	cfg, err := mgr.UpdateConfig(map[string]any{
+		"overlay_auto_restore_bg_in_air": false,
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if cfg.OverlayAutoRestoreBgInAir == nil || *cfg.OverlayAutoRestoreBgInAir {
+		t.Fatalf("expected OverlayAutoRestoreBgInAir=false after update")
+	}
+
+	mgr2 := NewManager(dir, routesDir)
+	defer mgr2.Close()
+	snap2 := mgr2.Snapshot()
+	if snap2.Config.OverlayAutoRestoreBgInAir == nil || *snap2.Config.OverlayAutoRestoreBgInAir {
+		t.Fatalf("expected persisted OverlayAutoRestoreBgInAir=false after reload")
+	}
+
+	// Verify AutoAlign(true) refuses air context immediately with user-facing message
+	mgr2.SetAutoAlignSource(func() MatchAlignContext {
+		return MatchAlignContext{
+			InMatch:       true,
+			IsGroundScale: false,
+			IsAirContext:  true,
+			MapGeneration: 1,
+			PlayerAlive:   true,
+			MapImageBytes: []byte{1, 2, 3, 4},
+		}
+	})
+	if _, err := mgr2.AutoAlign(true); err == nil || err.Error() != "当前为空战/空中模式，无右下角原生小地图，无需贴合" {
+		t.Fatalf("expected air context AutoAlign error, got: %v", err)
+	}
+}
+
+func TestAirManualBgOpacityRuntimeSessionIsolation(t *testing.T) {
+	dir := t.TempDir()
+	routesDir := filepath.Join(dir, "routes")
+	if err := os.MkdirAll(routesDir, 0o755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(routesDir, "overlay_config.json"), []byte(`{"opacity": 0.9, "overlay_map_bg_opacity": 0.0, "overlay_auto_restore_bg_in_air": true}`), 0o644); err != nil {
+		t.Fatalf("write config failed: %v", err)
+	}
+
+	mgr := NewManager(dir, routesDir)
+	defer mgr.Close()
+
+	v := 0.35
+	ret := mgr.SetAirManualBgOpacity(&v)
+	if ret == nil || math.Abs(*ret-0.35) > 1e-6 {
+		t.Fatalf("expected SetAirManualBgOpacity to return 0.35, got %v", ret)
+	}
+	// Mutating returned pointer must not affect manager internal state
+	*ret = 0.99
+	snap := mgr.Snapshot()
+	if snap.AirManualBgOpacity == nil || math.Abs(*snap.AirManualBgOpacity-0.35) > 1e-6 {
+		t.Fatalf("expected isolated AirManualBgOpacity=0.35 in snapshot, got %v", snap.AirManualBgOpacity)
+	}
+	if snap.Config.OverlayMapBgOpacity == nil || *snap.Config.OverlayMapBgOpacity != 0.0 {
+		t.Fatalf("expected persisted ground OverlayMapBgOpacity=0.0 untouched, got %v", snap.Config.OverlayMapBgOpacity)
+	}
+
+	// Reload from disk: session override must NOT persist to disk
+	mgrReload := NewManager(dir, routesDir)
+	defer mgrReload.Close()
+	snapReload := mgrReload.Snapshot()
+	if snapReload.AirManualBgOpacity != nil {
+		t.Fatalf("expected AirManualBgOpacity=nil on fresh restart, got %v", *snapReload.AirManualBgOpacity)
+	}
+	if snapReload.Config.OverlayMapBgOpacity == nil || *snapReload.Config.OverlayMapBgOpacity != 0.0 {
+		t.Fatalf("expected ground OverlayMapBgOpacity=0.0 after reload, got %v", snapReload.Config.OverlayMapBgOpacity)
+	}
+
+	// Disabling overlay_auto_restore_bg_in_air clears runtime override
+	if _, err := mgr.UpdateConfig(map[string]any{"overlay_auto_restore_bg_in_air": false}); err != nil {
+		t.Fatalf("UpdateConfig failed: %v", err)
+	}
+	if snapCleared := mgr.Snapshot(); snapCleared.AirManualBgOpacity != nil {
+		t.Fatalf("expected AirManualBgOpacity=nil after disabling auto-restore, got %v", *snapCleared.AirManualBgOpacity)
 	}
 }

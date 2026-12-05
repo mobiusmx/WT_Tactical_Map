@@ -20,6 +20,112 @@
     return Math.max(min, Math.min(max, val));
   }
 
+  function computeEffectiveOverlayParams(params) {
+    const p = params || {};
+    if (!p.overlayMode) {
+      return {
+        effectiveMapBgOpacity: 1.0,
+        effectiveTacticalOpacity: 1.0,
+        effectiveDedupeNativeIcons: false,
+        effectiveInnerScale: 1.0,
+        effectiveInnerOffsetX: 0,
+        effectiveInnerOffsetY: 0,
+        airContextActive: false,
+        airAutoRestored: false,
+        airManualActive: false,
+        airBgAutoOverridden: false,
+        bgVisible: true,
+      };
+    }
+
+    const rawBg = typeof p.baseMapBgOpacity === "number" && Number.isFinite(p.baseMapBgOpacity)
+      ? p.baseMapBgOpacity
+      : 0.88;
+    const baseBg = clamp(rawBg, 0.0, 1.0);
+    const rawRestore = typeof p.lastNonZeroBgOpacity === "number" && Number.isFinite(p.lastNonZeroBgOpacity) && p.lastNonZeroBgOpacity >= 0.25
+      ? p.lastNonZeroBgOpacity
+      : 0.85;
+    const restoreBg = clamp(rawRestore, 0.25, 1.0);
+    const rawTac = typeof p.baseTacticalOpacity === "number" && Number.isFinite(p.baseTacticalOpacity)
+      ? p.baseTacticalOpacity
+      : 1.0;
+    const baseTac = clamp(rawTac, 0.2, 1.0);
+    const baseScale = typeof p.baseInnerScale === "number" && Number.isFinite(p.baseInnerScale) && p.baseInnerScale > 0
+      ? clamp(p.baseInnerScale, 0.75, 1.35)
+      : 1.0;
+    const baseOffX = typeof p.baseInnerOffsetX === "number" && Number.isFinite(p.baseInnerOffsetX)
+      ? clamp(p.baseInnerOffsetX, -600, 600)
+      : 0;
+    const baseOffY = typeof p.baseInnerOffsetY === "number" && Number.isFinite(p.baseInnerOffsetY)
+      ? clamp(p.baseInnerOffsetY, -600, 600)
+      : 0;
+    const baseHasInnerCal =
+      Math.abs(baseScale - 1.0) > 1e-4 ||
+      Math.abs(baseOffX) > 0.1 ||
+      Math.abs(baseOffY) > 0.1;
+
+    const manualCalibrating = Boolean(p.manualCalibrating);
+    const twoPointAlignActive = Boolean(p.twoPointAlignActive);
+    const calibratingOrTwoPoint = manualCalibrating || twoPointAlignActive;
+    const autoRestoreBgInAir = p.autoRestoreBgInAir !== false;
+    const isAirOverlayContext = Boolean(p.isAirOverlayContext);
+    const hasAirManualBgOpacity =
+      typeof p.airManualBgOpacity === "number" && Number.isFinite(p.airManualBgOpacity);
+    const airManualBgOverride = p.airManualBgOverride === "hide" || p.airManualBgOverride === "show"
+      ? p.airManualBgOverride
+      : null;
+    const airContextActive = Boolean(autoRestoreBgInAir && isAirOverlayContext && !calibratingOrTwoPoint);
+
+    let effectiveMapBgOpacity = baseBg;
+    let effectiveInnerScale = baseScale;
+    let effectiveInnerOffsetX = baseOffX;
+    let effectiveInnerOffsetY = baseOffY;
+    let airAutoRestored = false;
+    let airManualActive = false;
+
+    if (calibratingOrTwoPoint) {
+      effectiveMapBgOpacity = manualCalibrating ? Math.max(0.35, baseBg) : baseBg;
+      airAutoRestored = false;
+    } else if (airContextActive) {
+      effectiveInnerScale = 1.0;
+      effectiveInnerOffsetX = 0;
+      effectiveInnerOffsetY = 0;
+      if (hasAirManualBgOpacity) {
+        effectiveMapBgOpacity = clamp(p.airManualBgOpacity, 0.0, 1.0);
+        airAutoRestored = false;
+        airManualActive = true;
+      } else if (airManualBgOverride === "hide") {
+        effectiveMapBgOpacity = 0.0;
+        airAutoRestored = false;
+        airManualActive = true;
+      } else {
+        effectiveMapBgOpacity = baseBg < 0.25 ? restoreBg : baseBg;
+        airAutoRestored = Boolean(baseBg < 0.25 || baseHasInnerCal || p.baseDedupeNativeIcons);
+      }
+    }
+
+    const effectiveDedupeNativeIcons = Boolean(
+      p.baseDedupeNativeIcons && !manualCalibrating && effectiveMapBgOpacity < 0.25
+    );
+    const airBgAutoOverridden = Boolean(
+      airContextActive && airAutoRestored && Math.abs(effectiveMapBgOpacity - baseBg) > 0.005
+    );
+
+    return {
+      effectiveMapBgOpacity,
+      effectiveTacticalOpacity: baseTac,
+      effectiveDedupeNativeIcons,
+      effectiveInnerScale,
+      effectiveInnerOffsetX,
+      effectiveInnerOffsetY,
+      airContextActive,
+      airAutoRestored,
+      airManualActive,
+      airBgAutoOverridden,
+      bgVisible: effectiveMapBgOpacity > 0.01,
+    };
+  }
+
   function detectMobilePerfMode() {
     const coarse =
       typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
@@ -153,8 +259,25 @@
       this._customBgOpacity = 0.32;
       this.overlayMode = false;
       this.overlayMapOpacity = 0.88;
+      this.overlayMapBgOpacity = 0.88;
+      this.overlayTacticalOpacity = 1.0;
+      this.overlayDedupeNativeIcons = false;
+      this.overlayManualCalibrating = false;
+      this.overlayTwoPointAlignActive = false;
+      this.overlayAutoRestoreBgInAir = true;
+      this.overlayAirContext = false;
+      this.overlayAirManualBgOverride = null;
+      this.overlayAirManualBgOpacity = null;
+      this.overlayLastNonZeroBgOpacity = 0.85;
+      this.mapInnerScale = 1.0;
+      this.mapInnerOffsetX = 0;
+      this.mapInnerOffsetY = 0;
       this._lastAirBadgeKey = "";
       this._lastState = null;
+      // [SLICE-3E: INTEL TRACKER]
+      this._intelEnabled = true;
+      this._intelState = null;
+      this._intelHighlightedId = "";
       this._allyWrecks = [];
       this._selfWrecks = [];
       this._selfWreckSeq = 0;
@@ -956,10 +1079,43 @@
       return { baseW, baseH };
     }
 
+    getEffectiveOverlayParams() {
+      return computeEffectiveOverlayParams({
+        overlayMode: this.overlayMode,
+        baseMapBgOpacity: this.overlayMapBgOpacity,
+        baseTacticalOpacity: this.overlayTacticalOpacity,
+        baseDedupeNativeIcons: this.overlayDedupeNativeIcons,
+        baseInnerScale: this.mapInnerScale,
+        baseInnerOffsetX: this.mapInnerOffsetX,
+        baseInnerOffsetY: this.mapInnerOffsetY,
+        manualCalibrating: this.overlayManualCalibrating,
+        twoPointAlignActive: this.overlayTwoPointAlignActive,
+        autoRestoreBgInAir: this.overlayAutoRestoreBgInAir,
+        isAirOverlayContext: this.overlayAirContext,
+        airManualBgOverride: this.overlayAirManualBgOverride,
+        airManualBgOpacity: this.overlayAirManualBgOpacity,
+        lastNonZeroBgOpacity: this.overlayLastNonZeroBgOpacity,
+      });
+    }
+
+    _hasInnerCalibration() {
+      if (!this.overlayMode) return false;
+      const eff = this.getEffectiveOverlayParams();
+      return (
+        Math.abs((eff.effectiveInnerScale || 1) - 1.0) > 1e-4 ||
+        Math.abs(eff.effectiveInnerOffsetX || 0) > 0.1 ||
+        Math.abs(eff.effectiveInnerOffsetY || 0) > 0.1
+      );
+    }
+
     _getMapRect() {
       const { baseW, baseH } = this._getBaseSize();
-      const drawW = baseW * this.zoom;
-      const drawH = baseH * this.zoom;
+      const eff = this.getEffectiveOverlayParams();
+      const innerScale = this.overlayMode ? clamp(Number(eff.effectiveInnerScale) || 1.0, 0.75, 1.35) : 1.0;
+      const innerOffX = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetX) || 0, -600, 600) : 0;
+      const innerOffY = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetY) || 0, -600, 600) : 0;
+      const drawW = baseW * this.zoom * innerScale;
+      const drawH = baseH * this.zoom * innerScale;
 
       if (this.followPlayer && !this._overlayManualPan) {
         const player = this._renderPlayer || this.objects.find((o) => o.role === "player");
@@ -971,7 +1127,7 @@
 
       let panX = this.panX;
       let panY = this.panY;
-      if (this.overlayMode) {
+      if (this.overlayMode && !this._hasInnerCalibration()) {
         // Clamp pan so zoomed combat zone fills all 4 edges without blank gaps
         const maxPanX = Math.max(0, (drawW - this._width) / 2);
         const maxPanY = Math.max(0, (drawH - this._height) / 2);
@@ -979,8 +1135,8 @@
         panY = clamp(panY, -maxPanY, maxPanY);
       }
 
-      const x = this._width / 2 - drawW / 2 + panX;
-      const y = this._height / 2 - drawH / 2 + panY;
+      const x = this._width / 2 - drawW / 2 + panX + innerOffX;
+      const y = this._height / 2 - drawH / 2 + panY + innerOffY;
       return { x, y, w: drawW, h: drawH };
     }
 
@@ -1048,7 +1204,8 @@
     }
 
     _computeCombatZoneView() {
-      if (this.overlayMode && this.airModeActive) {
+      const eff = this.overlayMode ? this.getEffectiveOverlayParams() : null;
+      if (this.overlayMode && (this.airModeActive || (eff && eff.airContextActive) || this._hasInnerCalibration())) {
         return null;
       }
       const anchors = [];
@@ -1250,6 +1407,7 @@
 
     resetOverlayView() {
       if (!this.overlayMode) return;
+      this.resize();
       this._overlayManualPan = false;
       this._overlayManualZoom = false;
       this._autoFitPending = false;
@@ -1504,6 +1662,28 @@
       }
     }
 
+    // [SLICE-3E: INTEL TRACKER]
+    setIntelEnabled(enabled) {
+      const next = !!enabled;
+      if (this._intelEnabled !== next) {
+        this._intelEnabled = next;
+        this.markDirty();
+      }
+    }
+
+    setIntelState(intelState) {
+      this._intelState = intelState || null;
+      this.markDirty();
+    }
+
+    setIntelHighlight(enemyId) {
+      const next = String(enemyId || "");
+      if (this._intelHighlightedId !== next) {
+        this._intelHighlightedId = next;
+        this.markDirty();
+      }
+    }
+
     setAllyAlertRadius(meters) {
       const val = Number(meters);
       if (!Number.isNaN(val)) {
@@ -1672,7 +1852,8 @@
       const enteringOverlay = next && !this.overlayMode;
       this.overlayMode = next;
       if (typeof mapOpacity === "number" && Number.isFinite(mapOpacity)) {
-        this.overlayMapOpacity = clamp(mapOpacity, 0.25, 1.0);
+        this.overlayMapOpacity = clamp(mapOpacity, 0.0, 1.0);
+        this.overlayMapBgOpacity = this.overlayMapOpacity;
       }
       if (this.overlayMode) {
         this._isPanning = false;
@@ -1682,6 +1863,70 @@
           this._mapRotation = 0;
           this.resize();
           this.armAutoFit();
+        }
+      }
+      this.markDirty();
+    }
+
+    setOverlayAlignmentConfig(opts) {
+      if (!opts || typeof opts !== "object") return;
+      const prevEff = this.overlayMode ? this.getEffectiveOverlayParams() : null;
+      if (typeof opts.mapBgOpacity === "number" && Number.isFinite(opts.mapBgOpacity)) {
+        this.overlayMapBgOpacity = clamp(opts.mapBgOpacity, 0.0, 1.0);
+        this.overlayMapOpacity = this.overlayMapBgOpacity;
+      }
+      if (typeof opts.tacticalOpacity === "number" && Number.isFinite(opts.tacticalOpacity)) {
+        this.overlayTacticalOpacity = clamp(opts.tacticalOpacity, 0.2, 1.0);
+      }
+      if (typeof opts.dedupeNativeIcons === "boolean") {
+        this.overlayDedupeNativeIcons = opts.dedupeNativeIcons;
+      }
+      if (typeof opts.manualCalibrating === "boolean") {
+        this.overlayManualCalibrating = opts.manualCalibrating;
+      }
+      if (typeof opts.twoPointAlignActive === "boolean") {
+        this.overlayTwoPointAlignActive = opts.twoPointAlignActive;
+      }
+      if (typeof opts.autoRestoreBgInAir === "boolean") {
+        this.overlayAutoRestoreBgInAir = opts.autoRestoreBgInAir;
+      }
+      if (typeof opts.isAirOverlayContext === "boolean") {
+        this.overlayAirContext = opts.isAirOverlayContext;
+      }
+      if (opts.airManualBgOverride !== undefined) {
+        this.overlayAirManualBgOverride =
+          opts.airManualBgOverride === "hide" || opts.airManualBgOverride === "show"
+            ? opts.airManualBgOverride
+            : null;
+      }
+      if (opts.airManualBgOpacity !== undefined) {
+        this.overlayAirManualBgOpacity =
+          typeof opts.airManualBgOpacity === "number" && Number.isFinite(opts.airManualBgOpacity)
+            ? clamp(opts.airManualBgOpacity, 0.0, 1.0)
+            : null;
+      }
+      if (typeof opts.lastNonZeroBgOpacity === "number" && Number.isFinite(opts.lastNonZeroBgOpacity) && opts.lastNonZeroBgOpacity >= 0.25) {
+        this.overlayLastNonZeroBgOpacity = clamp(opts.lastNonZeroBgOpacity, 0.25, 1.0);
+      }
+      if (typeof opts.mapInnerScale === "number" && Number.isFinite(opts.mapInnerScale)) {
+        this.mapInnerScale = clamp(opts.mapInnerScale, 0.75, 1.35);
+      }
+      if (typeof opts.mapInnerOffsetX === "number" && Number.isFinite(opts.mapInnerOffsetX)) {
+        this.mapInnerOffsetX = clamp(opts.mapInnerOffsetX, -600, 600);
+      }
+      if (typeof opts.mapInnerOffsetY === "number" && Number.isFinite(opts.mapInnerOffsetY)) {
+        this.mapInnerOffsetY = clamp(opts.mapInnerOffsetY, -600, 600);
+      }
+      if (this.overlayMode) {
+        const nextEff = this.getEffectiveOverlayParams();
+        if (!this._overlayManualZoom && !this._overlayManualPan) {
+          if (nextEff.airContextActive || this._hasInnerCalibration()) {
+            this.zoom = 1.0;
+            this.panX = 0;
+            this.panY = 0;
+          } else if (prevEff && prevEff.airContextActive && !nextEff.airContextActive) {
+            this.fitCombatZone();
+          }
         }
       }
       this.markDirty();
@@ -1705,6 +1950,7 @@
         objects: Array.isArray(this.objects) ? this.objects : [],
         mapInfo: this.mapInfo || null,
         telemetry: st.telemetry || null,
+        bombingGuidance: this._bombingGuidance || null,
       };
     }
 
@@ -2414,7 +2660,7 @@
         );
         const pingLabel =
           obj.ping_kind === "bomb_target"
-            ? "轰炸指示标"
+            ? "轰炸目标·游戏标点"
             : obj.ping_kind === "squad"
               ? "小队标点"
               : this.subMode === "air" && /^#?(ff|ef|f8|e[0-9a-f])/i.test(String(obj.color || ""))
@@ -2471,7 +2717,11 @@
         if (!o) continue;
         objKey += `;${o.role || ""},${Math.round((o.x || 0) * 2000)},${Math.round((o.y || 0) * 2000)},${Math.round((o.dx || 0) * 50)},${Math.round((o.dy || 0) * 50)},${o.color || ""},${o.blink || 0},${o.scouted ? 1 : 0},${o.type || ""}`;
       }
-      return `${miKey}#${telKey}#${objKey}`;
+      const bg = state.bombing_guidance;
+      const bgKey = bg
+        ? `${bg.enabled ? 1 : 0},${bg.target_source || ""},${Math.round((bg.target_x || 0) * 1000)},${Math.round((bg.target_y || 0) * 1000)},${Math.round((bg.release_x || 0) * 1000)},${Math.round((bg.release_y || 0) * 1000)},${Math.round(bg.dist_to_target_m || 0)},${Math.round(bg.release_range_m || 0)}`
+        : "";
+      return `${miKey}#${telKey}#${bgKey}#${objKey}`;
     }
 
     updateLiveState(state) {
@@ -2502,6 +2752,10 @@
         this._frontlinePoints = null;
         this._airThreatBand = null;
         this._casCorridors = null;
+        this._bombingGuidance = null;
+        this._activeBombs = [];
+        this._recentPings = [];
+        this.waypoint = null;
         this._dynamicRoutes = [];
         this._dangerZones = [];
         this._selfWrecks = [];
@@ -2625,6 +2879,8 @@
         this._consumedDeathKeys.clear();
         this._validFalseSince = 0;
         this._lastSelfDeathAt = 0;
+        this._recentPings = [];
+        this.waypoint = null;
       }
 
       if (lc && typeof lc.player_life_state === "string") {
@@ -3411,12 +3667,15 @@
           this._recommendedIds.size > 0 ||
           this.objects.some((o) => o && Number(o.blink) > 0);
         let shouldRender = false;
+        const hasIntelAnim =
+          global.WTIntelLayer?.hasActiveAnimations?.(this._intelState, this._intelEnabled, Date.now()) ||
+          Boolean(this._intelState && this._intelState.mock_active);
         if (this._dirty || gesturing) {
           shouldRender = this._mobilePerfMode ? (gesturing ? elapsed >= 14 : elapsed >= 16) : true;
         } else if (this._hasActiveEasing(now) || this._mapImgLoading) {
           shouldRender = this._mobilePerfMode ? elapsed >= 32 : true;
-        } else if (hasAnim) {
-          shouldRender = elapsed >= (this._mobilePerfMode ? 160 : 50);
+        } else if (hasAnim || hasIntelAnim) {
+          shouldRender = elapsed >= (this._mobilePerfMode ? 160 : 80);
         } else if (this._dangerZones.length > 0) {
           shouldRender = elapsed >= 1000;
         }
@@ -3522,31 +3781,45 @@
       }
 
       // 1. Base map image + PNG overlays (offscreen cached) or offline tactical grid
+      const eff = this.getEffectiveOverlayParams();
+      const effBgOpacity = eff.effectiveMapBgOpacity;
+      const effTacticalOpacity = eff.effectiveTacticalOpacity;
+      const dedupeNative = eff.effectiveDedupeNativeIcons;
+
       const baseOffscreen = this._getBaseOffscreenCanvas();
       if (baseOffscreen) {
-        if (this.overlayMode && this.overlayMapOpacity < 0.99) {
-          ctx.save();
-          ctx.globalAlpha = this.overlayMapOpacity;
-          ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
-          ctx.restore();
-        } else {
-          ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
+        if (!this.overlayMode || effBgOpacity > 0.01) {
+          if (this.overlayMode && effBgOpacity < 0.99) {
+            ctx.save();
+            ctx.globalAlpha = effBgOpacity;
+            ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
+            ctx.restore();
+          } else {
+            ctx.drawImage(baseOffscreen, rect.x, rect.y, rect.w, rect.h);
+          }
         }
       } else if (!this.overlayMode) {
         this._drawOfflineGrid(ctx, rect);
-      } else {
+      } else if (effBgOpacity > 0.01) {
         this._drawOverlayStandbyGrid(ctx, rect, now);
       }
 
-      // Subtle dark frame border around map
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      // Subtle frame border around map (skip when overlay is in 0% see-through mode)
+      if (!this.overlayMode || effBgOpacity > 0.01) {
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rect.x, rect.y, rect.w, rect.h);
+      }
 
       if (this._mapImgLoading) {
         this._drawPillLabel(ctx, rect.x + rect.w / 2, rect.y + rect.h / 2, "正在加载底图...", "#38bdf8");
       } else if (this._mapImgError) {
         this._drawPillLabel(ctx, rect.x + rect.w / 2, rect.y + rect.h / 2, "底图加载失败（网络较慢或离线，可重试）", "#ef4444");
+      }
+
+      if (this.overlayMode && effTacticalOpacity < 0.99) {
+        ctx.save();
+        ctx.globalAlpha = effTacticalOpacity;
       }
 
       // 2. Tactical overlays (wait until base map finishes loading so routes never float alone)
@@ -3637,7 +3910,7 @@
         }
       }
 
-      if (this.showCaps) {
+      if (this.showCaps && !dedupeNative) {
         const capLabels = ["A", "B", "C", "D", "E"];
         let capIdx = 0;
         for (const obj of this.objects) {
@@ -3650,7 +3923,7 @@
       }
 
       // 6. Allies & Spotted Enemies (in air mode, ignore ground/naval units and bombers)
-      if (this.showAllies) {
+      if (this.showAllies && !dedupeNative) {
         for (const obj of this.objects) {
           if (obj.role === "ally") {
             if (
@@ -3680,10 +3953,19 @@
         }
       }
 
-      // 6b. Squad / Team Map Pings (kept briefly with pulse + fade)
+      // 6b. Squad / Team Map Pings (kept briefly with pulse + fade; skip if already rendered as active bombing target)
       const wallNow = Date.now();
       this._recentPings = this._recentPings.filter((p) => p.expiresAt > wallNow);
+      const activeBg = this._bombingGuidance;
+      const activeInGameTgt =
+        activeBg && activeBg.enabled && activeBg.target_source === "ingame_marker" &&
+        typeof activeBg.target_x === "number" && typeof activeBg.target_y === "number"
+          ? activeBg
+          : null;
       for (const ping of this._recentPings) {
+        if (activeInGameTgt && Math.hypot(ping.x - activeInGameTgt.target_x, ping.y - activeInGameTgt.target_y) < 0.015) {
+          continue;
+        }
         this._drawMapPing(ctx, rect, ping, now, wallNow);
       }
 
@@ -3693,6 +3975,21 @@
         for (const alert of this._allyAlerts) {
           this._drawAllyLossAlert(ctx, rect, alert, now, wallNow);
         }
+      }
+
+      // [SLICE-3E: INTEL TRACKER] 6d. Independent Kill-Chain & Threat Ring Layer
+      if (global.WTIntelLayer && this._intelEnabled && this._intelState) {
+        const isMockStandby = Boolean(this._intelState.mock_active && (!this._lastState || this._lastState.status !== "active"));
+        global.WTIntelLayer.render(ctx, rect, {
+          enabled: this._intelEnabled,
+          intelState: this._intelState,
+          highlightedEnemyId: this._intelHighlightedId,
+          overlayMode: this.overlayMode,
+          wallNowMs: wallNow,
+          drawMockUnits: isMockStandby,
+          mapToScreen: (nx, ny, r) => this.mapToScreen(nx, ny, r),
+          withUpright: (c, x, y, fn) => this._withUpright(c, x, y, fn),
+        });
       }
 
       // 7. Player trail & Player arrow
@@ -3727,6 +4024,10 @@
       // 10. Topmost Layer: Permanent Player Self-Death Wrecks (immune to TTL, danger zones & air mode)
       for (const wk of this._selfWrecks) {
         this._drawSelfWreck(ctx, rect, wk, wallNow);
+      }
+
+      if (this.overlayMode && effTacticalOpacity < 0.99) {
+        ctx.restore(); // tactical opacity
       }
 
       ctx.restore(); // rotation
@@ -3911,34 +4212,6 @@
             ctx.setLineDash([]);
             strokePolyline(atkScreen);
             drawPolylineEndArrow(atkScreen, "rgba(56, 189, 248, 0.98)", cor.primary ? 8 : 6);
-
-            if (cor.primary) {
-              const rp = cor.releasePoint || null;
-              const releasePt = rp ? this.mapToScreen(rp.x, rp.y, rect) : atkScreen[atkScreen.length - 1];
-              ctx.save();
-              ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-              ctx.strokeStyle = "#fbbf24";
-              ctx.lineWidth = 1.8;
-              if (rp) {
-                ctx.beginPath();
-                ctx.moveTo(releasePt.x, releasePt.y - 6);
-                ctx.lineTo(releasePt.x + 6, releasePt.y);
-                ctx.lineTo(releasePt.x, releasePt.y + 6);
-                ctx.lineTo(releasePt.x - 6, releasePt.y);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
-              } else {
-                ctx.beginPath();
-                ctx.arc(releasePt.x, releasePt.y, 4, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.stroke();
-              }
-              ctx.restore();
-              if (rp && rp.dropRangeM > 0) {
-                this._drawPillLabel(ctx, releasePt.x, releasePt.y, `投弹点 ${rp.dropRangeM}m`, "#fbbf24", 12);
-              }
-            }
           }
 
           // Smooth wide-radius pull-out arc + egress leg
@@ -3954,9 +4227,22 @@
           if (cor.primary && inScreen.length >= 2 && outScreen.length >= 2) {
             const inLabelPt = inScreen[Math.floor((inScreen.length - 1) * 0.35)];
             const outLabelPt = outScreen[Math.floor((outScreen.length - 1) * 0.82)];
-            this._drawPillLabel(ctx, inLabelPt.x, inLabelPt.y, "CAS 进入", "#22d3ee", -10);
+            const bg = this._bombingGuidance;
+            const bgTgtSp =
+              bg && bg.enabled && typeof bg.target_x === "number" && typeof bg.target_y === "number"
+                ? this.mapToScreen(bg.target_x, bg.target_y, rect)
+                : null;
+            const nearBgTgt = (pt) => Boolean(bgTgtSp && Math.hypot(pt.x - bgTgtSp.x, pt.y - bgTgtSp.y) < 46);
+            const closeBetween = Math.hypot(inLabelPt.x - outLabelPt.x, inLabelPt.y - outLabelPt.y) < 56;
+            const inOffY = nearBgTgt(inLabelPt) ? 18 : -14;
+            const outOffY = closeBetween ? (inOffY < 0 ? 16 : -16) : (nearBgTgt(outLabelPt) ? 18 : -10);
+            if (!nearBgTgt(inLabelPt) || Math.hypot(inLabelPt.x - bgTgtSp.x, inLabelPt.y - bgTgtSp.y) >= 24) {
+              this._drawPillLabel(ctx, inLabelPt.x, inLabelPt.y, "CAS 进入", "#22d3ee", inOffY);
+            }
             const radiusTag = cor.turnRadiusMeters > 0 ? `脱离 R${cor.turnRadiusMeters}m` : "脱离";
-            this._drawPillLabel(ctx, outLabelPt.x, outLabelPt.y, radiusTag, "#34d399", -10);
+            if (!nearBgTgt(outLabelPt) || Math.hypot(outLabelPt.x - bgTgtSp.x, outLabelPt.y - bgTgtSp.y) >= 24) {
+              this._drawPillLabel(ctx, outLabelPt.x, outLabelPt.y, radiusTag, "#34d399", outOffY);
+            }
           }
         }
       }
@@ -5299,34 +5585,45 @@
       const pSp = this.mapToScreen(player.x, player.y, rect);
       const hasCcip = typeof bg.ccip_x === "number" && typeof bg.ccip_y === "number";
       const hasTarget = typeof bg.target_x === "number" && typeof bg.target_y === "number";
+      const hasRelease = typeof bg.release_x === "number" && typeof bg.release_y === "number";
 
       ctx.save();
-      if (hasCcip) {
-        const cSp = this.mapToScreen(bg.ccip_x, bg.ccip_y, rect);
-        const dropColor = bg.in_release_window ? "#4ade80" : "#38bdf8";
+      let cSp = null;
+      const showCcip = hasCcip && (!hasTarget || bg.target_aligned !== false);
+      if (showCcip) {
+        const candSp = this.mapToScreen(bg.ccip_x, bg.ccip_y, rect);
+        const inCanvas =
+          candSp.x >= rect.x - 40 &&
+          candSp.x <= rect.x + rect.w + 40 &&
+          candSp.y >= rect.y - 40 &&
+          candSp.y <= rect.y + rect.h + 40;
+        if (hasTarget || inCanvas) {
+          cSp = candSp;
+          const dropColor = bg.in_release_window ? "#4ade80" : "#38bdf8";
 
-        ctx.strokeStyle = bg.in_release_window ? "rgba(74, 222, 128, 0.82)" : "rgba(56, 189, 248, 0.65)";
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(pSp.x, pSp.y);
-        ctx.lineTo(cSp.x, cSp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
+          ctx.strokeStyle = bg.in_release_window ? "rgba(74, 222, 128, 0.82)" : "rgba(56, 189, 248, 0.65)";
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(pSp.x, pSp.y);
+          ctx.lineTo(cSp.x, cSp.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
 
-        const rCross = 7;
-        ctx.strokeStyle = dropColor;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(cSp.x, cSp.y, rCross, 0, Math.PI * 2);
-        ctx.moveTo(cSp.x - rCross - 4, cSp.y);
-        ctx.lineTo(cSp.x + rCross + 4, cSp.y);
-        ctx.moveTo(cSp.x, cSp.y - rCross - 4);
-        ctx.lineTo(cSp.x, cSp.y + rCross + 4);
-        ctx.stroke();
+          const rCross = 7;
+          ctx.strokeStyle = dropColor;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cSp.x, cSp.y, rCross, 0, Math.PI * 2);
+          ctx.moveTo(cSp.x - rCross - 4, cSp.y);
+          ctx.lineTo(cSp.x + rCross + 4, cSp.y);
+          ctx.moveTo(cSp.x, cSp.y - rCross - 4);
+          ctx.lineTo(cSp.x, cSp.y + rCross + 4);
+          ctx.stroke();
 
-        const rLabel = typeof bg.drop_range_m === "number" ? `CCIP ${Math.round(bg.drop_range_m)}m` : "CCIP";
-        this._drawPillLabel(ctx, cSp.x, cSp.y, rLabel, dropColor, 14);
+          const rLabel = typeof bg.drop_range_m === "number" ? `CCIP 落点 ${Math.round(bg.drop_range_m)}m` : "CCIP 落点";
+          this._drawPillLabel(ctx, cSp.x, cSp.y, rLabel, dropColor, 20);
+        }
       }
 
       if (hasTarget) {
@@ -5365,6 +5662,31 @@
           }
         }
 
+        if (hasRelease && bg.target_aligned !== false) {
+          const rSp = this.mapToScreen(bg.release_x, bg.release_y, rect);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+          ctx.strokeStyle = bg.in_release_window ? "#4ade80" : "#fbbf24";
+          ctx.lineWidth = 1.9;
+          ctx.beginPath();
+          ctx.moveTo(rSp.x, rSp.y - 6);
+          ctx.lineTo(rSp.x + 6, rSp.y);
+          ctx.lineTo(rSp.x, rSp.y + 6);
+          ctx.lineTo(rSp.x - 6, rSp.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          const closeToCcip = cSp && Math.hypot(rSp.x - cSp.x, rSp.y - cSp.y) < 44;
+          const relOffsetY = closeToCcip ? -18 : -16;
+          const distRelText =
+            bg.in_release_window
+              ? "投弹点 DROP!"
+              : typeof bg.dist_to_release_m === "number" && bg.dist_to_release_m >= 0
+                ? `投弹点 距${this._fmtDistKmOrM(bg.dist_to_release_m)}`
+                : "投弹点";
+          this._drawPillLabel(ctx, rSp.x, rSp.y, distRelText, bg.in_release_window ? "#4ade80" : "#fbbf24", relOffsetY);
+        }
+
         const markerColor = isManual ? "#fbbf24" : isInGame ? "#fb923c" : "#f87171";
         ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
         ctx.strokeStyle = markerColor;
@@ -5378,8 +5700,14 @@
         ctx.fill();
         ctx.stroke();
 
-        const tLabel = isManual ? "手动目标" : isInGame ? bg.target_name || "轰炸指示标" : bg.target_name || "敌方战区";
-        this._drawPillLabel(ctx, tSp.x, tSp.y, tLabel, isManual ? "#fbbf24" : isInGame ? "#fdba74" : "#fca5a5", -14);
+        const baseName =
+          bg.target_name ||
+          (isManual ? "轰炸目标·手动标点" : isInGame ? "轰炸目标·游戏标点" : "轰炸目标·敌方基地");
+        const distPart =
+          typeof bg.dist_to_target_m === "number" && Number.isFinite(bg.dist_to_target_m)
+            ? ` ${this._fmtDistKmOrM(bg.dist_to_target_m)}`
+            : "";
+        this._drawPillLabel(ctx, tSp.x, tSp.y, `${baseName}${distPart}`, isManual ? "#fbbf24" : isInGame ? "#fdba74" : "#fca5a5", -20);
       }
       ctx.restore();
     }
@@ -6081,5 +6409,7 @@
     }
   }
 
+  TacticalCanvas.computeEffectiveOverlayParams = computeEffectiveOverlayParams;
+  global.computeEffectiveOverlayParams = computeEffectiveOverlayParams;
   global.TacticalCanvas = TacticalCanvas;
 })(window);

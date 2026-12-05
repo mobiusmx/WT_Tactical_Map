@@ -367,6 +367,8 @@
         this.currentKey = env.model_key;
       }
       this.currentEnvelope = env;
+      this._activeBombingGuidance =
+        live && live.in_match !== false && live.bombing_guidance ? live.bombing_guidance : null;
 
       if (live && live.ui_state) {
         this.setBombingUIState(live.ui_state);
@@ -493,7 +495,13 @@
       const envSig = hasMissileEnv
         ? `${mode}|${threatId}|${this.allMissiles.length}|${env.model_key}|${env.active_preset_id}|${env.presets.map((p) => `${p.id}:${p.name}:${p.outer_radius_m}`).join(",")}`
         : `nobomb_env:${this.currentModelRaw}`;
-      const bombSig = `${bSt.enabled ? 1 : 0}|${activeBombId}|${bSt.hasManualTarget ? 1 : 0}|${bSt.audioEnabled ? 1 : 0}|${bSt.followInGameMarker ? 1 : 0}|${bSt.releaseDelaySec}|${bSt.pullupAlertMode}|${bSt.pullupMarginSec}|${bSt.pickActive ? 1 : 0}|${this.recommendedBombs.length}|${this.allBombs.length}`;
+      const activeBg = this._activeBombingGuidance;
+      const activeTargetSource =
+        activeBg && activeBg.enabled && activeBg.target_source && activeBg.target_source !== "none" &&
+        typeof activeBg.target_x === "number" && typeof activeBg.target_y === "number"
+          ? activeBg.target_source
+          : "";
+      const bombSig = `${bSt.enabled ? 1 : 0}|${activeBombId}|${bSt.hasManualTarget ? 1 : 0}|${activeTargetSource}|${bSt.audioEnabled ? 1 : 0}|${bSt.followInGameMarker ? 1 : 0}|${bSt.releaseDelaySec}|${bSt.pullupAlertMode}|${bSt.pullupMarginSec}|${bSt.pickActive ? 1 : 0}|${this.recommendedBombs.length}|${this.allBombs.length}`;
       const sig = `${envSig}||${bombSig}`;
       if (sig === this._lastQuickSig) return;
       this._lastQuickSig = sig;
@@ -699,16 +707,34 @@
         });
         bar.appendChild(btnPick);
 
-        if (bSt.hasManualTarget) {
+        if (bSt.hasManualTarget || activeTargetSource) {
           const btnClear = document.createElement("button");
           btnClear.type = "button";
           btnClear.className = "air-qbar-chip is-warn";
-          btnClear.textContent = "清除手动目标";
+          btnClear.textContent = bSt.hasManualTarget ? "清除手动目标" : "清除轰炸目标";
+          btnClear.title = "清除当前锁定的轰炸目标（手动标点/游戏标点/自动战区）";
           btnClear.addEventListener("click", () => {
-            this.uiStateSync?.patch({
-              bombing_manual_target_x: null,
-              bombing_manual_target_y: null,
-            });
+            if (activeTargetSource === "ingame_marker" && !bSt.hasManualTarget) {
+              this.uiStateSync?.patch({
+                bombing_manual_target_x: null,
+                bombing_manual_target_y: null,
+                bombing_follow_ingame_marker: false,
+              });
+              this.showToast?.("已清除游戏内标点锁定并关闭自动跟随");
+            } else if (activeTargetSource === "auto_base" && !bSt.hasManualTarget) {
+              this.uiStateSync?.patch({
+                bombing_manual_target_x: null,
+                bombing_manual_target_y: null,
+                bombing_guide_enabled: false,
+              });
+              this.showToast?.("已清除当前轰炸目标并关闭投弹引导");
+            } else {
+              this.uiStateSync?.patch({
+                bombing_manual_target_x: null,
+                bombing_manual_target_y: null,
+              });
+              this.showToast?.("已清除手动轰炸目标");
+            }
           });
           bar.appendChild(btnClear);
         }

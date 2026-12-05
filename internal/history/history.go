@@ -32,81 +32,150 @@ type ScoreBreakdown struct {
 	ConfidenceAdj  int `json:"confidence_adj,omitempty"`
 }
 
+type TrackPoint struct {
+	TSec    int     `json:"t_sec"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	AltM    float64 `json:"alt_m,omitempty"`
+	SubMode string  `json:"sub_mode,omitempty"`
+}
+
+type AirCombatEvent struct {
+	ID           string   `json:"id"`
+	Type         string   `json:"type"` // "bomb_drop" | "low_pullup" | "high_g_danger" | "overspeed_danger" | "missile_threat"
+	TSec         int      `json:"t_sec"`
+	Timestamp    int64    `json:"timestamp"`
+	X            float64  `json:"x"`
+	Y            float64  `json:"y"`
+	ImpactX      *float64 `json:"impact_x,omitempty"`
+	ImpactY      *float64 `json:"impact_y,omitempty"`
+	AltM         float64  `json:"alt_m,omitempty"`
+	BombMode     string   `json:"bomb_mode,omitempty"` // "level" | "loft" | "dive"
+	DiveAngleDeg float64  `json:"dive_angle_deg,omitempty"`
+	BombID       string   `json:"bomb_id,omitempty"`
+	BombName     string   `json:"bomb_name,omitempty"`
+	FlightSec    float64  `json:"flight_sec,omitempty"`
+	FuzeSec      float64  `json:"fuze_sec,omitempty"`
+	DetonateSec  float64  `json:"detonate_sec,omitempty"`
+	SalvoCount   int      `json:"salvo_count,omitempty"`
+	AglM         *float64 `json:"agl_m,omitempty"`
+	IasKmh       int      `json:"ias_kmh,omitempty"`
+	Mach         float64  `json:"mach,omitempty"`
+	GLoad        float64  `json:"g_load,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
+	ThreatCount  int      `json:"threat_count,omitempty"`
+	ThreatDistM  int      `json:"threat_dist_m,omitempty"`
+	Sector       string   `json:"sector,omitempty"`
+	Summary      string   `json:"summary"`
+}
+
+type AirCombatSummary struct {
+	BombDrops          int            `json:"bomb_drops"`
+	BombModes          map[string]int `json:"bomb_modes,omitempty"`
+	MinPullupAglM      *float64       `json:"min_pullup_agl_m,omitempty"`
+	MaxGLoad           float64        `json:"max_g_load,omitempty"`
+	MaxIasKmh          int            `json:"max_ias_kmh,omitempty"`
+	MaxMach            float64        `json:"max_mach,omitempty"`
+	PullupCount        int            `json:"pullup_count,omitempty"`
+	HighGCount         int            `json:"high_g_count,omitempty"`
+	OverspeedCount     int            `json:"overspeed_count,omitempty"`
+	MissileThreatPeaks int            `json:"missile_threat_peaks,omitempty"`
+	TotalDangerEvents  int            `json:"total_danger_events,omitempty"`
+}
+
+type MatchTitle struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Allusion string `json:"allusion"`
+	Reason   string `json:"reason"`
+	Category string `json:"category"` // "ground" | "air" | "mixed"
+}
+
 type MatchInput struct {
-	MapName            string   `json:"map_name"`
-	Vehicle            string   `json:"vehicle"`
-	GroundClass        string   `json:"ground_class,omitempty"`
-	MatchID            string   `json:"match_id,omitempty"`
-	MatchSeq           int      `json:"match_seq,omitempty"`
-	MatchKey           string   `json:"match_key,omitempty"`
-	StartedAt          int64    `json:"started_at,omitempty"`
-	EndedAt            int64    `json:"ended_at,omitempty"`
-	DurationSec        int      `json:"duration_sec"`
-	DistanceM          int      `json:"distance_m"`
-	MaxSpeedKmh        int      `json:"max_speed_kmh"`
-	SelfDeaths         int      `json:"self_deaths"`
-	HudKills           int      `json:"hud_kills,omitempty"`
-	HudDeaths          int      `json:"hud_deaths,omitempty"`
-	HudResult          string   `json:"hud_result,omitempty"`
-	SubModesUsed       []string `json:"sub_modes_used,omitempty"`
-	NearbyAllyLosses   int      `json:"nearby_ally_losses"`
-	StrategyTier       string   `json:"strategy_tier"`
-	AliveSec           int      `json:"alive_sec,omitempty"`
-	MaxLifeSec         int      `json:"max_life_sec,omitempty"`
-	CombatZoneSec      int      `json:"combat_zone_sec,omitempty"`
-	HoldZoneSec        int      `json:"hold_zone_sec,omitempty"`
-	PressureSurviveSec int      `json:"pressure_survive_sec,omitempty"`
-	CapPresenceSec     int      `json:"cap_presence_sec,omitempty"`
-	CapFlipNearby      int      `json:"cap_flip_nearby,omitempty"`
-	DroneSec           int      `json:"drone_sec,omitempty"`
-	DroneDistanceM     int      `json:"drone_distance_m,omitempty"`
-	DroneCombatSec     int      `json:"drone_combat_sec,omitempty"`
-	EverValidAlive     *bool    `json:"ever_valid_alive,omitempty"`
-	Timestamp          float64  `json:"timestamp,omitempty"`
+	MapName            string            `json:"map_name"`
+	MapID              string            `json:"map_id,omitempty"`
+	Vehicle            string            `json:"vehicle"`
+	GroundClass        string            `json:"ground_class,omitempty"`
+	MatchID            string            `json:"match_id,omitempty"`
+	MatchSeq           int               `json:"match_seq,omitempty"`
+	MatchKey           string            `json:"match_key,omitempty"`
+	StartedAt          int64             `json:"started_at,omitempty"`
+	EndedAt            int64             `json:"ended_at,omitempty"`
+	DurationSec        int               `json:"duration_sec"`
+	DistanceM          int               `json:"distance_m"`
+	MaxSpeedKmh        int               `json:"max_speed_kmh"`
+	SelfDeaths         int               `json:"self_deaths"`
+	HudKills           int               `json:"hud_kills,omitempty"`
+	HudDeaths          int               `json:"hud_deaths,omitempty"`
+	HudResult          string            `json:"hud_result,omitempty"`
+	SubModesUsed       []string          `json:"sub_modes_used,omitempty"`
+	NearbyAllyLosses   int               `json:"nearby_ally_losses"`
+	StrategyTier       string            `json:"strategy_tier"`
+	AliveSec           int               `json:"alive_sec,omitempty"`
+	MaxLifeSec         int               `json:"max_life_sec,omitempty"`
+	CombatZoneSec      int               `json:"combat_zone_sec,omitempty"`
+	HoldZoneSec        int               `json:"hold_zone_sec,omitempty"`
+	PressureSurviveSec int               `json:"pressure_survive_sec,omitempty"`
+	CapPresenceSec     int               `json:"cap_presence_sec,omitempty"`
+	CapFlipNearby      int               `json:"cap_flip_nearby,omitempty"`
+	DroneSec           int               `json:"drone_sec,omitempty"`
+	DroneDistanceM     int               `json:"drone_distance_m,omitempty"`
+	DroneCombatSec     int               `json:"drone_combat_sec,omitempty"`
+	EverValidAlive     *bool             `json:"ever_valid_alive,omitempty"`
+	Timestamp          float64           `json:"timestamp,omitempty"`
+	TrackPoints        []TrackPoint      `json:"track_points,omitempty"`
+	AirEvents          []AirCombatEvent  `json:"air_events,omitempty"`
+	AirSummary         *AirCombatSummary `json:"air_summary,omitempty"`
+	Titles             []MatchTitle      `json:"titles,omitempty"`
 }
 
 type MatchRecord struct {
-	ID                 string          `json:"id"`
-	Timestamp          int64           `json:"timestamp"`
-	MatchID            string          `json:"match_id,omitempty"`
-	MatchSeq           int             `json:"match_seq,omitempty"`
-	MatchKey           string          `json:"match_key,omitempty"`
-	StartedAt          int64           `json:"started_at,omitempty"`
-	EndedAt            int64           `json:"ended_at,omitempty"`
-	SettledAt          int64           `json:"settled_at,omitempty"`
-	MapName            string          `json:"map_name"`
-	Vehicle            string          `json:"vehicle"`
-	GroundClass        string          `json:"ground_class,omitempty"`
-	DurationSec        int             `json:"duration_sec"`
-	AliveSec           int             `json:"alive_sec,omitempty"`
-	MaxLifeSec         int             `json:"max_life_sec,omitempty"`
-	CombatZoneSec      int             `json:"combat_zone_sec,omitempty"`
-	HoldZoneSec        int             `json:"hold_zone_sec,omitempty"`
-	PressureSurviveSec int             `json:"pressure_survive_sec,omitempty"`
-	CapPresenceSec     int             `json:"cap_presence_sec,omitempty"`
-	CapFlipNearby      int             `json:"cap_flip_nearby,omitempty"`
-	DroneSec           int             `json:"drone_sec,omitempty"`
-	DroneDistanceM     int             `json:"drone_distance_m,omitempty"`
-	DroneCombatSec     int             `json:"drone_combat_sec,omitempty"`
-	DistanceM          int             `json:"distance_m"`
-	MaxSpeedKmh        int             `json:"max_speed_kmh"`
-	SelfDeaths         int             `json:"self_deaths"`
-	HudKills           int             `json:"hud_kills,omitempty"`
-	HudDeaths          int             `json:"hud_deaths,omitempty"`
-	HudResult          string          `json:"hud_result,omitempty"`
-	SubModesUsed       []string        `json:"sub_modes_used,omitempty"`
-	NearbyAllyLosses   int             `json:"nearby_ally_losses"`
-	StrategyTier       string          `json:"strategy_tier"`
-	Score              int             `json:"score"`
-	Delta              int             `json:"delta"`
-	Source             string          `json:"source"` // "rule" | "ai"
-	Confidence         string          `json:"confidence,omitempty"`
-	Breakdown          *ScoreBreakdown `json:"breakdown,omitempty"`
-	Tags               []string        `json:"tags,omitempty"`
-	Comment            string          `json:"comment"`
-	ManualResult       string          `json:"manual_result,omitempty"` // "" | "win" | "loss"
-	ManualNote         string          `json:"manual_note,omitempty"`
-	FallbackNote       string          `json:"fallback_note,omitempty"`
+	ID                 string            `json:"id"`
+	Timestamp          int64             `json:"timestamp"`
+	MatchID            string            `json:"match_id,omitempty"`
+	MatchSeq           int               `json:"match_seq,omitempty"`
+	MatchKey           string            `json:"match_key,omitempty"`
+	StartedAt          int64             `json:"started_at,omitempty"`
+	EndedAt            int64             `json:"ended_at,omitempty"`
+	SettledAt          int64             `json:"settled_at,omitempty"`
+	MapName            string            `json:"map_name"`
+	MapID              string            `json:"map_id,omitempty"`
+	Vehicle            string            `json:"vehicle"`
+	GroundClass        string            `json:"ground_class,omitempty"`
+	DurationSec        int               `json:"duration_sec"`
+	AliveSec           int               `json:"alive_sec,omitempty"`
+	MaxLifeSec         int               `json:"max_life_sec,omitempty"`
+	CombatZoneSec      int               `json:"combat_zone_sec,omitempty"`
+	HoldZoneSec        int               `json:"hold_zone_sec,omitempty"`
+	PressureSurviveSec int               `json:"pressure_survive_sec,omitempty"`
+	CapPresenceSec     int               `json:"cap_presence_sec,omitempty"`
+	CapFlipNearby      int               `json:"cap_flip_nearby,omitempty"`
+	DroneSec           int               `json:"drone_sec,omitempty"`
+	DroneDistanceM     int               `json:"drone_distance_m,omitempty"`
+	DroneCombatSec     int               `json:"drone_combat_sec,omitempty"`
+	DistanceM          int               `json:"distance_m"`
+	MaxSpeedKmh        int               `json:"max_speed_kmh"`
+	SelfDeaths         int               `json:"self_deaths"`
+	HudKills           int               `json:"hud_kills,omitempty"`
+	HudDeaths          int               `json:"hud_deaths,omitempty"`
+	HudResult          string            `json:"hud_result,omitempty"`
+	SubModesUsed       []string          `json:"sub_modes_used,omitempty"`
+	NearbyAllyLosses   int               `json:"nearby_ally_losses"`
+	StrategyTier       string            `json:"strategy_tier"`
+	Score              int               `json:"score"`
+	Delta              int               `json:"delta"`
+	Source             string            `json:"source"` // "rule" | "ai"
+	Confidence         string            `json:"confidence,omitempty"`
+	Breakdown          *ScoreBreakdown   `json:"breakdown,omitempty"`
+	Tags               []string          `json:"tags,omitempty"`
+	Comment            string            `json:"comment"`
+	ManualResult       string            `json:"manual_result,omitempty"` // "" | "win" | "loss"
+	ManualNote         string            `json:"manual_note,omitempty"`
+	FallbackNote       string            `json:"fallback_note,omitempty"`
+	TrackPoints        []TrackPoint      `json:"track_points,omitempty"`
+	AirEvents          []AirCombatEvent  `json:"air_events,omitempty"`
+	AirSummary         *AirCombatSummary `json:"air_summary,omitempty"`
+	Titles             []MatchTitle      `json:"titles,omitempty"`
 }
 
 type Summary struct {
@@ -504,8 +573,22 @@ func ComputeRuleScoreV2(in MatchInput) RuleEval {
 	if deaths >= 2 && avgLifeMin < 1.5 {
 		addTag("fast_attrition")
 	}
-	if combatSec < 45 && distM < 150 && effDroneSec < 45 {
+	if combatSec < 45 && distM < 150 && effDroneSec < 45 && (in.AirSummary == nil || (in.AirSummary.BombDrops == 0 && in.AirSummary.TotalDangerEvents == 0)) {
 		addTag("low_presence")
+	}
+	if in.AirSummary != nil {
+		if in.AirSummary.BombDrops > 0 {
+			addTag("air_bomber")
+		}
+		if in.AirSummary.PullupCount > 0 && deaths == 0 {
+			addTag("low_pullup_save")
+		}
+		if (in.AirSummary.HighGCount > 0 || in.AirSummary.OverspeedCount > 0) && deaths == 0 {
+			addTag("high_g_survivor")
+		}
+		if in.AirSummary.MissileThreatPeaks >= 2 && deaths == 0 {
+			addTag("bvr_evader")
+		}
 	}
 
 	vehLabel := cleanVehicleName(in.Vehicle, in.GroundClass)
@@ -544,6 +627,35 @@ func ComputeRuleScoreV2(in MatchInput) RuleEval {
 			comment = fmt.Sprintf("中规中矩的对局：%s 历时 %.0f 分钟推进 %dm（战损 %d 次，单命均存 %.1fm），稳住阵线同时可多留意高危交火区。", vehLabel, durMin, distM, deaths, avgLifeMin)
 		default:
 			comment = fmt.Sprintf("本局遭遇较大压力（历时 %.0f 分钟战损 %d 次，单命 %.1fm），建议下局放缓首波接敌节奏，依托掩体打反手。", durMin, deaths, avgLifeMin)
+		}
+	}
+
+	if in.AirSummary != nil && (in.AirSummary.BombDrops > 0 || in.AirSummary.TotalDangerEvents > 0) {
+		var airBits []string
+		if in.AirSummary.BombDrops > 0 {
+			modeTxt := ""
+			if in.AirSummary.BombModes["loft"] > 0 {
+				modeTxt = "含仰角甩投"
+			} else if in.AirSummary.BombModes["dive"] > 0 {
+				modeTxt = "含俯冲轰炸"
+			}
+			if modeTxt != "" {
+				airBits = append(airBits, fmt.Sprintf("投弹%d波次(%s)", in.AirSummary.BombDrops, modeTxt))
+			} else {
+				airBits = append(airBits, fmt.Sprintf("投弹%d波次", in.AirSummary.BombDrops))
+			}
+		}
+		if in.AirSummary.PullupCount > 0 && in.AirSummary.MinPullupAglM != nil {
+			airBits = append(airBits, fmt.Sprintf("擦地拉起最低AGL %.0fm", *in.AirSummary.MinPullupAglM))
+		}
+		if in.AirSummary.HighGCount > 0 && in.AirSummary.MaxGLoad > 0 {
+			airBits = append(airBits, fmt.Sprintf("峰值%.1fG过载保翼", in.AirSummary.MaxGLoad))
+		}
+		if in.AirSummary.MissileThreatPeaks > 0 {
+			airBits = append(airBits, fmt.Sprintf("高危空空威胁%d次", in.AirSummary.MissileThreatPeaks))
+		}
+		if len(airBits) > 0 {
+			comment = fmt.Sprintf("空战表现：%s。%s", strings.Join(airBits, "，"), comment)
 		}
 	}
 
@@ -805,14 +917,51 @@ func buildAIPrompt(in MatchInput, ruleEval RuleEval, recent []MatchRecord) strin
 		recentBrief = append(recentBrief, fmt.Sprintf("[%s/%s:%d分/%ds]", r.MapName, cleanVehicleName(r.Vehicle, r.GroundClass), r.Score, r.DurationSec))
 	}
 
+	airCtx := ""
+	if in.AirSummary != nil && (in.AirSummary.BombDrops > 0 || in.AirSummary.TotalDangerEvents > 0 || in.AirSummary.MaxIasKmh > 0) {
+		s := in.AirSummary
+		minAglStr := "无"
+		if s.MinPullupAglM != nil {
+			minAglStr = fmt.Sprintf("%.0fm", *s.MinPullupAglM)
+		}
+		airCtx += fmt.Sprintf(
+			"\n【空战专项遥测】投弹总波次=%d（平飞%d/甩投%d/俯冲%d），拉起告警=%d次（最低AGL %s），高过载险情=%d次（峰值%.1fG），极速险情=%d次（峰值%d km/h / M%.2f），高危空空导弹威胁=%d次。",
+			s.BombDrops, s.BombModes["level"], s.BombModes["loft"], s.BombModes["dive"],
+			s.PullupCount, minAglStr, s.HighGCount, s.MaxGLoad, s.OverspeedCount, s.MaxIasKmh, s.MaxMach, s.MissileThreatPeaks,
+		)
+	}
+	if len(in.AirEvents) > 0 {
+		limit := len(in.AirEvents)
+		if limit > 8 {
+			limit = 8
+		}
+		evParts := make([]string, 0, limit)
+		for _, ev := range in.AirEvents[:limit] {
+			evParts = append(evParts, fmt.Sprintf("%02d:%02d %s", ev.TSec/60, ev.TSec%60, ev.Summary))
+		}
+		airCtx += "\n【关键空战事件时间轴】" + strings.Join(evParts, "；") + "。"
+	}
+	titles := in.Titles
+	if len(titles) == 0 {
+		titles = EvaluateMatchTitles(in, ruleEval)
+	}
+	if len(titles) > 0 {
+		tParts := make([]string, 0, len(titles))
+		for _, t := range titles {
+			tParts = append(tParts, fmt.Sprintf("[%s](%s)", t.Name, t.Reason))
+		}
+		airCtx += "\n【本局历史典故称号】" + strings.Join(tParts, "、") + "。"
+	}
+
 	bd := ruleEval.Breakdown
 	return fmt.Sprintf(
-		"你是《战争雷霆》陆战历史(RB)战术复盘助手“基米”。请根据本局遥测、规则参考拆解与近期战绩，给出 15~98 的整数评分、特征标签(tags)与一句简短犀利的中文复盘（不超过 85 字，不要出现“测距”二字）。\n"+
+		"你是《战争雷霆》陆空战术复盘助手“基米”。请根据本局遥测、空战事件（如有）、规则参考拆解与近期战绩，给出 15~98 的整数评分、特征标签(tags)与一句简短犀利的中文复盘（不超过 95 字，不要出现“测距”二字）。\n"+
 			"【硬性约束】\n"+
 			"1. 本地 8111 遥测不含击杀、助攻、抗伤与胜负数据，严禁在评语中编造击杀数或断言本局输赢。\n"+
-			"2. 在陆战历史模式中，活着卡线牵制、吸引火力、残局拖时间与多车拉锯本身即有高战术价值，不得仅因阵亡次数多或位移短而打低分。\n"+
-			"3. 请以规则参考分 %d 分为锚点，结合近期走势做 ±12 分以内的合理微调。\n"+
-			"【本局数据】地图=%s，载具=%s，历时=%d秒，有效存活=%d秒，最长单命=%d秒，前线在场=%d秒，低速卡线=%d秒，高压续命=%d秒，据点停留=%d秒，参与翻点=%d次，无人机侦察=%d秒/%dm，机动=%dm，阵亡=%d次，近距友军失守=%d次，策略档=%s。\n"+
+			"2. 在陆战/空战历史模式中，活着卡线牵制、吸引火力、高空甩投、俯冲轰炸、贴地拉起救机或过载松杆保翼均具有高战术价值。\n"+
+			"3. 若存在【空战专项遥测】或【关键空战事件时间轴】，请自然点评其中真实发生的甩投/俯冲/拉起/保翼操作细节。\n"+
+			"4. 请以规则参考分 %d 分为锚点，结合近期走势做 ±12 分以内的合理微调。\n"+
+			"【本局数据】地图=%s，载具=%s，历时=%d秒，有效存活=%d秒，最长单命=%d秒，前线在场=%d秒，低速卡线=%d秒，高压续命=%d秒，据点停留=%d秒，参与翻点=%d次，无人机侦察=%d秒/%dm，机动=%dm，阵亡=%d次，近距友军失守=%d次，策略档=%s。%s\n"+
 			"【规则拆解】参考分=%d（基准%d + 生存%d + 存在%d + 承压%d + 侦察%d + 零死%d + 战损%d），预设标签=%v。\n"+
 			"【近期战绩】%s\n"+
 			"请严格只输出 JSON：{\"score\": 82, \"tags\": [\"flank_anchor\"], \"comment\": \"...\"}",
@@ -833,6 +982,7 @@ func buildAIPrompt(in MatchInput, ruleEval RuleEval, recent []MatchRecord) strin
 		in.SelfDeaths,
 		in.NearbyAllyLosses,
 		fallbackText(in.StrategyTier, "off"),
+		airCtx,
 		ruleEval.Score, bd.Base, bd.Survival, bd.Presence, bd.Pressure, bd.Recon, bd.ZeroDeathBonus, bd.DeathPenalty,
 		ruleEval.Tags,
 		strings.Join(recentBrief, " "),
@@ -995,6 +1145,13 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	in.EndedAt = endedAt
 	in.StartedAt = startedAt
 
+	if in.AirSummary == nil && len(in.AirEvents) > 0 {
+		in.AirSummary = ComputeAirSummary(in.AirEvents)
+	}
+	if len(in.Titles) == 0 {
+		in.Titles = EvaluateMatchTitles(in, ComputeRuleScoreV2(in))
+	}
+
 	s.mu.Lock()
 	cfg := s.aiCfg
 	hub := s.aiHub
@@ -1003,6 +1160,9 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 	s.mu.Unlock()
 
 	ruleEval := ComputeRuleScoreV2(in)
+	if len(in.Titles) == 0 {
+		in.Titles = EvaluateMatchTitles(in, ruleEval)
+	}
 	score := ruleEval.Score
 	comment := ruleEval.Comment
 	tags := ruleEval.Tags
@@ -1062,6 +1222,7 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 		EndedAt:            endedAt,
 		SettledAt:          settledAt,
 		MapName:            fallbackText(in.MapName, "未知地图"),
+		MapID:              strings.TrimSpace(in.MapID),
 		Vehicle:            cleanVehicleName(in.Vehicle, in.GroundClass),
 		GroundClass:        strings.TrimSpace(in.GroundClass),
 		DurationSec:        durSec,
@@ -1091,6 +1252,10 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 		Tags:               tags,
 		Comment:            comment,
 		FallbackNote:       fallbackNote,
+		TrackPoints:        append([]TrackPoint(nil), in.TrackPoints...),
+		AirEvents:          append([]AirCombatEvent(nil), in.AirEvents...),
+		AirSummary:         in.AirSummary,
+		Titles:             append([]MatchTitle(nil), in.Titles...),
 	}
 
 	// Idempotent deduplication against last 3 records
@@ -1118,6 +1283,24 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 		rec.ID = ex.ID
 		rec.ManualResult = ex.ManualResult
 		rec.ManualNote = ex.ManualNote
+		if rec.MapID == "" {
+			rec.MapID = ex.MapID
+		}
+		if len(rec.TrackPoints) == 0 && len(ex.TrackPoints) > 0 {
+			rec.TrackPoints = ex.TrackPoints
+		}
+		if len(rec.AirEvents) == 0 && len(ex.AirEvents) > 0 {
+			rec.AirEvents = ex.AirEvents
+			if rec.AirSummary == nil {
+				rec.AirSummary = ex.AirSummary
+			}
+		}
+		if rec.AirSummary == nil && ex.AirSummary != nil {
+			rec.AirSummary = ex.AirSummary
+		}
+		if len(rec.Titles) == 0 && len(ex.Titles) > 0 {
+			rec.Titles = ex.Titles
+		}
 		s.records[dupIdx] = rec
 		for i := dupIdx; i < len(s.records); i++ {
 			if i == 0 {

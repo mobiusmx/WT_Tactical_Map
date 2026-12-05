@@ -141,6 +141,14 @@
   const lblAirBandOffset = document.getElementById("lblAirBandOffset");
   const btnResetAirBand = document.getElementById("btnResetAirBand");
   const chkAllyLossAlert = document.getElementById("chkAllyLossAlert");
+  // [SLICE-3E: INTEL TRACKER]
+  const chkIntelTrackerEnabled = document.getElementById("chkIntelTrackerEnabled");
+  const chkOverlayMapIntelTracker = document.getElementById("chkOverlayMapIntelTracker");
+  const chkOverlayInlineIntelTracker = document.getElementById("chkOverlayInlineIntelTracker");
+  const chkOverlayModalIntelTracker = document.getElementById("chkOverlayModalIntelTracker");
+  const btnOverlayModalIntelMock = document.getElementById("btnOverlayModalIntelMock");
+  const btnMobileIntel = document.getElementById("btnMobileIntel");
+  const intelRosterCard = document.getElementById("intelRosterCard");
   const chkAllyLossSound = document.getElementById("chkAllyLossSound");
   const btnAudioMuteAll = document.getElementById("btnAudioMuteAll");
   const rangeAudioVolume = document.getElementById("rangeAudioVolume");
@@ -244,6 +252,16 @@
   const btnCopySessionSummary = document.getElementById("btnCopySessionSummary");
   const btnExportHistoryCsv = document.getElementById("btnExportHistoryCsv");
   const btnClearHistory = document.getElementById("btnClearHistory");
+  const matchReplaySection = document.getElementById("matchReplaySection");
+  const matchReplayCanvas = document.getElementById("matchReplayCanvas");
+  const chkReplayBaseTrack = document.getElementById("chkReplayBaseTrack");
+  const chkReplayAirEvents = document.getElementById("chkReplayAirEvents");
+  const btnExportReplayPng = document.getElementById("btnExportReplayPng");
+  const replayMatchMeta = document.getElementById("replayMatchMeta");
+  const replayTitlesRow = document.getElementById("replayTitlesRow");
+  const replayAirSummaryBar = document.getElementById("replayAirSummaryBar");
+  const replayCommentBox = document.getElementById("replayCommentBox");
+  const replayAirEventTimeline = document.getElementById("replayAirEventTimeline");
 
   const btnCopyShareCode = document.getElementById("btnCopyShareCode");
   const btnImportShareCode = document.getElementById("btnImportShareCode");
@@ -961,6 +979,16 @@
       chkAllyLossAlert.checked = st.ally_loss_alert;
       tacticalCanvas.setAllyAlertEnabled(st.ally_loss_alert);
     }
+    // [SLICE-3E: INTEL TRACKER]
+    if (typeof st.intel_tracker_enabled === "boolean") {
+      const en = st.intel_tracker_enabled;
+      if (chkIntelTrackerEnabled) chkIntelTrackerEnabled.checked = en;
+      if (chkOverlayMapIntelTracker) chkOverlayMapIntelTracker.checked = en;
+      if (chkOverlayInlineIntelTracker) chkOverlayInlineIntelTracker.checked = en;
+      if (chkOverlayModalIntelTracker) chkOverlayModalIntelTracker.checked = en;
+      tacticalCanvas.setIntelEnabled?.(en);
+      intelRoster?.setEnabled?.(en);
+    }
     if (typeof st.ally_loss_sound === "boolean") {
       chkAllyLossSound.checked = st.ally_loss_sound;
     }
@@ -1061,6 +1089,57 @@
     typeof window.WTUIStateSync === "function"
       ? new window.WTUIStateSync({ onApply: applySharedUIState })
       : null;
+  // [SLICE-3E: INTEL TRACKER]
+  const intelRoster =
+    typeof window.WTIntelRoster === "function"
+      ? new window.WTIntelRoster({
+          listEl: document.getElementById("intelRosterList"),
+          countBadgeEl: document.getElementById("intelCountBadge"),
+          airAlertBadgeEl: document.getElementById("intelAirAlertBadge"),
+          mockBannerEl: document.getElementById("intelMockBanner"),
+          mockBtnEl: document.getElementById("btnIntelMockDemo"),
+          mobileBtnEl: btnMobileIntel,
+          onHighlightChange: (enemyId) => {
+            tacticalCanvas.setIntelHighlight?.(enemyId);
+          },
+          onMockAction: (action) => {
+            if (action === "start") {
+              tacticalCanvas.setIntelEnabled?.(true);
+              uiStateSync?.patch({ intel_tracker_enabled: true });
+            }
+          },
+        })
+      : null;
+  function bindIntelToggleEl(el) {
+    if (!el) return;
+    el.addEventListener("change", () => {
+      const en = Boolean(el.checked);
+      if (chkIntelTrackerEnabled) chkIntelTrackerEnabled.checked = en;
+      if (chkOverlayMapIntelTracker) chkOverlayMapIntelTracker.checked = en;
+      if (chkOverlayInlineIntelTracker) chkOverlayInlineIntelTracker.checked = en;
+      if (chkOverlayModalIntelTracker) chkOverlayModalIntelTracker.checked = en;
+      tacticalCanvas.setIntelEnabled?.(en);
+      intelRoster?.setEnabled?.(en);
+      uiStateSync?.patch({ intel_tracker_enabled: en });
+    });
+  }
+  bindIntelToggleEl(chkIntelTrackerEnabled);
+  bindIntelToggleEl(chkOverlayMapIntelTracker);
+  bindIntelToggleEl(chkOverlayInlineIntelTracker);
+  bindIntelToggleEl(chkOverlayModalIntelTracker);
+  if (btnOverlayModalIntelMock) {
+    btnOverlayModalIntelMock.addEventListener("click", () => {
+      intelRoster?.toggleMockDemo?.();
+    });
+  }
+  if (btnMobileIntel) {
+    btnMobileIntel.addEventListener("click", () => {
+      setSidebarHidden(false);
+      setTimeout(() => {
+        intelRosterCard?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      }, 60);
+    });
+  }
   overlayController?.setUIStateSync(uiStateSync);
   airLoadoutModal?.setUIStateSync(uiStateSync);
 
@@ -1965,11 +2044,18 @@
 
   function syncSubModeAndLayoutBadges(live) {
     const lc = live && live.lifecycle ? live.lifecycle : null;
+    const tel = live && live.telemetry ? live.telemetry : {};
     if (hudSubModeBadge) {
       if (!live || live.status !== "active" || !lc) {
         hudSubModeBadge.classList.add("hidden");
       } else {
         hudSubModeBadge.classList.remove("hidden");
+        const isStrikeUcav = Boolean(lc.is_strike_ucav || tel.is_strike_ucav);
+        const isReconUav = Boolean(
+          lc.is_recon_uav ||
+            tel.is_recon_uav ||
+            ((lc.is_uav || tel.is_uav) && !isStrikeUcav)
+        );
         if (lc.state === "grace_period") {
           const sec = typeof lc.grace_remaining_sec === "number" ? lc.grace_remaining_sec : 40;
           hudSubModeBadge.className = "badge badge-amber";
@@ -1977,6 +2063,12 @@
         } else if (lc.is_nuke) {
           hudSubModeBadge.className = "badge badge-delay";
           hudSubModeBadge.textContent = "核弹";
+        } else if (isReconUav) {
+          hudSubModeBadge.className = "badge badge-cyan";
+          hudSubModeBadge.textContent = "[侦察无人机]";
+        } else if (isStrikeUcav) {
+          hudSubModeBadge.className = "badge badge-cyan";
+          hudSubModeBadge.textContent = "攻击无人机";
         } else if (lc.sub_mode === "heli") {
           hudSubModeBadge.className = "badge badge-cyan";
           hudSubModeBadge.textContent = "直升机";
@@ -2007,19 +2099,29 @@
     const tel = (live && live.telemetry) || {};
     const lc = (live && live.lifecycle) || {};
     const subMode = lc.sub_mode || "ground";
+    const isStrikeUcav = Boolean(lc.is_strike_ucav || tel.is_strike_ucav);
+    const isReconUav = Boolean(
+      lc.is_recon_uav ||
+        tel.is_recon_uav ||
+        ((lc.is_uav || tel.is_uav) && !isStrikeUcav)
+    );
     const isFlight = subMode === "heli" || subMode === "air";
 
     if (hudSpeedLabel) {
-      hudSpeedLabel.textContent = subMode === "air" ? (typeof tel.ias_kmh === "number" ? "IAS" : "空速") : subMode === "heli" ? "空速" : "速度";
+      if (isReconUav) {
+        hudSpeedLabel.textContent = "空速";
+      } else {
+        hudSpeedLabel.textContent = subMode === "air" ? (typeof tel.ias_kmh === "number" ? "IAS" : "空速") : subMode === "heli" ? "空速" : "速度";
+      }
     }
-    const displaySpd = subMode === "air" && typeof tel.ias_kmh === "number" ? tel.ias_kmh : tel.speed_kmh;
+    const displaySpd = (subMode === "air" || isReconUav) && typeof tel.ias_kmh === "number" ? tel.ias_kmh : tel.speed_kmh;
     if (typeof displaySpd === "number" && !Number.isNaN(displaySpd)) {
       hudSpeedValue.textContent = String(displaySpd);
     } else {
       hudSpeedValue.textContent = "--";
     }
 
-    if (!isFlight && tel.gear !== null && tel.gear !== undefined && tel.gear !== "") {
+    if (!isFlight && !isReconUav && tel.gear !== null && tel.gear !== undefined && tel.gear !== "") {
       hudGearBadge.textContent = `G${tel.gear}`;
       hudGearBadge.classList.remove("hidden");
     } else {
@@ -2034,7 +2136,7 @@
         tel.radio_alt_m <= 1550 &&
         tel.radio_alt_valid !== false;
       const altVal = hasValidRadio ? tel.radio_alt_m : tel.altitude_m;
-      if (isFlight && typeof altVal === "number") {
+      if ((isFlight || isReconUav) && typeof altVal === "number") {
         if (hudAltLabel) hudAltLabel.textContent = hasValidRadio ? "AGL" : "ALT";
         hudAltValue.textContent = `${Math.round(altVal)}m`;
         hudAltWrap.classList.remove("hidden");
@@ -2043,7 +2145,7 @@
       }
     }
     if (hudClimbWrap && hudClimbValue) {
-      if (isFlight && typeof tel.climb_mps === "number") {
+      if (isFlight && !isReconUav && typeof tel.climb_mps === "number") {
         const sign = tel.climb_mps > 0 ? "+" : "";
         hudClimbValue.textContent = `${sign}${tel.climb_mps.toFixed(1)}m/s`;
         hudClimbWrap.classList.remove("hidden");
@@ -2053,7 +2155,7 @@
     }
     if (hudThrottleWrap && hudThrottleValue) {
       const val = subMode === "heli" && typeof tel.collective_pct === "number" ? tel.collective_pct : tel.throttle_pct;
-      if (isFlight && typeof val === "number") {
+      if (isFlight && !isReconUav && typeof val === "number") {
         if (hudThrottleLabel) hudThrottleLabel.textContent = subMode === "heli" && typeof tel.collective_pct === "number" ? "总距" : "油门";
         hudThrottleValue.textContent = `${Math.round(val)}%`;
         hudThrottleWrap.classList.remove("hidden");
@@ -2072,12 +2174,13 @@
     );
     const isCasMode =
       isFlight &&
+      !isReconUav &&
       (hasCaptureZone ||
         hasGroundSpawn ||
         (!tacticalCanvas.airModeActive && tacticalCanvas._lockedBattleMode === "ground"));
     flightHud?.update(live, { isCasMode, hasCaptureZone });
 
-    if (live && live.status === "active" && isFlight && !lc.is_uav && spatialAudio) {
+    if (live && live.status === "active" && isFlight && !isReconUav && spatialAudio) {
       if (!tel.pullup_risk) {
         spatialAudio.resetPullupRisk();
       }
@@ -2088,7 +2191,7 @@
       } else if (tel.fuel_low) {
         spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
       }
-      if (!tel.pullup_risk && subMode === "air") {
+      if (!tel.pullup_risk && subMode === "air" && !lc.is_uav && !isStrikeUcav && !isReconUav) {
         spatialAudio.updateBombingCue(live.bombing_guidance, tel);
       } else {
         spatialAudio.resetBombingCue();
@@ -2103,6 +2206,11 @@
     state.latestLive = live;
     if (live && live.ui_state) {
       uiStateSync?.handleRemoteState(live.ui_state);
+    }
+    // [SLICE-3E: INTEL TRACKER]
+    if (live && live.intel_tracker) {
+      tacticalCanvas.setIntelState?.(live.intel_tracker);
+      intelRoster?.update?.(live.intel_tracker);
     }
     overlayController?.onLiveState(live);
     airLoadoutModal?.onLiveState(live);
@@ -2189,16 +2297,26 @@
       mapMetaInfo.textContent = "底图指纹: -- | 物理尺寸: --";
 
       if (!state.previewOffline) {
-        if (standbyOverlay.classList.contains("hidden")) {
-          standbyOverlay.classList.remove("hidden");
+        // [SLICE-3E: INTEL TRACKER] Allow offline mock demo to render directly on canvas
+        const intelMockActive = Boolean(live?.intel_tracker?.mock_active);
+        if (intelMockActive) {
+          standbyOverlay.classList.add("hidden");
+          tacticalCanvas.setStandbyPaused(false);
+          hudMapName.textContent = "战报态势追踪 · 离线模拟演练";
+          hudMatchBadge.className = "badge badge-cyan";
+          hudMatchBadge.textContent = "演练中";
+        } else {
+          if (standbyOverlay.classList.contains("hidden")) {
+            standbyOverlay.classList.remove("hidden");
+          }
+          hudMapName.textContent = "等待对局...";
+          if (standbySubtitle.dataset.mode !== "listening") {
+            standbySubtitle.dataset.mode = "listening";
+            standbySubtitle.innerHTML = "正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。";
+          }
+          const keepOverlayMinimapAlive = Boolean(overlayController && overlayController.isOverlayMode);
+          tacticalCanvas.setStandbyPaused(!keepOverlayMinimapAlive);
         }
-        hudMapName.textContent = "等待对局...";
-        if (standbySubtitle.dataset.mode !== "listening") {
-          standbySubtitle.dataset.mode = "listening";
-          standbySubtitle.innerHTML = "正在监听 <code>http://localhost:8111/</code>，进入战局后将自动识别地图并切换战术走线。";
-        }
-        const keepOverlayMinimapAlive = Boolean(overlayController && overlayController.isOverlayMode);
-        tacticalCanvas.setStandbyPaused(!keepOverlayMinimapAlive);
       } else {
         standbyOverlay.classList.add("hidden");
         tacticalCanvas.setStandbyPaused(false);
@@ -4092,6 +4210,10 @@
     mobile_flanker: "穿插游走",
     fast_attrition: "节奏偏快",
     low_presence: "后方休整",
+    air_bomber: "精准轰炸",
+    low_pullup_save: "贴地救机",
+    high_g_survivor: "过载保翼",
+    bvr_evader: "空战周旋",
   };
 
   const matchStats = {
@@ -4141,6 +4263,8 @@
   let historyView = "detail"; // "detail" | "maps" | "vehicles"
   let trendChartPoints = [];
   let highlightedRecordId = "";
+  let selectedReplayEventId = "";
+  let replayMapImgCache = new Map();
   let lastPainMapNoticeKey = "";
 
   function escapeHtml(str) {
@@ -4603,6 +4727,7 @@
     const matchKey = `${mapSigOrName}_${Math.floor(startedAtSec / 60)}`;
     const payload = {
       map_name: matchStats.mapName || "未知地图",
+      map_id: matchStats.mapId || "",
       vehicle: matchStats.vehicle || "陆战载具",
       ground_class: matchStats.groundClass || "",
       match_id: matchStats.matchId || "",
@@ -4831,6 +4956,9 @@
       const tagsHtml = (Array.isArray(r.tags) ? r.tags : [])
         .map((t) => `<span class="tag-chip">${escapeHtml(TAG_LABELS[t] || t)}</span>`)
         .join("");
+      const titlesHtml = (Array.isArray(r.titles) ? r.titles : [])
+        .map((tt) => `<span class="title-chip ${tt.category === "air" ? "is-air" : ""}" title="${escapeHtml(tt.allusion || "")} ${escapeHtml(tt.reason || "")}">🏅 ${escapeHtml(tt.name)}</span>`)
+        .join("");
       const winCls = r.manual_result === "win" ? "manual-res-btn is-win" : "manual-res-btn";
       const lossCls = r.manual_result === "loss" ? "manual-res-btn is-loss" : "manual-res-btn";
       tr.innerHTML = `
@@ -4846,7 +4974,9 @@
         <td>
           <div>${escapeHtml(r.comment || "")}</div>
           <div class="comment-tags-inline">
+            ${titlesHtml}
             ${tagsHtml}
+            <button type="button" class="manual-res-btn" data-replay-id="${escapeHtml(r.id)}" title="查看本局轨迹复盘与战报卡">复盘</button>
             <button type="button" class="${winCls}" data-ann-id="${escapeHtml(r.id)}" data-ann-val="win" title="标记胜场">胜</button>
             <button type="button" class="${lossCls}" data-ann-id="${escapeHtml(r.id)}" data-ann-val="loss" title="标记败场">负</button>
           </div>
@@ -4976,6 +5106,434 @@
     }
   }
 
+  function fmtEventClock(tSec) {
+    const s = Math.max(0, Math.round(Number(tSec) || 0));
+    return `${pad2(Math.floor(s / 60))}:${pad2(s % 60)}`;
+  }
+
+  function loadReplayMapImage(mapId, onReady) {
+    if (!mapId) return null;
+    const cached = replayMapImgCache.get(mapId);
+    if (cached) {
+      return cached.loaded ? cached.img : null;
+    }
+    const entry = { img: new Image(), loaded: false, failed: false };
+    entry.img.crossOrigin = "anonymous";
+    entry.img.onload = () => {
+      entry.loaded = true;
+      if (typeof onReady === "function") onReady();
+    };
+    entry.img.onerror = () => {
+      entry.failed = true;
+    };
+    entry.img.src = `/api/preset_map_img?map_id=${encodeURIComponent(mapId)}`;
+    replayMapImgCache.set(mapId, entry);
+    return null;
+  }
+
+  function drawReplayMapToCanvas(ctx, size, rec, opts) {
+    const showTrack = opts?.showTrack !== false;
+    const showAir = opts?.showAir !== false;
+    const selectedId = opts?.selectedEventId || "";
+    const mapImg = opts?.mapImg || null;
+
+    ctx.save();
+    ctx.fillStyle = "#090d14";
+    ctx.fillRect(0, 0, size, size);
+
+    if (mapImg && mapImg.naturalWidth > 0) {
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(mapImg, 0, 0, size, size);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "rgba(8, 12, 20, 0.28)";
+      ctx.fillRect(0, 0, size, size);
+    } else {
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+      ctx.lineWidth = 1;
+      const step = size / 8;
+      for (let i = 1; i < 8; i++) {
+        const p = i * step;
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, size);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(size, p);
+        ctx.stroke();
+      }
+    }
+
+    const pts = Array.isArray(rec?.track_points) ? rec.track_points : [];
+    if (showTrack && pts.length > 0) {
+      if (pts.length >= 2) {
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1];
+          const b = pts[i];
+          ctx.strokeStyle = b.sub_mode === "air" || b.sub_mode === "heli" ? "#38bdf8" : "#4ade80";
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(a.x * size, a.y * size);
+          ctx.lineTo(b.x * size, b.y * size);
+          ctx.stroke();
+        }
+      }
+      const p0 = pts[0];
+      const pN = pts[pts.length - 1];
+      const drawEndpoint = (pt, col, lbl) => {
+        const px = pt.x * size;
+        const py = pt.y * size;
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = "#090d14";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = "#090d14";
+        ctx.font = "bold 9px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lbl, px, py + 0.5);
+      };
+      drawEndpoint(p0, "#4ade80", "S");
+      drawEndpoint(pN, "#38bdf8", "E");
+    } else if (pts.length === 0) {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.72)";
+      ctx.font = "12px 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("暂无该局航迹采样（新打对局将自动录制）", size / 2, size / 2);
+    }
+
+    const evs = Array.isArray(rec?.air_events) ? rec.air_events : [];
+    if (showAir && evs.length > 0) {
+      for (const ev of evs) {
+        const ex = Number(ev.x) * size;
+        const ey = Number(ev.y) * size;
+        if (!Number.isFinite(ex) || !Number.isFinite(ey)) continue;
+        const isSel = selectedId && ev.id === selectedId;
+        if (isSel) {
+          ctx.beginPath();
+          ctx.arc(ex, ey, 14, 0, Math.PI * 2);
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        if (ev.type === "bomb_drop") {
+          if (typeof ev.impact_x === "number" && typeof ev.impact_y === "number") {
+            const ix = ev.impact_x * size;
+            const iy = ev.impact_y * size;
+            ctx.save();
+            ctx.strokeStyle = "rgba(245, 158, 11, 0.85)";
+            ctx.setLineDash([4, 3]);
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(ex, ey);
+            ctx.lineTo(ix, iy);
+            ctx.stroke();
+            ctx.restore();
+            // Impact crosshair
+            ctx.strokeStyle = "#fbbf24";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(ix - 5, iy);
+            ctx.lineTo(ix + 5, iy);
+            ctx.moveTo(ix, iy - 5);
+            ctx.lineTo(ix, iy + 5);
+            ctx.stroke();
+          }
+          ctx.beginPath();
+          ctx.arc(ex, ey, 5, 0, Math.PI * 2);
+          ctx.fillStyle = "#f59e0b";
+          ctx.fill();
+          ctx.strokeStyle = "#090d14";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          const mTag = ev.bomb_mode === "loft" ? "甩" : ev.bomb_mode === "dive" ? "俯" : "平";
+          ctx.fillStyle = "#fde68a";
+          ctx.font = "bold 10px 'Microsoft YaHei', sans-serif";
+          ctx.textAlign = "left";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(mTag, ex + 6, ey - 3);
+        } else if (ev.type === "low_pullup") {
+          ctx.fillStyle = "#ef4444";
+          ctx.strokeStyle = "#090d14";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(ex, ey - 7);
+          ctx.lineTo(ex - 6, ey + 5);
+          ctx.lineTo(ex + 6, ey + 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          if (typeof ev.agl_m === "number") {
+            ctx.fillStyle = "#fca5a5";
+            ctx.font = "bold 10px Consolas, monospace";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(`${Math.round(ev.agl_m)}m`, ex + 8, ey);
+          }
+        } else if (ev.type === "high_g_danger" || ev.type === "overspeed_danger") {
+          ctx.fillStyle = "#e879f9";
+          ctx.strokeStyle = "#090d14";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(ex, ey - 6);
+          ctx.lineTo(ex + 6, ey);
+          ctx.lineTo(ex, ey + 6);
+          ctx.lineTo(ex - 6, ey);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (ev.type === "missile_threat") {
+          ctx.strokeStyle = "#22d3ee";
+          ctx.lineWidth = 1.8;
+          ctx.strokeRect(ex - 5, ey - 5, 10, 10);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  function getActiveReplayRecord(recs) {
+    if (!Array.isArray(recs) || recs.length === 0) return null;
+    if (highlightedRecordId) {
+      const found = recs.find((r) => r.id === highlightedRecordId);
+      if (found) return found;
+    }
+    return recs[recs.length - 1];
+  }
+
+  function renderReplayPanel(recs) {
+    if (!matchReplaySection) return;
+    const rec = getActiveReplayRecord(recs);
+    if (!rec) {
+      matchReplaySection.classList.add("hidden");
+      return;
+    }
+    matchReplaySection.classList.remove("hidden");
+    const tm = formatMatchTimeCell(rec);
+    const veh = formatDisplayVehicle(rec).text;
+    if (replayMatchMeta) {
+      replayMatchMeta.textContent = `${rec.map_name || "--"} · ${veh} · ${tm.main} · ${rec.score}分`;
+    }
+    if (replayTitlesRow) {
+      const titles = Array.isArray(rec.titles) ? rec.titles : [];
+      if (titles.length > 0) {
+        replayTitlesRow.innerHTML = titles
+          .map(
+            (tt) =>
+              `<span class="title-chip ${tt.category === "air" ? "is-air" : ""}" title="${escapeHtml(tt.allusion || "")}｜${escapeHtml(tt.reason || "")}">🏅 ${escapeHtml(tt.name)}</span>`
+          )
+          .join("");
+        replayTitlesRow.classList.remove("hidden");
+      } else {
+        replayTitlesRow.innerHTML = "";
+        replayTitlesRow.classList.add("hidden");
+      }
+    }
+    if (replayAirSummaryBar) {
+      const as = rec.air_summary || null;
+      const pills = [];
+      if (as) {
+        if (as.bomb_drops > 0) {
+          const bm = as.bomb_modes || {};
+          pills.push(`投弹 ${as.bomb_drops}波 (平${bm.level || 0}/甩${bm.loft || 0}/俯${bm.dive || 0})`);
+        }
+        if (typeof as.min_pullup_agl_m === "number") {
+          pills.push(`最低拉起 AGL ${Math.round(as.min_pullup_agl_m)}m`);
+        }
+        if (as.max_g_load > 0) pills.push(`峰值过载 ${as.max_g_load.toFixed(1)}G`);
+        if (as.max_ias_kmh > 0) pills.push(`极速 ${as.max_ias_kmh} km/h`);
+        if (as.missile_threat_peaks > 0) pills.push(`高危导弹威胁 ${as.missile_threat_peaks}次`);
+      }
+      if (pills.length === 0) {
+        pills.push(`历时 ${formatDurShort(rec.duration_sec || 0)} · 机动 ${rec.distance_m || 0}m`);
+      }
+      replayAirSummaryBar.innerHTML = pills.map((p) => `<span class="replay-stat-pill">${escapeHtml(p)}</span>`).join("");
+    }
+    if (replayCommentBox) {
+      replayCommentBox.textContent = rec.comment || "暂无评语";
+    }
+    if (replayAirEventTimeline) {
+      const evs = Array.isArray(rec.air_events) ? rec.air_events : [];
+      if (evs.length === 0) {
+        replayAirEventTimeline.innerHTML = '<div class="meta-line">本局未触发空战事件（陆战或平稳巡航）</div>';
+      } else {
+        replayAirEventTimeline.innerHTML = evs
+          .map((ev) => {
+            const cls =
+              ev.type === "bomb_drop"
+                ? "is-bomb"
+                : ev.type === "low_pullup"
+                  ? "is-pullup"
+                  : ev.type === "missile_threat"
+                    ? "is-threat"
+                    : "is-danger";
+            const lbl =
+              ev.type === "bomb_drop"
+                ? "投弹"
+                : ev.type === "low_pullup"
+                  ? "拉起"
+                  : ev.type === "missile_threat"
+                    ? "威胁"
+                    : "险情";
+            const selCls = selectedReplayEventId === ev.id ? " is-selected" : "";
+            return `<button type="button" class="replay-ev-item${selCls}" data-ev-id="${escapeHtml(ev.id)}"><span class="replay-ev-time">${fmtEventClock(ev.t_sec)}</span><span class="replay-ev-badge ${cls}">${lbl}</span><span class="replay-ev-text">${escapeHtml(ev.summary || "")}</span></button>`;
+          })
+          .join("");
+      }
+    }
+
+    if (matchReplayCanvas) {
+      const ctx = matchReplayCanvas.getContext("2d");
+      const mapImg = loadReplayMapImage(rec.map_id, () => renderReplayPanel(historyCache.records || []));
+      drawReplayMapToCanvas(ctx, matchReplayCanvas.width, rec, {
+        showTrack: chkReplayBaseTrack ? chkReplayBaseTrack.checked : true,
+        showAir: chkReplayAirEvents ? chkReplayAirEvents.checked : true,
+        selectedEventId: selectedReplayEventId,
+        mapImg,
+      });
+    }
+  }
+
+  function wrapCanvasText(ctx, text, x, y, maxW, lineH, maxLines) {
+    const chars = Array.from(String(text || ""));
+    let line = "";
+    let row = 0;
+    for (const ch of chars) {
+      const test = line + ch;
+      if (ctx.measureText(test).width > maxW && line) {
+        ctx.fillText(line, x, y + row * lineH);
+        row++;
+        if (maxLines && row >= maxLines) return y + row * lineH;
+        line = ch;
+      } else {
+        line = test;
+      }
+    }
+    if (line) {
+      ctx.fillText(line, x, y + row * lineH);
+      row++;
+    }
+    return y + row * lineH;
+  }
+
+  function exportMatchReplayPng(rec) {
+    if (!rec) {
+      showToast("暂无可导出的战报记录", true);
+      return;
+    }
+    const c = document.createElement("canvas");
+    c.width = 1120;
+    c.height = 680;
+    const ctx = c.getContext("2d");
+
+    ctx.fillStyle = "#0b111c";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(16, 16, c.width - 32, c.height - 32);
+
+    // Left: 560x560 map replay
+    const mapSize = 560;
+    const mapX = 36;
+    const mapY = 44;
+    const mapImg = loadReplayMapImage(rec.map_id);
+    ctx.save();
+    ctx.translate(mapX, mapY);
+    drawReplayMapToCanvas(ctx, mapSize, rec, {
+      showTrack: chkReplayBaseTrack ? chkReplayBaseTrack.checked : true,
+      showAir: chkReplayAirEvents ? chkReplayAirEvents.checked : true,
+      mapImg,
+    });
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.35)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(0, 0, mapSize, mapSize);
+    ctx.restore();
+
+    // Bottom legend under map
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "12px 'Microsoft YaHei', sans-serif";
+    ctx.fillText("图例：绿S→蓝E 航迹  |  橙点→十字 投弹落点  |  红▲ 擦地拉起  |  紫◆ 过载/极速  |  青□ 导弹威胁", mapX, mapY + mapSize + 28);
+
+    // Right column: Header, Titles, Air Summary, Comment, Event Timeline
+    const rx = 626;
+    const rw = 456;
+    let ry = 54;
+    ctx.fillStyle = "#38bdf8";
+    ctx.font = "bold 18px 'Microsoft YaHei', sans-serif";
+    ctx.fillText(`WT_Tactical_Map 单局复盘战报`, rx, ry);
+    ry += 30;
+
+    const tm = formatMatchTimeCell(rec);
+    const veh = formatDisplayVehicle(rec).text;
+    ctx.fillStyle = "#f1f5f9";
+    ctx.font = "bold 22px 'Microsoft YaHei', sans-serif";
+    ctx.fillText(`${rec.map_name || "未知地图"} · ${rec.score} 分`, rx, ry);
+    ry += 26;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "14px 'Microsoft YaHei', sans-serif";
+    ctx.fillText(`${veh} · ${tm.main} · 历时 ${formatDurShort(rec.duration_sec || 0)}`, rx, ry);
+    ry += 28;
+
+    const titles = Array.isArray(rec.titles) ? rec.titles : [];
+    if (titles.length > 0) {
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = "bold 14px 'Microsoft YaHei', sans-serif";
+      const tLine = titles.map((t) => `🏅 ${t.name}`).join("   ");
+      ry = wrapCanvasText(ctx, tLine, rx, ry, rw, 22, 2) + 8;
+    }
+
+    if (rec.air_summary) {
+      const as = rec.air_summary;
+      const bm = as.bomb_modes || {};
+      const sumParts = [];
+      if (as.bomb_drops > 0) sumParts.push(`投弹${as.bomb_drops}波(平${bm.level || 0}/甩${bm.loft || 0}/俯${bm.dive || 0})`);
+      if (typeof as.min_pullup_agl_m === "number") sumParts.push(`最低AGL ${Math.round(as.min_pullup_agl_m)}m`);
+      if (as.max_g_load > 0) sumParts.push(`峰值${as.max_g_load.toFixed(1)}G`);
+      if (as.missile_threat_peaks > 0) sumParts.push(`导弹威胁${as.missile_threat_peaks}次`);
+      if (sumParts.length > 0) {
+        ctx.fillStyle = "#7dd3fc";
+        ctx.font = "13px 'Microsoft YaHei', sans-serif";
+        ry = wrapCanvasText(ctx, `空战摘要：${sumParts.join(" · ")}`, rx, ry, rw, 20, 2) + 10;
+      }
+    }
+
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "14px 'Microsoft YaHei', sans-serif";
+    ry = wrapCanvasText(ctx, `战报点评：${rec.comment || "暂无评语"}`, rx, ry, rw, 22, 5) + 14;
+
+    const evs = Array.isArray(rec.air_events) ? rec.air_events : [];
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 13px 'Microsoft YaHei', sans-serif";
+    ctx.fillText("空战事件时间轴：", rx, ry);
+    ry += 22;
+    ctx.font = "12px 'Microsoft YaHei', sans-serif";
+    if (evs.length === 0) {
+      ctx.fillStyle = "#64748b";
+      ctx.fillText("本局未触发空战事件（陆战或平稳巡航）", rx, ry);
+    } else {
+      for (const ev of evs.slice(0, 9)) {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText(`${fmtEventClock(ev.t_sec)}  ${ev.summary || ""}`, rx, ry, rw);
+        ry += 21;
+      }
+    }
+
+    const url = c.toDataURL("image/png");
+    const a = document.createElement("a");
+    const now = new Date();
+    const safeMap = String(rec.map_id || rec.map_name || "match").replace(/[^\w\u4e00-\u9fa5-]+/g, "_");
+    a.href = url;
+    a.download = `wt_replay_${safeMap}_${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}.png`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast("已导出单局轨迹复盘战报 PNG");
+  }
+
   function renderHistoryModal() {
     if (historyModal && historyModal.classList.contains("hidden")) {
       return;
@@ -4996,6 +5554,7 @@
       latestCommentBox.textContent = "暂无已结算战局，进图后打完一局（或点击「结算本局」）将自动生成评分与评语。";
       renderScoreTrendChart([]);
       renderDetailTable([]);
+      renderReplayPanel([]);
       return;
     }
 
@@ -5051,6 +5610,7 @@
     } else {
       renderDetailTable(scopedRecs);
     }
+    renderReplayPanel(recs);
   }
 
   async function loadHistoryAndAiConfig(opts) {
@@ -5122,6 +5682,14 @@
   }
 
   historyTableBody.addEventListener("click", async (e) => {
+    const replayBtn = e.target.closest("[data-replay-id]");
+    if (replayBtn) {
+      highlightedRecordId = replayBtn.dataset.replayId || "";
+      selectedReplayEventId = "";
+      renderHistoryModal();
+      matchReplaySection?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      return;
+    }
     const btn = e.target.closest("[data-ann-id]");
     if (!btn) return;
     const id = btn.dataset.annId;
@@ -5142,6 +5710,18 @@
     } catch (_) {
       showToast("更新胜负标记失败", true);
     }
+  });
+
+  chkReplayBaseTrack?.addEventListener("change", () => renderReplayPanel(historyCache.records || []));
+  chkReplayAirEvents?.addEventListener("change", () => renderReplayPanel(historyCache.records || []));
+  btnExportReplayPng?.addEventListener("click", () => {
+    exportMatchReplayPng(getActiveReplayRecord(historyCache.records || []));
+  });
+  replayAirEventTimeline?.addEventListener("click", (e) => {
+    const item = e.target.closest("[data-ev-id]");
+    if (!item) return;
+    selectedReplayEventId = item.dataset.evId || "";
+    renderReplayPanel(historyCache.records || []);
   });
 
   if (scoreTrendCanvas && scoreTrendTooltip) {

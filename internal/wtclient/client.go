@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"wt-tactical-map/internal/crashlog"
 	"wt-tactical-map/internal/mock"
 	"wt-tactical-map/internal/offlinedata"
 	"wt-tactical-map/internal/store"
@@ -258,16 +259,16 @@ func classifyObject(obj map[string]any) map[string]any {
 		} else {
 			role = "ally"
 		}
-	case hasXY && (containsAny(typeLow, []string{"attention", "ping", "marker", "point", "squad", "waypoint", "target", "designator", "poi", "ccrp"}) ||
-		containsAny(iconLow, []string{"attention", "ping", "marker", "squad", "exclamation", "target", "designator", "poi", "ccrp", "crosshair"})):
+	case hasXY && !containsAny(typeLow+" "+iconLow, []string{"ground", "naval", "ship", "base", "zone", "spawn", "mission", "convoy", "artillery", "bunker", "pillbox", "bridge", "aaa", "aa_"}) &&
+		(containsAny(typeLow, []string{"attention", "ping", "marker", "point", "squad", "waypoint", "target", "designator", "poi", "ccrp"}) ||
+			containsAny(iconLow, []string{"attention", "ping", "marker", "squad", "exclamation", "target", "designator", "poi", "ccrp", "crosshair"})):
 		if isHostileColor(obj) && strings.Contains(iconLow, "exclamation") {
 			role = "enemy"
 			enriched["scouted"] = true
 		} else {
 			role = "ping"
 			isBombTarget := containsAny(typeLow, []string{"target_point", "point_of_interest", "poi", "designator", "bomb_target", "sight_point", "ccrp"}) ||
-				containsAny(iconLow, []string{"target_point", "point_of_interest", "poi", "designator", "bomb_target", "sight_point", "ccrp", "crosshair"}) ||
-				(isHostileColor(obj) && blink == 0 && (containsAny(typeLow, []string{"point", "marker", "target"}) || containsAny(iconLow, []string{"marker", "target"})))
+				containsAny(iconLow, []string{"target_point", "point_of_interest", "poi", "designator", "bomb_target", "sight_point", "ccrp", "crosshair"})
 			if isBombTarget {
 				enriched["ping_kind"] = "bomb_target"
 			} else if strings.Contains(typeLow, "squad") || strings.Contains(iconLow, "squad") || isGreenSquadColor(obj) || isYellowPingColor(obj) {
@@ -291,8 +292,14 @@ func classifyObject(obj map[string]any) map[string]any {
 	if gc := inferGroundClass(iconLow, typeLow); gc != "" {
 		enriched["ground_class"] = gc
 	}
-	if IsUAVObject(enriched) {
+	if uavKind := ClassifyUAV("", enriched, nil); uavKind != UAVKindNone {
 		enriched["is_uav"] = true
+		enriched["uav_kind"] = string(uavKind)
+		if uavKind == UAVKindRecon {
+			enriched["is_recon_uav"] = true
+		} else if uavKind == UAVKindStrike {
+			enriched["is_strike_ucav"] = true
+		}
 	}
 	enriched["role"] = role
 	return enriched
@@ -361,6 +368,13 @@ func emptyTelemetry() map[string]any {
 		"terrain_impact_sec":  nil,
 		"is_nuke":             false,
 		"is_uav":              false,
+		"is_recon_uav":        false,
+		"is_strike_ucav":      false,
+		"uav_kind":            "",
+		"raw_indicator_type":  "",
+		"mfuel_kg":            nil,
+		"mfuel0_kg":           nil,
+		"map_player_icon":     "",
 	}
 }
 
@@ -575,6 +589,9 @@ type Client struct {
 	airEnvelopeFn      func(model string, ias, tas, mach, altM float64) any
 	bombingCfgFn       func() BombingConfig
 	flightCfgFn        func() FlightConfig
+	// [SLICE-3E: INTEL TRACKER]
+	frameObserver      func(FrameObservation)
+	resetObserver      func()
 	matchSeq           int
 	matchStartedTs *float64
 	matchGen       any
@@ -666,6 +683,33 @@ func (c *Client) SetFlightConfigProvider(fn func() FlightConfig) {
 	c.mu.Unlock()
 }
 
+// [SLICE-3E: INTEL TRACKER] Read-only observation hooks for isolated intel module.
+type FrameObservation struct {
+	Now                  time.Time
+	MatchID              string
+	InMatch              bool
+	MatchEnding          bool
+	MapInfo              map[string]any
+	Objects              []map[string]any
+	HudDamage            []HudMsgItem
+	ConfiguredOwner      string
+	SelfDeathCount       int
+	LatestSelfDeathModel string
+	HudKills             int
+}
+
+func (c *Client) SetFrameObserver(fn func(FrameObservation)) {
+	c.mu.Lock()
+	c.frameObserver = fn
+	c.mu.Unlock()
+}
+
+func (c *Client) SetResetObserver(fn func()) {
+	c.mu.Lock()
+	c.resetObserver = fn
+	c.mu.Unlock()
+}
+
 func hasGroundBattleMarkers(objs []map[string]any) bool {
 	for _, o := range objs {
 		if o == nil {
@@ -694,8 +738,7 @@ func (c *Client) computeBombingGuidanceIfActive(tel, mi map[string]any, objs []m
 		return nil
 	}
 	cfg := c.bombingCfgFn()
-	isCasBattle := IsGroundScale(mi) || hasGroundBattleMarkers(objs)
-	if !cfg.Enabled && !(cfg.ShowCasCorridors && isCasBattle) {
+	if !cfg.Enabled {
 		return nil
 	}
 	in := BombingEvalInput{
@@ -704,6 +747,7 @@ func (c *Client) computeBombingGuidanceIfActive(tel, mi map[string]any, objs []m
 		Telemetry:    tel,
 		MapInfo:      mi,
 		Objects:      objs,
+		MatchID:      c.fsm.MatchID,
 	}
 	if c.bombing != nil {
 		return c.bombing.Evaluate(in, time.Now())
@@ -851,6 +895,7 @@ func (c *Client) Start() {
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
+		defer crashlog.Recover("wtclient.pollLoop")
 		c.pollLoop()
 	}()
 }
@@ -1198,6 +1243,10 @@ func (c *Client) setStandby() {
 	}
 	if c.bombing != nil {
 		c.bombing.Reset()
+	}
+	// [SLICE-3E: INTEL TRACKER]
+	if c.resetObserver != nil {
+		c.resetObserver()
 	}
 	if c.offlineStore != nil {
 		c.offlineStore.UnloadTerrain()
@@ -1602,26 +1651,44 @@ func (c *Client) buildTelemetry(indicators, st map[string]any) map[string]any {
 		}
 	}
 
+	rawIndType := ""
+	if indicators != nil {
+		rawIndType, _ = indicators["type"].(string)
+	}
+	var rawMFuel, rawMFuel0 any
+	if st != nil {
+		if v, ok := toFloat(st["Mfuel, kg"]); ok {
+			rawMFuel = math.Round(v*10) / 10
+		}
+		if v, ok := toFloat(st["Mfuel0, kg"]); ok {
+			rawMFuel0 = math.Round(v*10) / 10
+		}
+	}
+
 	tel := map[string]any{
-		"valid":            valid,
-		"indicators_valid": indicatorsValid,
-		"state_valid":      stateValid,
-		"speed_kmh":        speedKmh,
-		"speed_raw":        rawUsed,
-		"speed_raw_unit":   rawUnit,
-		"speed_factor":     factorUsed,
-		"gear":             gear,
-		"army":             army,
-		"vehicle_type":     vehicleType,
-		"altitude_m":       altitudeM,
-		"climb_mps":        climbMps,
-		"ias_kmh":          iasKmh,
-		"tas_kmh":          tasKmh,
-		"mach":             mach,
-		"throttle_pct":     throttlePct,
-		"collective_pct":   collectivePct,
-		"rpm":              rpm,
-		"heading_deg":      headingDeg,
+		"valid":              valid,
+		"indicators_valid":   indicatorsValid,
+		"state_valid":        stateValid,
+		"speed_kmh":          speedKmh,
+		"speed_raw":          rawUsed,
+		"speed_raw_unit":     rawUnit,
+		"speed_factor":       factorUsed,
+		"gear":               gear,
+		"army":               army,
+		"vehicle_type":       vehicleType,
+		"raw_indicator_type": rawIndType,
+		"mfuel_kg":           rawMFuel,
+		"mfuel0_kg":          rawMFuel0,
+		"map_player_icon":    "",
+		"altitude_m":         altitudeM,
+		"climb_mps":          climbMps,
+		"ias_kmh":            iasKmh,
+		"tas_kmh":            tasKmh,
+		"mach":               mach,
+		"throttle_pct":       throttlePct,
+		"collective_pct":     collectivePct,
+		"rpm":                rpm,
+		"heading_deg":        headingDeg,
 	}
 	if rVal, ok := firstFloatFromKeys(indicators, []string{"aviahorizon_roll", "roll", "bank"}); ok {
 		tel["roll_deg"] = math.Round(rVal*10) / 10
@@ -1636,15 +1703,18 @@ func (c *Client) buildTelemetry(indicators, st map[string]any) map[string]any {
 	}
 	applyFuelAndTempTelemetry(tel, indicators, st)
 	if c.offlineStore != nil {
-		if vehStr, ok := vehicleType.(string); ok && strings.TrimSpace(vehStr) != "" {
+		if vehStr, ok := vehicleType.(string); ok && strings.TrimSpace(vehStr) != "" && !isPlaceholderVehicleType(vehStr) {
 			if spec, found := c.offlineStore.LookupAircraft(vehStr); found {
 				tel["aircraft_spec"] = spec
 			}
 		}
 	}
-	_, isNuke, isUAV := DetectVehicleSubMode(indicators, st, nil, tel)
+	_, isNuke, isUAV, uavKind := DetectVehicleClassification(indicators, st, nil, tel)
 	tel["is_nuke"] = isNuke
 	tel["is_uav"] = isUAV
+	tel["is_recon_uav"] = uavKind == UAVKindRecon
+	tel["is_strike_ucav"] = uavKind == UAVKindStrike
+	tel["uav_kind"] = string(uavKind)
 	return tel
 }
 
@@ -2056,6 +2126,24 @@ func (c *Client) pollOnce() bool {
 			})
 			if c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod {
 				c.danger.SyncSelfDeaths(now, c.fsm.MatchID, c.fsm.DeathEvents)
+				// [SLICE-3E: INTEL TRACKER]
+				if c.frameObserver != nil && hudPolled && hudRes != nil && len(hudRes.Damage) > 0 {
+					latestSelfModel := ""
+					if n := len(c.fsm.DeathEvents); n > 0 {
+						latestSelfModel = c.fsm.DeathEvents[n-1].Model
+					}
+					c.frameObserver(FrameObservation{
+						Now:                  now,
+						MatchID:              c.fsm.MatchID,
+						InMatch:              true,
+						MatchEnding:          c.fsm.State != MatchActive,
+						HudDamage:            hudRes.Damage,
+						ConfiguredOwner:      c.cfg.PlayerName,
+						SelfDeathCount:       c.fsm.SelfDeaths,
+						LatestSelfDeathModel: latestSelfModel,
+						HudKills:             c.fsm.HudKills,
+					})
+				}
 				c.mu.Lock()
 				if c.state != nil {
 					c.state["status"] = "active"
@@ -2273,6 +2361,10 @@ func (c *Client) pollOnce() bool {
 		if c.bombing != nil {
 			c.bombing.Reset()
 		}
+		// [SLICE-3E: INTEL TRACKER]
+		if c.resetObserver != nil {
+			c.resetObserver()
+		}
 		c.mu.Lock()
 		c.cachedImgBytes = nil
 		c.cachedSignature = ""
@@ -2300,6 +2392,17 @@ func (c *Client) pollOnce() bool {
 	}
 
 	if telemetry != nil {
+		if pObj, _, _, _ := findPlayerObj(objs); pObj != nil {
+			if pIcon, ok := pObj["icon"].(string); ok {
+				telemetry["map_player_icon"] = pIcon
+			}
+		}
+		if c.fsm.IsUAV {
+			telemetry["is_uav"] = true
+			telemetry["is_recon_uav"] = c.fsm.IsReconUAV
+			telemetry["is_strike_ucav"] = c.fsm.IsStrikeUCAV
+			telemetry["uav_kind"] = string(c.fsm.UAVKind)
+		}
 		var headingPtr, speedPtr *float64
 		if h, ok := toFloat(telemetry["heading_deg"]); ok {
 			headingPtr = &h
@@ -2344,6 +2447,31 @@ func (c *Client) pollOnce() bool {
 	c.danger.Step(now, c.fsm.MatchID, mi, objs, c.fsm.RecentAllyDeaths, c.fsm.DeathEvents, c.fsm.State != MatchActive)
 	dangerSnap := c.danger.Snapshot(now)
 
+	// [SLICE-3E: INTEL TRACKER]
+	if c.frameObserver != nil {
+		var dmgItems []HudMsgItem
+		if hudPolled && hudRes != nil {
+			dmgItems = hudRes.Damage
+		}
+		latestSelfModel := ""
+		if n := len(c.fsm.DeathEvents); n > 0 {
+			latestSelfModel = c.fsm.DeathEvents[n-1].Model
+		}
+		c.frameObserver(FrameObservation{
+			Now:                  now,
+			MatchID:              c.fsm.MatchID,
+			InMatch:              true,
+			MatchEnding:          c.fsm.State != MatchActive,
+			MapInfo:              mi,
+			Objects:              objs,
+			HudDamage:            dmgItems,
+			ConfiguredOwner:      c.cfg.PlayerName,
+			SelfDeathCount:       c.fsm.SelfDeaths,
+			LatestSelfDeathModel: latestSelfModel,
+			HudKills:             c.fsm.HudKills,
+		})
+	}
+
 	var matchedEntry map[string]any
 	if mr.MatchedID != nil {
 		if mapsRaw, ok := cfg["maps"].(map[string]any); ok {
@@ -2353,8 +2481,14 @@ func (c *Client) pollOnce() bool {
 	layout := store.DetectBattleLayout(mi, objs, matchedEntry)
 	physHint := store.ExtractPhysicalHint(mi)
 
+	telIsUAV := false
+	if telemetry != nil {
+		telIsUAV, _ = telemetry["is_uav"].(bool)
+	}
+	isUAVEffective := c.fsm.IsUAV || telIsUAV
+
 	var airEnvelope any
-	if c.airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV && telemetry != nil {
+	if c.airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !isUAVEffective && telemetry != nil {
 		veh, _ := telemetry["vehicle_type"].(string)
 		ias, _ := toFloat(telemetry["ias_kmh"])
 		tas, _ := toFloat(telemetry["tas_kmh"])
@@ -2362,9 +2496,12 @@ func (c *Client) pollOnce() bool {
 		altM, _ := toFloat(telemetry["altitude_m"])
 		airEnvelope = c.airEnvelopeFn(veh, ias, tas, mach, altM)
 	}
-	bombingGuidance := c.computeBombingGuidanceIfActive(telemetry, mi, objs)
+	var bombingGuidance *BombingGuidance
+	if !isUAVEffective {
+		bombingGuidance = c.computeBombingGuidanceIfActive(telemetry, mi, objs)
+	}
 	var activeBombs []ActiveBombDrop
-	if c.bombing != nil && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV {
+	if c.bombing != nil && c.fsm.SubMode == SubModeAir && !isUAVEffective {
 		activeBombs = c.bombing.ActiveDropsSnapshot(now)
 	}
 
