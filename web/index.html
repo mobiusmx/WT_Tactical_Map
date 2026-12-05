@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#1e2229">
   <meta name="description" content="战雷战术面板 v2.1 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
   <title>战雷战术面板 v2.1</title>
-  <link rel="stylesheet" href="css/style.css?v=20261204d3">
+  <link rel="stylesheet" href="css/style.css?v=20261205p4">
 </head>
 <body>
   <div id="appRoot" class="app-shell">
@@ -350,6 +350,10 @@
           <button id="btnOpenAiHubSidebar" class="btn btn-secondary full-width spaced-top ai-hub-entry-btn" type="button" title="配置文本复盘与多模态识图 OpenAI 兼容模型中心">
             <span id="aiHubStatusDot" class="ai-hub-dot off"></span>
             <span>AI 模型中心（文本 / 识图 API Hub）</span>
+          </button>
+          <button id="btnOpenModCenterSidebar" class="btn btn-secondary full-width spaced-top mod-center-entry-btn" type="button" title="管理 UserSkins 涂装、UserSights 瞄具、sound/mod 音效包与离线 .blk 数据刷新">
+            <span id="modCenterStatusDot" class="ai-hub-dot off"></span>
+            <span>Mod 与离线数据管理</span>
           </button>
           <div id="sidebarLanBox" class="sidebar-lan-box hidden">
             <div class="sidebar-lan-head">
@@ -1581,6 +1585,132 @@
     </div>
   </div>
 
+  <!-- 阶段四：桌面端统一「Mod 与离线数据管理」中心弹窗 -->
+  <div id="modCenterModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modCenterModalTitle">
+    <div class="modal-card modal-wide mod-center-modal">
+      <div class="modal-header">
+        <div class="mod-modal-title-wrap">
+          <span id="modCenterModalTitle" class="modal-title">Mod 与离线数据管理中心</span>
+          <span id="lblModGameDirBadge" class="badge badge-muted">未探测目录</span>
+          <span id="modGameRunningBadge" class="badge badge-muted">检测中…</span>
+        </div>
+        <button id="btnCloseModCenterModal" class="icon-btn" title="关闭">×</button>
+      </div>
+
+      <div class="mod-topbar">
+        <div class="mod-dir-row">
+          <label class="mod-dir-label" for="inputModGameDir">战雷安装目录</label>
+          <input type="text" id="inputModGameDir" class="text-input mod-dir-input" placeholder="D:\steam\steamapps\common\War Thunder">
+          <button id="btnModSaveGameDir" class="btn btn-primary btn-xs" type="button">保存路径</button>
+          <button id="btnModAutoDetectDir" class="btn btn-secondary btn-xs" type="button">自动探测</button>
+          <button id="btnModOpenGameDir" class="btn btn-secondary btn-xs" type="button">打开游戏目录</button>
+          <button id="btnModRefreshStatus" class="btn btn-secondary btn-xs" type="button" title="刷新游戏运行状态与版本">刷新状态</button>
+        </div>
+        <div id="modGameRunningBanner" class="mod-running-banner hidden" role="status">
+          检测到《战争雷霆》正在运行（aces.exe），为确保 EAC 安全与文件完整性，当前仅允许只读浏览；请先关闭游戏再变更 Mod 或修改 config.blk。
+        </div>
+      </div>
+
+      <div id="modCenterTabs" class="mod-tabs" role="tablist" aria-label="Mod 与离线数据分类">
+        <button type="button" class="mod-tab-btn active" data-tab="skins">涂装管理 (UserSkins)</button>
+        <button type="button" class="mod-tab-btn" data-tab="sights">瞄具管理 (UserSights)</button>
+        <button type="button" class="mod-tab-btn" data-tab="sounds">音效包管理 (sound/mod)</button>
+        <button type="button" class="mod-tab-btn" data-tab="offline">离线数据刷新 (.blk)</button>
+      </div>
+
+      <!-- Tab 1: 涂装管理 -->
+      <div id="modTabSkins" class="mod-tab-pane">
+        <div class="mod-pane-toolbar">
+          <input type="text" id="inputModSkinSearch" class="text-input mod-search-input" placeholder="搜索涂装目录名…">
+          <span id="lblModSkinsSummary" class="meta-line">0 个涂装</span>
+          <div class="mod-pane-actions">
+            <button id="btnModImportSkin" class="btn btn-primary btn-xs mod-write-btn" type="button">+ 导入涂装 (.zip)</button>
+            <input id="inputModSkinFile" type="file" accept=".zip" class="hidden">
+            <button id="btnModOpenSkinsDir" class="btn btn-secondary btn-xs" type="button">打开 UserSkins</button>
+          </div>
+        </div>
+        <div id="modSkinsList" class="mod-skins-grid"></div>
+      </div>
+
+      <!-- Tab 2: 瞄具管理 -->
+      <div id="modTabSights" class="mod-tab-pane hidden">
+        <div class="mod-pane-toolbar">
+          <input type="text" id="inputModSightSearch" class="text-input mod-search-input" placeholder="按载具目录或瞄具文件名筛选…">
+          <input type="text" id="inputModSightVehicle" class="text-input mod-sight-veh-input" placeholder="导入目标载具（留空=all_tanks）">
+          <div class="mod-pane-actions">
+            <button id="btnModImportSight" class="btn btn-primary btn-xs mod-write-btn" type="button">+ 导入瞄具 (.blk/.zip)</button>
+            <input id="inputModSightFile" type="file" accept=".blk,.zip" class="hidden">
+            <button id="btnModOpenSightsDir" class="btn btn-secondary btn-xs" type="button">打开 UserSights</button>
+          </div>
+        </div>
+        <div id="modSightsList" class="mod-sights-groups"></div>
+      </div>
+
+      <!-- Tab 3: 音效包管理 -->
+      <div id="modTabSounds" class="mod-tab-pane hidden">
+        <div class="mod-sound-cfg-card">
+          <div class="mod-sound-cfg-info">
+            <div class="mod-sound-cfg-title">config.blk 音效 Mod 开关（<code>sound{ enable_mod:b=... }</code>）</div>
+            <div id="lblModSoundCfgStatus" class="meta-line">正在读取 config.blk…</div>
+          </div>
+          <div class="mod-sound-cfg-ops">
+            <button id="btnModSoundCfgEnable" class="btn btn-primary btn-xs mod-write-btn" type="button">开启 enable_mod</button>
+            <button id="btnModSoundCfgDisable" class="btn btn-secondary btn-xs mod-write-btn" type="button">关闭 enable_mod</button>
+          </div>
+        </div>
+        <div id="modSoundUnmanagedBar" class="mod-unmanaged-bar hidden">
+          <span id="lblModSoundUnmanagedText">检测到 sound/mod 中存在未归档的 .bank 文件，建议建档以便互斥切换：</span>
+          <input type="text" id="inputModSoundArchiveName" class="text-input mod-archive-input" placeholder="输入归档包名称">
+          <button id="btnModSoundArchive" class="btn btn-primary btn-xs mod-write-btn" type="button">归档纳入管理</button>
+        </div>
+        <div class="mod-pane-toolbar">
+          <input type="text" id="inputModSoundPackName" class="text-input mod-search-input" placeholder="导入新包名称（留空使用压缩包文件名）">
+          <div class="mod-pane-actions">
+            <button id="btnModImportSound" class="btn btn-primary btn-xs mod-write-btn" type="button">+ 导入音效包 (.zip)</button>
+            <input id="inputModSoundFile" type="file" accept=".zip" class="hidden">
+            <button id="btnModDeactivateSound" class="btn btn-secondary btn-xs mod-write-btn" type="button">全部停用（清空 sound/mod）</button>
+            <button id="btnModOpenSoundsDir" class="btn btn-secondary btn-xs" type="button">打开 sound/mod</button>
+          </div>
+        </div>
+        <div id="modSoundsList" class="mod-sounds-list"></div>
+      </div>
+
+      <!-- Tab 4: 离线数据刷新 -->
+      <div id="modTabOffline" class="mod-tab-pane hidden">
+        <div class="mod-offline-head">
+          <div class="mod-offline-versions">
+            <span>本地 <code>data/</code> 版本：<b id="lblModOfflineDataVer">--</b></span>
+            <span>游戏客户端版本：<b id="lblModOfflineClientVer">--</b></span>
+            <span id="lblModOfflineMismatch" class="badge badge-warn hidden">检测到版本差异，建议刷新</span>
+            <span id="lblModOfflinePython" class="badge badge-muted">Python 检测中…</span>
+          </div>
+          <div class="mod-offline-actions">
+            <label class="mod-scope-opt"><input type="radio" name="modOfflineScope" value="fast" checked><span>快速刷新：机型 / 导弹 / 炸弹（推荐，数秒）</span></label>
+            <label class="mod-scope-opt"><input type="radio" name="modOfflineScope" value="full"><span>全量刷新：含 2D 地形高程网格（较慢）</span></label>
+            <button id="btnModStartOfflineRefresh" class="btn btn-primary btn-xs" type="button">一键只读刷新</button>
+            <button id="btnModOpenDataDir" class="btn btn-secondary btn-xs" type="button">打开 data 目录</button>
+          </div>
+        </div>
+        <div id="modOfflineAssetsGrid" class="mod-offline-assets"></div>
+        <div class="mod-refresh-progress-box">
+          <div class="mod-refresh-progress-head">
+            <span id="lblModRefreshStage">空闲</span>
+            <span id="lblModRefreshPct">0%</span>
+          </div>
+          <div class="mod-progress-track">
+            <div id="modRefreshProgressBar" class="mod-progress-fill" style="width:0%"></div>
+          </div>
+          <div id="lblModRefreshMessage" class="meta-line">点击「一键只读刷新」后，将在临时目录安全提取、校验并原子替换 data/，然后自动内存热重载。</div>
+          <pre id="modRefreshLogBox" class="mod-refresh-log">等待任务输出…</pre>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btnCloseModCenterFooter" class="btn btn-secondary" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <script src="/js/vehicle_meta.js"></script>
   <script src="/js/vendor/qrcode.js"></script>
   <script src="/js/tactical_engine.js"></script>
@@ -1598,6 +1728,7 @@
   <script src="/js/intel_layer.js"></script>
   <script src="/js/intel_roster.js"></script>
   <script src="/js/overlay_controller.js"></script>
+  <script src="/js/mod_center.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

@@ -8,26 +8,27 @@ import (
 
 // LookupAircraft resolves an 8111 indicators.type string to an offline AircraftSpec.
 func (s *Store) LookupAircraft(rawType string) (*AircraftSpec, bool) {
-	if s == nil || len(s.aircraftByKey) == 0 {
+	snap := s.cur()
+	if snap == nil || len(snap.aircraftByKey) == 0 {
 		return nil, false
 	}
 	low := strings.ToLower(cleanText(rawType))
 	if low == "" {
 		return nil, false
 	}
-	if spec, ok := s.aircraftByKey[low]; ok {
+	if spec, ok := snap.aircraftByKey[low]; ok {
 		return spec, true
 	}
 	nk := NormalizeKey(low)
 	if nk == "" {
 		return nil, false
 	}
-	if spec, ok := s.aircraftByKey[nk]; ok {
+	if spec, ok := snap.aircraftByKey[nk]; ok {
 		return spec, true
 	}
 	stripped := stripCountryPrefix(nk)
 	if stripped != nk {
-		if spec, ok := s.aircraftByKey[stripped]; ok {
+		if spec, ok := snap.aircraftByKey[stripped]; ok {
 			return spec, true
 		}
 	}
@@ -36,12 +37,12 @@ func (s *Store) LookupAircraft(rawType string) (*AircraftSpec, bool) {
 	if len(nk) < 4 {
 		return nil, false
 	}
-	for _, k := range s.aircraftKeys {
+	for _, k := range snap.aircraftKeys {
 		if len(k) < 4 {
 			continue
 		}
 		if strings.HasPrefix(nk, k+"_") || strings.HasPrefix(k, nk+"_") {
-			return s.aircraftByKey[k], true
+			return snap.aircraftByKey[k], true
 		}
 	}
 	return nil, false
@@ -215,7 +216,8 @@ func scoreAircraftMatch(spec *AircraftSpec, qRaw, qStrip string, missileCount in
 // SearchAircraft searches offline aircraft_specs by Chinese/English name, model_key, raw_id, or aliases.
 // Performs symbol-stripped fuzzy matching (F18 -> F/A-18C, F4S -> F-4S, J10 -> J-10A) and relevance ranking.
 func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []AircraftSearchItem {
-	if s == nil || len(s.aircraftList) == 0 {
+	snap := s.cur()
+	if snap == nil || len(snap.aircraftList) == 0 {
 		return nil
 	}
 	if limit <= 0 || limit > 100 {
@@ -229,7 +231,7 @@ func (s *Store) SearchAircraft(q string, fixedWingOnly bool, limit int) []Aircra
 		score int
 	}
 	matches := make([]scoredItem, 0, 64)
-	for _, spec := range s.aircraftList {
+	for _, spec := range snap.aircraftList {
 		if spec == nil {
 			continue
 		}

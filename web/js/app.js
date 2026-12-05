@@ -793,6 +793,18 @@
       ? new window.WTAiHubModal({ showToast })
       : null;
 
+  const modCenterModal =
+    typeof window.WTModCenterModal === "function"
+      ? new window.WTModCenterModal({
+          showToast,
+          onOfflineReloaded: () => {
+            if (airLoadoutModal && typeof airLoadoutModal.load === "function") {
+              airLoadoutModal.load();
+            }
+          },
+        })
+      : null;
+
   const airLoadoutModal =
     typeof window.WTAirLoadoutModal === "function"
       ? new window.WTAirLoadoutModal({
@@ -2197,6 +2209,8 @@
         hasGroundSpawn ||
         (!tacticalCanvas.airModeActive && tacticalCanvas._lockedBattleMode === "ground"));
     flightHud?.update(live, { isCasMode, hasCaptureZone });
+    const ccrpState = flightHud?.getCcrpState?.() || null;
+    compassBar?.setCcrpState?.(ccrpState);
 
     if (live && live.status === "active" && isFlight && !isReconUav && spatialAudio) {
       if (!tel.pullup_risk) {
@@ -2210,7 +2224,7 @@
         spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
       }
       if (!tel.pullup_risk && subMode === "air" && !lc.is_uav && !isStrikeUcav && !isReconUav) {
-        spatialAudio.updateBombingCue(live.bombing_guidance, tel);
+        spatialAudio.updateBombingCue(live.bombing_guidance, tel, ccrpState);
       } else {
         spatialAudio.resetBombingCue();
       }
@@ -6485,6 +6499,10 @@
     } else if (e.key === "Escape") {
       if (tacticalCanvas._bombTargetPickMode) {
         tacticalCanvas.setBombTargetPickMode(false);
+        return;
+      }
+      if (modCenterModal && modCenterModal.isOpen()) {
+        modCenterModal.close();
         return;
       }
       if (aiHubModal && aiHubModal.els?.modal && !aiHubModal.els.modal.classList.contains("hidden")) {

@@ -896,6 +896,240 @@ function createOverlayControllerEnv(searchStr) {
   );
   assert(hudEl.innerHTML.includes("[Mk84]"), "FlightHud must display [Mk84] short tag");
   assert(!/<(?:select|input)\b/i.test(hudEl.innerHTML), "FlightHud must stay free of heavy form controls");
+
+  // 5. Phase 4: Mod Center DOM, 4 Tabs, Desktop-only isolation & WTModCenterModal smoke test
+  assert(indexHtml.includes('id="btnOpenModCenterSidebar"'), "index.html must include btnOpenModCenterSidebar");
+  assert(indexHtml.includes('id="modCenterModal"'), "index.html must include modCenterModal");
+  for (const tabId of ["modTabSkins", "modTabSights", "modTabSounds", "modTabOffline"]) {
+    assert(indexHtml.includes(`id="${tabId}"`), `index.html must include #${tabId}`);
+  }
+  assert(indexHtml.includes('src="/js/mod_center.js"'), "index.html must load /js/mod_center.js");
+
+  {
+    const modById = new Map();
+    const modIds = [
+      "modCenterModal",
+      "btnOpenModCenterSidebar",
+      "modCenterStatusDot",
+      "btnCloseModCenterModal",
+      "btnCloseModCenterFooter",
+      "lblModGameDirBadge",
+      "modGameRunningBadge",
+      "modGameRunningBanner",
+      "inputModGameDir",
+      "btnModSaveGameDir",
+      "btnModAutoDetectDir",
+      "btnModOpenGameDir",
+      "btnModRefreshStatus",
+      "modCenterTabs",
+      "modTabSkins",
+      "inputModSkinSearch",
+      "lblModSkinsSummary",
+      "btnModImportSkin",
+      "inputModSkinFile",
+      "btnModOpenSkinsDir",
+      "modSkinsList",
+      "modTabSights",
+      "inputModSightSearch",
+      "inputModSightVehicle",
+      "btnModImportSight",
+      "inputModSightFile",
+      "btnModOpenSightsDir",
+      "modSightsList",
+      "modTabSounds",
+      "lblModSoundCfgStatus",
+      "btnModSoundCfgEnable",
+      "btnModSoundCfgDisable",
+      "modSoundUnmanagedBar",
+      "inputModSoundArchiveName",
+      "btnModSoundArchive",
+      "inputModSoundPackName",
+      "btnModImportSound",
+      "inputModSoundFile",
+      "btnModDeactivateSound",
+      "btnModOpenSoundsDir",
+      "modSoundsList",
+      "modTabOffline",
+      "lblModOfflineDataVer",
+      "lblModOfflineClientVer",
+      "lblModOfflineMismatch",
+      "lblModOfflinePython",
+      "btnModStartOfflineRefresh",
+      "btnModOpenDataDir",
+      "modOfflineAssetsGrid",
+      "lblModRefreshStage",
+      "lblModRefreshPct",
+      "modRefreshProgressBar",
+      "lblModRefreshMessage",
+      "modRefreshLogBox",
+    ];
+    for (const id of modIds) {
+      const el = createDomElementStub(id.startsWith("input") ? "input" : id.startsWith("btn") ? "button" : "div", id);
+      if (id === "modCenterModal") el.classList.add("hidden");
+      if (id === "btnModImportSkin" || id === "btnModSoundCfgEnable") el.classList.add("mod-write-btn");
+      modById.set(id, el);
+    }
+    const writeBtns = [modById.get("btnModImportSkin"), modById.get("btnModSoundCfgEnable")];
+    modById.get("modCenterModal").querySelectorAll = (sel) => (sel === ".mod-write-btn" ? writeBtns : []);
+
+    const rootEl = createDomElementStub("html", "");
+    const bodyEl = createDomElementStub("body", "");
+    const modCalls = [];
+    let mockGameRunning = true;
+    const intervals = [];
+    const clearedIntervals = [];
+    const modEnv = {
+      console,
+      Math,
+      Date,
+      Number,
+      String,
+      Boolean,
+      Array,
+      Object,
+      Set,
+      Map,
+      JSON,
+      setInterval: (fn, ms) => {
+        const id = intervals.length + 1;
+        intervals.push({ id, fn, ms });
+        return id;
+      },
+      clearInterval: (id) => {
+        clearedIntervals.push(id);
+      },
+      setTimeout,
+      clearTimeout,
+      confirm: () => true,
+      fetch: async (url, opts) => {
+        modCalls.push({ url, method: opts?.method || "GET", body: opts?.body || null });
+        if (url === "/api/mods/status") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ path: "D:\\WT", valid: true, client_version: "2.61.0.60", game_running: mockGameRunning }),
+          };
+        }
+        if (url === "/api/mods/skins") {
+          return { ok: true, status: 200, json: async () => ({ ok: true, game_running: mockGameRunning, skins: [] }) };
+        }
+        if (url === "/api/offline/overview") {
+          return { ok: true, status: 200, json: async () => ({ data_wt_version: "2.61.0.60", client_version: "2.61.0.60", python_found: true, assets: [], refresh: { running: false, stage: "idle", progress_pct: 0, logs: [] } }) };
+        }
+        if (url === "/api/offline/refresh") {
+          return { ok: true, status: 202, json: async () => ({ ok: true, status: { running: false, stage: "done", progress_pct: 100, logs: ["ok"] } }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      },
+      document: {
+        hidden: false,
+        documentElement: rootEl,
+        body: bodyEl,
+        activeElement: null,
+        getElementById: (id) => modById.get(id) || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        addEventListener: () => {},
+      },
+    };
+    modEnv.window = modEnv;
+    modEnv.window.addEventListener = () => {};
+    modEnv.globalThis = modEnv;
+    const modCtx = vm.createContext(modEnv);
+    const mcPath = path.join(jsDir, "mod_center.js");
+    vm.runInContext(fs.readFileSync(mcPath, "utf8"), modCtx, { filename: mcPath });
+
+    const mc = new modEnv.WTModCenterModal({ showToast: () => {} });
+    // Overlay / Mobile isolation: open() must be blocked
+    rootEl.classList.add("mode-overlay");
+    mc.open();
+    assert.strictEqual(mc.isOpen(), false, "ModCenterModal must not open in overlay mode");
+    rootEl.classList.remove("mode-overlay");
+    rootEl.classList.add("is-mobile");
+    mc.open();
+    assert.strictEqual(mc.isOpen(), false, "ModCenterModal must not open in mobile mode");
+    rootEl.classList.remove("is-mobile");
+
+    mc.open();
+    assert.strictEqual(mc.isOpen(), true, "ModCenterModal must open on desktop");
+    const statusTimer = intervals.find((it) => it.ms === 2000);
+    assert(statusTimer, "ModCenterModal.open() must start 2000ms status polling timer");
+
+    new Promise((r) => setTimeout(r, 20)).then(async () => {
+      assert.strictEqual(mc.gameRunning, true);
+      assert.strictEqual(modById.get("btnModImportSkin").disabled, true, "Write buttons must disable when game is running");
+
+      // Simulate hidden tab -> polling tick must pause without issuing fetch
+      const callsBeforeHidden = modCalls.length;
+      modEnv.document.hidden = true;
+      statusTimer.fn();
+      assert.strictEqual(modCalls.length, callsBeforeHidden, "Status polling must pause when document.hidden is true");
+
+      // Simulate visible tab & game closed -> polling tick unlocks write buttons automatically
+      modEnv.document.hidden = false;
+      mockGameRunning = false;
+      statusTimer.fn();
+      await new Promise((r) => setTimeout(r, 25));
+      assert.strictEqual(mc.gameRunning, false, "Status polling must detect game exit automatically");
+      assert.strictEqual(modById.get("btnModImportSkin").disabled, false, "Write buttons must unlock when game exits");
+
+      mc.switchTab("offline");
+      assert.strictEqual(modById.get("modTabOffline").classList.contains("hidden"), false);
+      assert.strictEqual(modById.get("modTabSkins").classList.contains("hidden"), true);
+      return mc.startOfflineRefresh();
+    }).then(() => {
+      assert(modCalls.some((c) => c.url === "/api/offline/refresh"), "startOfflineRefresh must POST /api/offline/refresh");
+      mc.close();
+      assert(clearedIntervals.includes(statusTimer.id), "ModCenterModal.close() must clear status polling timer");
+    }).catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+  }
+
+  // 6. WTCcrpStabilizer: 3-state hysteresis (anti-flicker) & overshoot re-capture
+  {
+    const stab = new ovEnv.env.WTCcrpStabilizer();
+    const baseBg = {
+      enabled: true,
+      valid: true,
+      target_source: "manual",
+      target_x: 0.5,
+      target_y: 0.4,
+      heading_error_deg: 0.2,
+      lateral_zone: "green",
+    };
+
+    // Enter GREEN at 0.20s -> triggers drop cue once
+    let r1 = stab.update({ ...baseBg, time_to_release_sec: 0.20 }, { pitch_deg: 0, climb_mps: 0 }, 1000);
+    assert.strictEqual(r1.state, "GREEN");
+    assert.strictEqual(r1.cueStage, "drop");
+
+    // Bounce slightly to 0.25s then 0.15s -> must stay GREEN (upper hysteresis holds <= 0.38s), no duplicate drop cue
+    let r2 = stab.update({ ...baseBg, time_to_release_sec: 0.25 }, { pitch_deg: 0.1, climb_mps: 0.2 }, 1125);
+    assert.strictEqual(r2.state, "GREEN", "0.20s -> 0.25s must hold GREEN without flickering back to APPROACHING");
+    assert.strictEqual(r2.cueStage, "", "Must not duplicate drop cue in same GREEN window");
+
+    let r3 = stab.update({ ...baseBg, time_to_release_sec: 0.15 }, { pitch_deg: 0, climb_mps: 0 }, 1250);
+    assert.strictEqual(r3.state, "GREEN");
+    assert.strictEqual(r3.cueStage, "");
+
+    // Overshoot past -0.28s -> OVERSHOOT
+    let r4 = stab.update({ ...baseBg, time_to_release_sec: -0.32, active_pitch_maneuver: true }, { pitch_deg: -1, climb_mps: -2 }, 1375);
+    assert.strictEqual(r4.state, "OVERSHOOT");
+
+    // Dive maneuver pulls release back into +0.10s -> immediately re-captures GREEN and re-fires drop cue
+    let r5 = stab.update({ ...baseBg, time_to_release_sec: 0.10, active_pitch_maneuver: true }, { pitch_deg: -12, climb_mps: -35 }, 1500);
+    assert.strictEqual(r5.state, "GREEN", "Diving after overshoot must re-capture GREEN immediately");
+    assert.strictEqual(r5.cueStage, "drop", "Re-captured GREEN must re-fire drop cue");
+
+    // Pull back far (+0.90s) -> breaks lock back to APPROACHING and rearms m05/drop cues
+    let r6 = stab.update({ ...baseBg, time_to_release_sec: 0.90, active_pitch_maneuver: true }, { pitch_deg: -20, climb_mps: -60 }, 1625);
+    assert.strictEqual(r6.state, "APPROACHING", "Pulling back to +0.90s must exit GREEN to APPROACHING");
+    stab.update({ ...baseBg, time_to_release_sec: 0.45 }, { pitch_deg: -20, climb_mps: -60 }, 1750);
+    let r7 = stab.update({ ...baseBg, time_to_release_sec: 0.32 }, { pitch_deg: -20, climb_mps: -60 }, 1875);
+    assert.strictEqual(r7.cueStage, "m05", "Rearmed countdown must play m05 when crossing 0.5s again");
+  }
 }
 
 console.log("check_frontend_init: ALL CHECKS PASSED");

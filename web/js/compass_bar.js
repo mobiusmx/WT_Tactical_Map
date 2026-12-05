@@ -77,10 +77,15 @@
       this.hasHeading = false;
       this._rafId = 0;
       this._lastTs = 0;
+      this._ccrpState = null;
       this._routeTrackers = {
         primary: { routeSig: "", idx: 0, sx: null, sy: null },
         alternate: { routeSig: "", idx: 0, sx: null, sy: null },
       };
+    }
+
+    setCcrpState(st) {
+      this._ccrpState = st && typeof st === "object" ? st : null;
     }
 
     setConfig(opts) {
@@ -458,12 +463,13 @@
           typeof bg.bearing_deg === "number" && Number.isFinite(bg.bearing_deg)
             ? wrapDeg360(bg.bearing_deg)
             : radToCompassDeg(Math.atan2(bg.target_y - playerPos.y, bg.target_x - playerPos.x));
+        const inGreen = this._ccrpState ? Boolean(this._ccrpState.inGreen) : Boolean(bg.in_release_window);
         beacons.push({
-          kind: bg.in_release_window ? "green-airfield" : "blue-solid",
+          kind: inGreen ? "green-airfield" : "blue-solid",
           bearingDeg: bgBearing,
           distM: bgDist,
           tag: bg.target_source_tag || "轰炸目标",
-          blink: Boolean(bg.in_release_window),
+          blink: inGreen,
         });
       }
 

@@ -40,38 +40,39 @@ type rawEnvelopeFile struct {
 
 // LookupAircraftMissiles resolves an 8111 aircraft type to its offline missile list.
 func (s *Store) LookupAircraftMissiles(rawModel string) (*AircraftMissileEntry, bool) {
-	if s == nil || len(s.acMissilesByKey) == 0 {
+	snap := s.cur()
+	if snap == nil || len(snap.acMissilesByKey) == 0 {
 		return nil, false
 	}
 	low := strings.ToLower(cleanText(rawModel))
 	if low == "" {
 		return nil, false
 	}
-	if e, ok := s.acMissilesByKey[low]; ok {
+	if e, ok := snap.acMissilesByKey[low]; ok {
 		return e, true
 	}
 	nk := NormalizeKey(low)
 	if nk == "" {
 		return nil, false
 	}
-	if e, ok := s.acMissilesByKey[nk]; ok {
+	if e, ok := snap.acMissilesByKey[nk]; ok {
 		return e, true
 	}
 	stripped := stripCountryPrefix(nk)
 	if stripped != nk {
-		if e, ok := s.acMissilesByKey[stripped]; ok {
+		if e, ok := snap.acMissilesByKey[stripped]; ok {
 			return e, true
 		}
 	}
 	if len(nk) < 4 {
 		return nil, false
 	}
-	for _, k := range s.acMissileKeys {
+	for _, k := range snap.acMissileKeys {
 		if len(k) < 4 {
 			continue
 		}
 		if strings.HasPrefix(nk, k+"_") || strings.HasPrefix(k, nk+"_") {
-			return s.acMissilesByKey[k], true
+			return snap.acMissilesByKey[k], true
 		}
 	}
 	return nil, false
@@ -79,20 +80,22 @@ func (s *Store) LookupAircraftMissiles(rawModel string) (*AircraftMissileEntry, 
 
 // ListMissiles returns a copy of all indexed missiles.
 func (s *Store) ListMissiles() []MissileMeta {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return nil
 	}
-	out := make([]MissileMeta, len(s.missilesList))
-	copy(out, s.missilesList)
+	out := make([]MissileMeta, len(snap.missilesList))
+	copy(out, snap.missilesList)
 	return out
 }
 
 // GetMissileMeta returns metadata for a single missile_id.
 func (s *Store) GetMissileMeta(missileID string) (MissileMeta, bool) {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return MissileMeta{}, false
 	}
-	m, ok := s.missilesByID[strings.ToLower(cleanText(missileID))]
+	m, ok := snap.missilesByID[strings.ToLower(cleanText(missileID))]
 	return m, ok
 }
 
@@ -144,8 +147,10 @@ func (s *Store) getEnvelopeFile(missileID string) (*rawEnvelopeFile, bool) {
 	s.envMu.RUnlock()
 
 	fname := "envelope_" + mid + ".json"
-	if meta, ok := s.missilesByID[mid]; ok && meta.EnvelopeFile != "" {
-		fname = meta.EnvelopeFile
+	if snap := s.cur(); snap != nil {
+		if meta, ok := snap.missilesByID[mid]; ok && meta.EnvelopeFile != "" {
+			fname = meta.EnvelopeFile
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(s.dataDir, fname))
 	if err != nil {

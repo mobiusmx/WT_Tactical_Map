@@ -46,3 +46,7 @@ routes/ui_state.json
 user_extensions/air_loadouts.json
 .env
 .env.*
+
+# Phase 4 Mod Vault & local Mod/Offline manager config
+mod_vault/
+routes/modmgr_config.json

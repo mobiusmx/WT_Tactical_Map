@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"math"
 	"math/bits"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -524,5 +525,58 @@ func TestBombDedupAndStrictAircraftIronBombs(t *testing.T) {
 		if len(iron) != 0 || defID != "" {
 			t.Fatalf("expected zero iron bombs and empty default for %s, got len=%d def=%q", pureModel, len(iron), defID)
 		}
+	}
+}
+
+func TestStoreHotReload(t *testing.T) {
+	base := t.TempDir()
+	dataDir := filepath.Join(base, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	v1Aircraft := `{"aircraft":{"f_16c":{"model_key":"f_16c","name_en":"F-16C v1","category":"fixed_wing","br_rb":13.7}}}`
+	v1Bombs := `{"bombs":{"mk82_v1":{"bomb_id":"mk82_v1","name_en":"Mk 82 v1","category":"conventional","mass_kg":227}}}`
+	if err := os.WriteFile(filepath.Join(dataDir, "aircraft_specs.json"), []byte(v1Aircraft), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "bombs_physics.json"), []byte(v1Bombs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	st := NewStore(base)
+	if st.DataDir() != dataDir {
+		t.Fatalf("DataDir() = %q, want %q", st.DataDir(), dataDir)
+	}
+	if spec, ok := st.LookupAircraft("f_16c"); !ok || spec.NameEn != "F-16C v1" {
+		t.Fatalf("expected F-16C v1 before reload, got ok=%v spec=%+v", ok, spec)
+	}
+	if _, ok := st.GetBombSpec("mk82_v1"); !ok {
+		t.Fatalf("expected mk82_v1 before reload")
+	}
+
+	v2Aircraft := `{"aircraft":{"f_16c":{"model_key":"f_16c","name_en":"F-16C v2","category":"fixed_wing","br_rb":14.0},"j_10c":{"model_key":"j_10c","name_en":"J-10C","category":"fixed_wing","br_rb":14.0}}}`
+	v2Bombs := `{"bombs":{"mk84_v2":{"bomb_id":"mk84_v2","name_en":"Mk 84 v2","category":"conventional","mass_kg":894}}}`
+	if err := os.WriteFile(filepath.Join(dataDir, "aircraft_specs.json"), []byte(v2Aircraft), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "bombs_physics.json"), []byte(v2Bombs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stats := st.Reload()
+	if !stats.AircraftSpecs.Loaded || stats.AircraftSpecs.Count != 2 {
+		t.Fatalf("expected 2 aircraft after reload, got %+v", stats.AircraftSpecs)
+	}
+	if spec, ok := st.LookupAircraft("f_16c"); !ok || spec.NameEn != "F-16C v2" {
+		t.Fatalf("expected F-16C v2 after reload, got ok=%v spec=%+v", ok, spec)
+	}
+	if _, ok := st.LookupAircraft("j_10c"); !ok {
+		t.Fatalf("expected j_10c after reload")
+	}
+	if _, ok := st.GetBombSpec("mk82_v1"); ok {
+		t.Fatalf("expected old mk82_v1 cleared after reload")
+	}
+	if _, ok := st.GetBombSpec("mk84_v2"); !ok {
+		t.Fatalf("expected mk84_v2 after reload")
 	}
 }

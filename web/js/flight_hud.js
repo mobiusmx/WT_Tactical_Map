@@ -78,6 +78,172 @@
     return Math.max(6, Math.min(94, 50 + sign * offset));
   }
 
+  // Re-entrant 3-state Schmitt trigger + maneuver unlock for CCRP countdown & green window.
+  class WTCcrpStabilizer {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.state = "IDLE";
+      this.smoothTRel = null;
+      this.lastTsMs = 0;
+      this.lastTargetKey = "";
+      this.prevPitchDeg = null;
+      this.prevClimbMps = null;
+      this.firedStages = { m15: false, m10: false, m05: false, drop: false };
+      this._lastSnapshot = {
+        state: "IDLE",
+        displayTRel: null,
+        inGreen: false,
+        isOvershoot: false,
+        cueStage: "",
+      };
+    }
+
+    _rearmForCountdown(tRel) {
+      this.firedStages.drop = false;
+      if (tRel > 0.55) this.firedStages.m05 = false;
+      if (tRel > 1.05) this.firedStages.m10 = false;
+      if (tRel > 1.55) this.firedStages.m15 = false;
+    }
+
+    update(bg, tel, nowMs) {
+      const ts = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+      if (!bg || !bg.enabled || !bg.valid || bg.dive_too_steep || !bg.target_source || bg.target_source === "none") {
+        this.reset();
+        return this._lastSnapshot;
+      }
+
+      const tgtKey = `${bg.target_source}:${typeof bg.target_x === "number" ? bg.target_x.toFixed(3) : ""}:${typeof bg.target_y === "number" ? bg.target_y.toFixed(3) : ""}`;
+      if (this.lastTargetKey && this.lastTargetKey !== tgtKey) {
+        this.reset();
+      }
+      this.lastTargetKey = tgtKey;
+
+      const dtSec = this.lastTsMs > 0 ? Math.min(0.5, Math.max(0.01, (ts - this.lastTsMs) / 1000)) : 0.125;
+      this.lastTsMs = ts;
+
+      const pitchDeg = tel && typeof tel.pitch_deg === "number" && Number.isFinite(tel.pitch_deg) ? tel.pitch_deg : null;
+      const climbMps = tel && typeof tel.climb_mps === "number" && Number.isFinite(tel.climb_mps) ? tel.climb_mps : null;
+      let activePitch = Boolean(bg.active_pitch_maneuver);
+      if (pitchDeg !== null && this.prevPitchDeg !== null && Math.abs(pitchDeg - this.prevPitchDeg) / dtSec >= 3.0) {
+        activePitch = true;
+      }
+      if (climbMps !== null && this.prevClimbMps !== null && Math.abs(climbMps - this.prevClimbMps) >= 4.0) {
+        activePitch = true;
+      }
+      this.prevPitchDeg = pitchDeg;
+      this.prevClimbMps = climbMps;
+
+      const rawTRel = typeof bg.time_to_release_sec === "number" && Number.isFinite(bg.time_to_release_sec)
+        ? bg.time_to_release_sec
+        : null;
+      if (rawTRel === null) {
+        this.smoothTRel = null;
+        this.state = typeof bg.dist_to_release_m === "number" && bg.dist_to_release_m < 0 ? "OVERSHOOT" : "IDLE";
+        this._lastSnapshot = {
+          state: this.state,
+          displayTRel: null,
+          inGreen: false,
+          isOvershoot: this.state === "OVERSHOOT",
+          cueStage: "",
+        };
+        return this._lastSnapshot;
+      }
+
+      if (this.smoothTRel === null || rawTRel > 2.2) {
+        this.smoothTRel = rawTRel;
+      } else {
+        const pred = this.smoothTRel - dtSec;
+        if (activePitch || Math.abs(rawTRel - pred) > 0.35) {
+          // Break lock immediately on intentional pitch maneuver or large range shift
+          this.smoothTRel = rawTRel;
+        } else {
+          let next = pred + 0.25 * (rawTRel - pred);
+          if (next > this.smoothTRel && rawTRel - this.smoothTRel < 0.20) {
+            next = Math.min(this.smoothTRel, pred);
+          }
+          this.smoothTRel = next;
+        }
+      }
+
+      const tRel = this.smoothTRel;
+      const lateralBlocked = bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off";
+      const aligned = !lateralBlocked && (typeof bg.heading_error_deg !== "number" || Math.abs(bg.heading_error_deg) <= 12.0);
+
+      if (this.state === "IDLE" || this.state === "APPROACHING") {
+        if (tRel < -0.28) {
+          this.state = "OVERSHOOT";
+        } else if (aligned && tRel >= -0.22 && tRel <= 0.22) {
+          this.state = "GREEN";
+        } else {
+          this.state = "APPROACHING";
+        }
+      } else if (this.state === "GREEN") {
+        if (!aligned) {
+          this.state = tRel < -0.28 ? "OVERSHOOT" : "APPROACHING";
+        } else if (tRel > 0.38) {
+          // Upper hysteresis: hold green across 0.22s..0.38s; only exit > +0.38s
+          this.state = "APPROACHING";
+          this._rearmForCountdown(tRel);
+        } else if (tRel < -0.28) {
+          this.state = "OVERSHOOT";
+        }
+      } else if (this.state === "OVERSHOOT") {
+        const recapT = activePitch ? rawTRel : tRel;
+        if (recapT >= -0.18) {
+          this.smoothTRel = recapT;
+          if (recapT <= 0.22 && aligned) {
+            this.state = "GREEN";
+            this.firedStages.drop = false;
+          } else {
+            this.state = "APPROACHING";
+            this._rearmForCountdown(recapT);
+          }
+        }
+      }
+
+      // Single-shot metronome cue selection synchronized with 3-state hysteresis
+      let cueStage = "";
+      const effT = this.smoothTRel;
+      if (effT > 2.2) {
+        this.firedStages = { m15: false, m10: false, m05: false, drop: false };
+      } else if (this.state === "GREEN" && aligned) {
+        if (!this.firedStages.drop) {
+          cueStage = "drop";
+          this.firedStages.drop = true;
+          this.firedStages.m05 = true;
+          this.firedStages.m10 = true;
+          this.firedStages.m15 = true;
+        }
+      } else if (this.state === "APPROACHING" && aligned) {
+        if (effT > 0.22 && effT <= 0.65 && !this.firedStages.m05) {
+          cueStage = "m05";
+          this.firedStages.m05 = true;
+          this.firedStages.m10 = true;
+          this.firedStages.m15 = true;
+        } else if (effT > 0.65 && effT <= 1.15 && !this.firedStages.m10) {
+          cueStage = "m10";
+          this.firedStages.m10 = true;
+          this.firedStages.m15 = true;
+        } else if (effT > 1.15 && effT <= 1.68 && !this.firedStages.m15) {
+          cueStage = "m15";
+          this.firedStages.m15 = true;
+        }
+      }
+
+      this._lastSnapshot = {
+        state: this.state,
+        displayTRel: Math.round(effT * 100) / 100,
+        inGreen: this.state === "GREEN",
+        isOvershoot: this.state === "OVERSHOOT",
+        cueStage,
+      };
+      return this._lastSnapshot;
+    }
+  }
+
   class WTFlightHud {
     constructor(rootEl) {
       this.root = rootEl || document.getElementById("flightHudBar");
@@ -86,6 +252,12 @@
       this._cdiTargetPct = null;
       this._cdiRafId = 0;
       this._cdiLastTs = 0;
+      this._ccrp = new WTCcrpStabilizer();
+      this._ccrpState = this._ccrp._lastSnapshot;
+    }
+
+    getCcrpState() {
+      return this._ccrpState;
     }
 
     _stopCdiSmoothLoop() {
@@ -148,6 +320,8 @@
       document.documentElement.classList.toggle("flight-hud-active", isFlight);
       if (!isFlight) {
         this._resetCdiSmooth();
+        this._ccrp.reset();
+        this._ccrpState = this._ccrp._lastSnapshot;
         this.root.classList.add("hidden");
         return false;
       }
@@ -365,17 +539,21 @@
 
         let tRelHtml = "";
         let bombCls = "fhud-bomb";
+        const ccrp = this._ccrp.update(bg, tel, Date.now());
+        this._ccrpState = ccrp;
         if (bg.dive_too_steep) {
           bombCls += " is-steep";
           tRelHtml = '<span class="fhud-bomb-trel is-steep">俯冲过陡·拉起</span>';
-        } else if (bg.in_release_window && bg.lateral_zone !== "red") {
+        } else if (ccrp.inGreen && bg.lateral_zone !== "red") {
           bombCls += " is-drop";
           tRelHtml = '<span class="fhud-bomb-trel">投弹 DROP!</span>';
         } else if (bg.release_blocked_reason === "lateral_off") {
           bombCls += " is-warn";
           tRelHtml = '<span class="fhud-bomb-trel is-steep">修正航向</span>';
-        } else if (typeof bg.time_to_release_sec === "number") {
-          const tr = bg.time_to_release_sec;
+        } else if (ccrp.isOvershoot) {
+          tRelHtml = '<span class="fhud-bomb-trel">已超投弹圈</span>';
+        } else if (typeof ccrp.displayTRel === "number") {
+          const tr = ccrp.displayTRel;
           if (tr >= 0 && tr <= 3.5) bombCls += " is-soon";
           tRelHtml = `<span class="fhud-bomb-trel">T${tr >= 0 ? "-" : "+"}${Math.abs(tr).toFixed(1)}s</span>`;
         } else if (typeof bg.dist_to_release_m === "number") {
@@ -408,6 +586,8 @@
           `</span>`;
       } else {
         this._resetCdiSmooth();
+        this._ccrp.reset();
+        this._ccrpState = this._ccrp._lastSnapshot;
       }
 
       // Post-release active bomb impact/detonation countdown pills
@@ -449,5 +629,6 @@
     }
   }
 
+  global.WTCcrpStabilizer = WTCcrpStabilizer;
   global.WTFlightHud = WTFlightHud;
 })(window);

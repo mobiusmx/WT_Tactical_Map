@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,11 +19,8 @@ type activeTerrainGrid struct {
 	data []uint16
 }
 
-// Store holds read-only offline War Thunder aircraft, missile, and terrain datasets.
-type Store struct {
-	baseDir string
-	dataDir string
-	stats   LoadStats
+type storeSnapshot struct {
+	stats LoadStats
 
 	aircraftByKey map[string]*AircraftSpec
 	aircraftKeys  []string // sorted descending by key length for longest-prefix fallback
@@ -40,11 +38,18 @@ type Store struct {
 	acBombsByKey    map[string]*AircraftBombEntry
 	acBombKeys      []string
 
-	envMu         sync.RWMutex
-	envelopeCache map[string]*rawEnvelopeFile
-
 	terrainMaps []TerrainMapEntry
 	terrainByID map[string]TerrainMapEntry
+}
+
+// Store holds read-only offline War Thunder aircraft, missile, and terrain datasets.
+type Store struct {
+	baseDir string
+	dataDir string
+	snap    atomic.Pointer[storeSnapshot]
+
+	envMu         sync.RWMutex
+	envelopeCache map[string]*rawEnvelopeFile
 
 	terrainMu     sync.RWMutex
 	activeTerrain *activeTerrainGrid
@@ -58,48 +63,104 @@ func NewStore(baseDir string) *Store {
 	}
 	dataDir := filepath.Join(baseDir, "data")
 	s := &Store{
-		baseDir:         baseDir,
-		dataDir:         dataDir,
+		baseDir:       baseDir,
+		dataDir:       dataDir,
+		envelopeCache: make(map[string]*rawEnvelopeFile),
+	}
+
+	snap := loadSnapshot(dataDir)
+	s.snap.Store(snap)
+
+	fmt.Printf(
+		"[离线资产底座] 加载完成 (%dms): 载机=%d (%dms) | 导弹=%d (%dms) | 载机导弹=%d (%dms) | 炸弹=%d (%dms) | 载机炸弹=%d (%dms) | 地形=%d (%dms)\n",
+		snap.stats.TotalLoadMs,
+		snap.stats.AircraftSpecs.Count, snap.stats.AircraftSpecs.LoadMs,
+		snap.stats.MissilesIndex.Count, snap.stats.MissilesIndex.LoadMs,
+		snap.stats.AircraftMissiles.Count, snap.stats.AircraftMissiles.LoadMs,
+		snap.stats.BombsPhysics.Count, snap.stats.BombsPhysics.LoadMs,
+		snap.stats.AircraftBombs.Count, snap.stats.AircraftBombs.LoadMs,
+		snap.stats.TerrainIndex.Count, snap.stats.TerrainIndex.LoadMs,
+	)
+	return s
+}
+
+func loadSnapshot(dataDir string) *storeSnapshot {
+	snap := &storeSnapshot{
 		stats:           LoadStats{DataDir: dataDir},
 		aircraftByKey:   make(map[string]*AircraftSpec),
 		missilesByID:    make(map[string]MissileMeta),
 		acMissilesByKey: make(map[string]*AircraftMissileEntry),
 		bombsByID:       make(map[string]BombSpec),
 		acBombsByKey:    make(map[string]*AircraftBombEntry),
-		envelopeCache:   make(map[string]*rawEnvelopeFile),
 		terrainByID:     make(map[string]TerrainMapEntry),
 	}
-
 	tAll := time.Now()
-	s.loadAircraftSpecs()
-	s.loadMissilesIndex()
-	s.loadAircraftMissilesMap()
-	s.loadBombsPhysics()
-	s.loadAircraftBombsMap()
-	s.loadTerrainIndex()
-	s.stats.TotalLoadMs = time.Since(tAll).Milliseconds()
+	snap.loadAircraftSpecs(dataDir)
+	snap.loadMissilesIndex(dataDir)
+	snap.loadAircraftMissilesMap(dataDir)
+	snap.loadBombsPhysics(dataDir)
+	snap.loadAircraftBombsMap(dataDir)
+	snap.loadTerrainIndex(dataDir)
+	snap.stats.TotalLoadMs = time.Since(tAll).Milliseconds()
+	return snap
+}
+
+func (s *Store) cur() *storeSnapshot {
+	if s == nil {
+		return nil
+	}
+	return s.snap.Load()
+}
+
+// DataDir returns the resolved <baseDir>/data directory path.
+func (s *Store) DataDir() string {
+	if s == nil {
+		return ""
+	}
+	return s.dataDir
+}
+
+// Reload atomically reloads all offline JSON indexes and clears envelope/terrain caches.
+func (s *Store) Reload() LoadStats {
+	if s == nil {
+		return LoadStats{}
+	}
+	newSnap := loadSnapshot(s.dataDir)
+	s.snap.Store(newSnap)
+
+	s.envMu.Lock()
+	s.envelopeCache = make(map[string]*rawEnvelopeFile)
+	s.envMu.Unlock()
+
+	s.terrainMu.Lock()
+	s.activeTerrain = nil
+	s.terrainMu.Unlock()
 
 	fmt.Printf(
-		"[离线资产底座] 加载完成 (%dms): 载机=%d (%dms) | 导弹=%d (%dms) | 载机导弹=%d (%dms) | 炸弹=%d (%dms) | 载机炸弹=%d (%dms) | 地形=%d (%dms)\n",
-		s.stats.TotalLoadMs,
-		s.stats.AircraftSpecs.Count, s.stats.AircraftSpecs.LoadMs,
-		s.stats.MissilesIndex.Count, s.stats.MissilesIndex.LoadMs,
-		s.stats.AircraftMissiles.Count, s.stats.AircraftMissiles.LoadMs,
-		s.stats.BombsPhysics.Count, s.stats.BombsPhysics.LoadMs,
-		s.stats.AircraftBombs.Count, s.stats.AircraftBombs.LoadMs,
-		s.stats.TerrainIndex.Count, s.stats.TerrainIndex.LoadMs,
+		"[离线资产底座] 热重载完成 (%dms): 载机=%d | 导弹=%d | 载机导弹=%d | 炸弹=%d | 载机炸弹=%d | 地形=%d\n",
+		newSnap.stats.TotalLoadMs,
+		newSnap.stats.AircraftSpecs.Count,
+		newSnap.stats.MissilesIndex.Count,
+		newSnap.stats.AircraftMissiles.Count,
+		newSnap.stats.BombsPhysics.Count,
+		newSnap.stats.AircraftBombs.Count,
+		newSnap.stats.TerrainIndex.Count,
 	)
-	return s
+	return newSnap.stats
 }
 
 // Stats returns a snapshot of module load status and timings.
 func (s *Store) Stats() LoadStats {
-	return s.stats
+	snap := s.cur()
+	if snap == nil {
+		return LoadStats{}
+	}
+	return snap.stats
 }
 
-func (s *Store) loadAircraftSpecs() {
+func (s *storeSnapshot) loadAircraftSpecs(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "aircraft_specs.json")
+	p := filepath.Join(dataDir, "aircraft_specs.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.AircraftSpecs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
@@ -182,9 +243,9 @@ func (s *Store) loadAircraftSpecs() {
 	}
 }
 
-func (s *Store) loadMissilesIndex() {
+func (s *storeSnapshot) loadMissilesIndex(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "missiles_index.json")
+	p := filepath.Join(dataDir, "missiles_index.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.MissilesIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
@@ -219,9 +280,9 @@ func (s *Store) loadMissilesIndex() {
 	}
 }
 
-func (s *Store) loadAircraftMissilesMap() {
+func (s *storeSnapshot) loadAircraftMissilesMap(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "aircraft_missiles_map.json")
+	p := filepath.Join(dataDir, "aircraft_missiles_map.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.AircraftMissiles = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
@@ -297,9 +358,9 @@ func (s *Store) loadAircraftMissilesMap() {
 	}
 }
 
-func (s *Store) loadTerrainIndex() {
+func (s *storeSnapshot) loadTerrainIndex(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "terrain", "terrain_index.json")
+	p := filepath.Join(dataDir, "terrain", "terrain_index.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.TerrainIndex = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
@@ -333,9 +394,9 @@ func (s *Store) loadTerrainIndex() {
 	}
 }
 
-func (s *Store) loadBombsPhysics() {
+func (s *storeSnapshot) loadBombsPhysics(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "bombs_physics.json")
+	p := filepath.Join(dataDir, "bombs_physics.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.BombsPhysics = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}
@@ -382,9 +443,9 @@ func (s *Store) loadBombsPhysics() {
 	}
 }
 
-func (s *Store) loadAircraftBombsMap() {
+func (s *storeSnapshot) loadAircraftBombsMap(dataDir string) {
 	t0 := time.Now()
-	p := filepath.Join(s.dataDir, "aircraft_bombs_map.json")
+	p := filepath.Join(dataDir, "aircraft_bombs_map.json")
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		s.stats.AircraftBombs = ModuleLoadStat{Loaded: false, LoadMs: time.Since(t0).Milliseconds(), Error: err.Error()}

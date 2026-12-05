@@ -210,7 +210,8 @@ func bestDHashDist(dhash uint64, entry TerrainMapEntry, mode string) int {
 
 // MatchTerrainMap identifies the current battle map from 8111 map_info.json + map.img bytes.
 func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *TerrainMatch {
-	if s == nil || len(s.terrainMaps) == 0 || mapInfo == nil {
+	snap := s.cur()
+	if snap == nil || len(snap.terrainMaps) == 0 || mapInfo == nil {
 		return nil
 	}
 	mmin, okMin := extractPair(mapInfo["map_min"])
@@ -232,7 +233,7 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 	var coordCands []cand
 
 	if okMin && okMax {
-		for _, m := range s.terrainMaps {
+		for _, m := range snap.terrainMaps {
 			mode := ""
 			score := 0
 			if len(m.TankMapCoord) == 2 && closePair(mmin, m.TankMapCoord[0], 4.0) && closePair(mmax, m.TankMapCoord[1], 4.0) {
@@ -349,7 +350,7 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 		bestDist := 999
 		secondDist := 999
 		bestIdx := -1
-		for i, m := range s.terrainMaps {
+		for i, m := range snap.terrainMaps {
 			d := bestDHashDist(dhash, m, "")
 			if d < bestDist {
 				secondDist = bestDist
@@ -360,7 +361,7 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 			}
 		}
 		if bestIdx >= 0 && bestDist <= 8 && (secondDist-bestDist >= 3 || secondDist == 999) {
-			m := s.terrainMaps[bestIdx]
+			m := snap.terrainMaps[bestIdx]
 			return &TerrainMatch{
 				LevelID:     m.LevelID,
 				NameZh:      m.NameZh,
@@ -379,7 +380,8 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 
 // EnsureTerrainLoaded lazily decompresses <level_id>.hmap.gz into memory.
 func (s *Store) EnsureTerrainLoaded(levelID string) bool {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return false
 	}
 	lid := strings.ToLower(strings.TrimSpace(levelID))
@@ -394,7 +396,7 @@ func (s *Store) EnsureTerrainLoaded(levelID string) bool {
 	}
 	s.terrainMu.RUnlock()
 
-	meta, ok := s.terrainByID[lid]
+	meta, ok := snap.terrainByID[lid]
 	if !ok || meta.File == "" || meta.GridW <= 1 || meta.GridH <= 1 {
 		return false
 	}

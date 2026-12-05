@@ -106,6 +106,7 @@ type BombingGuidance struct {
 	RollLevelCue         string   `json:"roll_level_cue,omitempty"`
 	TurnRateDegS         *float64 `json:"turn_rate_deg_s,omitempty"`
 	PredictedTrackDeg    *float64 `json:"predicted_track_deg,omitempty"`
+	ActivePitchManeuver  bool     `json:"active_pitch_maneuver,omitempty"`
 	Reason               string   `json:"reason,omitempty"`
 }
 
@@ -189,6 +190,11 @@ type BombingTracker struct {
 	prevRawVy         float64
 	hasPrevRawVy      bool
 	vyRate            float64
+	prevInstVyRate    float64
+	hasPrevInstVyRate bool
+	prevPitchDeg      float64
+	hasPrevPitch      bool
+	smoothPitchRate   float64
 	smoothGammaDeg    float64
 	hasSmoothGamma    bool
 	prevCompassDeg    float64
@@ -204,6 +210,8 @@ type BombingTracker struct {
 	lastDropRangeM    float64
 	hasLastDropR      bool
 	dropRangeRate     float64
+	prevInstDropRate  float64
+	hasPrevInstDropR  bool
 	prevHorizMps      float64
 	hasPrevHorizMps   bool
 	smoothLongAccel   float64
@@ -240,6 +248,11 @@ func (bt *BombingTracker) resetMatchStateLocked() {
 	bt.prevRawVy = 0
 	bt.hasPrevRawVy = false
 	bt.vyRate = 0
+	bt.prevInstVyRate = 0
+	bt.hasPrevInstVyRate = false
+	bt.prevPitchDeg = 0
+	bt.hasPrevPitch = false
+	bt.smoothPitchRate = 0
 	bt.smoothGammaDeg = 0
 	bt.hasSmoothGamma = false
 	bt.prevCompassDeg = 0
@@ -255,6 +268,8 @@ func (bt *BombingTracker) resetMatchStateLocked() {
 	bt.lastDropRangeM = 0
 	bt.hasLastDropR = false
 	bt.dropRangeRate = 0
+	bt.prevInstDropRate = 0
+	bt.hasPrevInstDropR = false
 	bt.prevHorizMps = 0
 	bt.hasPrevHorizMps = false
 	bt.smoothLongAccel = 0
@@ -1164,6 +1179,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 
 	effClimbMps := rawClimbMps
 	effGammaDeg := rawGammaDeg
+	activePitchManeuver := false
 	dt := 0.1
 	if bt != nil {
 		if now.IsZero() {
@@ -1179,6 +1195,22 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		}
 		bt.lastAt = now
 
+		pitchDeg, hasPitch := toFloat(in.Telemetry["pitch_deg"])
+		if hasPitch {
+			if bt.hasPrevPitch && dt >= 0.02 {
+				instPitchRate := (pitchDeg - bt.prevPitchDeg) / dt
+				if instPitchRate > 90.0 {
+					instPitchRate = 90.0
+				} else if instPitchRate < -90.0 {
+					instPitchRate = -90.0
+				}
+				alphaP := 1.0 - math.Exp(-dt/0.18)
+				bt.smoothPitchRate += (instPitchRate - bt.smoothPitchRate) * alphaP
+			}
+			bt.prevPitchDeg = pitchDeg
+			bt.hasPrevPitch = true
+		}
+
 		if bt.hasPrevRawVy && dt >= 0.02 {
 			instRate := (rawClimbMps - bt.prevRawVy) / dt
 			if instRate > 120.0 {
@@ -1186,20 +1218,30 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 			} else if instRate < -120.0 {
 				instRate = -120.0
 			}
-			bt.vyRate = 0.55*bt.vyRate + 0.45*instRate
+			if bt.hasPrevInstVyRate {
+				nyqRate := 0.5 * (instRate + bt.prevInstVyRate)
+				alphaR := 1.0 - math.Exp(-dt/0.24)
+				bt.vyRate += (nyqRate - bt.vyRate) * alphaR
+			}
+			bt.prevInstVyRate = instRate
+			bt.hasPrevInstVyRate = true
 		}
 		bt.prevRawVy = rawClimbMps
 		bt.hasPrevRawVy = true
 
-		// Dynamic adaptive filter: heavy damping in steady cruise, instant lag-free tracking during loft/pull-up
+		// Steady-cruise exponential smoothing (tau=0.18s) suppresses ±1.5 m/s mouse micro-pitch jitter,
+		// while agile tracking kicks in immediately during intentional dive/pull-up maneuvers.
 		vyDiff := math.Abs(rawClimbMps - bt.smoothVy)
-		filterRate := 4.0
-		if vyDiff > 2.5 || math.Abs(bt.vyRate) > 6.0 {
-			filterRate = 28.0
-		} else if vyDiff > 1.0 {
-			filterRate = 12.0
+		activePitchManeuver = math.Abs(bt.vyRate) >= 1.5 || math.Abs(bt.smoothPitchRate) >= 2.0 || vyDiff >= 3.5
+		out.ActivePitchManeuver = activePitchManeuver
+
+		tauVy := 0.18
+		if vyDiff >= 5.0 || math.Abs(bt.vyRate) >= 5.0 || math.Abs(bt.smoothPitchRate) >= 4.5 {
+			tauVy = 0.07
+		} else if activePitchManeuver {
+			tauVy = 0.10
 		}
-		alpha := 1.0 - math.Exp(-dt*filterRate)
+		alpha := 1.0 - math.Exp(-dt/tauVy)
 		if !bt.hasSmoothVy {
 			bt.smoothVy = rawClimbMps
 			bt.hasSmoothVy = true
@@ -1207,7 +1249,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 			bt.smoothVy += (rawClimbMps - bt.smoothVy) * alpha
 		}
 		vyLead := 0.0
-		if math.Abs(bt.vyRate) > 5.0 {
+		if math.Abs(bt.vyRate) >= 4.0 {
 			vyLead = bt.vyRate * math.Min(0.12, dt*1.2)
 			if vyLead > 18.0 {
 				vyLead = 18.0
@@ -1556,7 +1598,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		} else if aVy < -15.0 {
 			aVy = -15.0
 		}
-		if math.Abs(aVy) < 0.35 {
+		if math.Abs(aVy) < 0.80 {
 			aVy = 0
 		}
 	}
@@ -1593,7 +1635,13 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 			} else if instDr < -300.0 {
 				instDr = -300.0
 			}
-			bt.dropRangeRate = 0.6*bt.dropRangeRate + 0.4*instDr
+			if bt.hasPrevInstDropR {
+				nyqDr := 0.5 * (instDr + bt.prevInstDropRate)
+				alphaDr := 1.0 - math.Exp(-dt/0.28)
+				bt.dropRangeRate += (nyqDr - bt.dropRangeRate) * alphaDr
+			}
+			bt.prevInstDropRate = instDr
+			bt.hasPrevInstDropR = true
 		}
 		bt.lastDropRangeM = resLead.DropRangeM
 		bt.hasLastDropR = true
@@ -1668,7 +1716,7 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 						alongTrackM := distM * cosErr
 						sweepRemainM := (alongTrackM - deltaSLead) - resLead.DropRangeM
 						drDt := 0.0
-						if bt != nil {
+						if bt != nil && activePitchManeuver {
 							drDt = bt.dropRangeRate
 							maxDr := closingAtLead * 0.65
 							if drDt > maxDr {

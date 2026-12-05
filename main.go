@@ -32,6 +32,7 @@ import (
 	// [SLICE-3E: INTEL TRACKER]
 	"wt-tactical-map/internal/intel"
 	"wt-tactical-map/internal/mock"
+	"wt-tactical-map/internal/modmgr"
 	"wt-tactical-map/internal/netprobe"
 	"wt-tactical-map/internal/offlinedata"
 	"wt-tactical-map/internal/overlay"
@@ -87,6 +88,7 @@ type serverCtx struct {
 	// [SLICE-3E: INTEL TRACKER]
 	intelTracker *intel.Tracker
 	intelMock    *intel.MockRunner
+	modMgr       *modmgr.Manager
 	devMode      bool
 	baseDir      string
 	httpClient   *http.Client
@@ -1145,6 +1147,13 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, r, http.StatusOK, s.intelTracker.Diagnostics())
 			return
 
+		case strings.HasPrefix(path, "/api/mods/") || path == "/api/offline/overview" || path == "/api/offline/refresh/status":
+			if s.handleModAndOfflineGET(w, r) {
+				return
+			}
+			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+
 		default:
 			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "Not found"})
 			return
@@ -1161,6 +1170,13 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPost {
+		if strings.HasPrefix(path, "/api/mods/") || path == "/api/offline/refresh" {
+			if s.handleModAndOfflinePOST(w, r) {
+				return
+			}
+			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "Not found"})
+			return
+		}
 		// [SLICE-3E: INTEL TRACKER] Allow empty POST body for /api/debug/intel_mock
 		if path == "/api/debug/intel_mock" {
 			rawBody, _ := io.ReadAll(io.LimitReader(r.Body, 64*1024))
@@ -2362,6 +2378,12 @@ func main() {
 	airLoadouts := airloadout.NewStore(baseDir)
 	offlineData := offlinedata.NewStore(baseDir)
 	client.SetOfflineStore(offlineData)
+	modMgr := modmgr.NewManager(baseDir, rs.RoutesDir, offlineData, func() {
+		if offlineData != nil {
+			offlineData.Reload()
+		}
+		client.NotifyExtraStateChanged()
+	})
 	// [SLICE-3E: INTEL TRACKER]
 	intelTracker := intel.NewTracker(func(veh string) (bool, bool) {
 		if offlineData == nil {
@@ -2493,6 +2515,7 @@ func main() {
 		// [SLICE-3E: INTEL TRACKER]
 		intelTracker: intelTracker,
 		intelMock:    intelMock,
+		modMgr:       modMgr,
 		devMode:      *devFlag,
 		baseDir:      baseDir,
 		httpClient: &http.Client{

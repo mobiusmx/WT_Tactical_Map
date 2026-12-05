@@ -10,21 +10,23 @@ import (
 
 // GetBombSpec returns aerodynamic/explosive parameters for a single bomb_id.
 func (s *Store) GetBombSpec(bombID string) (BombSpec, bool) {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return BombSpec{}, false
 	}
-	b, ok := s.bombsByID[strings.ToLower(cleanText(bombID))]
+	b, ok := snap.bombsByID[strings.ToLower(cleanText(bombID))]
 	return b, ok
 }
 
 // ListBombs returns a copy of deduplicated indexed bombs sorted by bomb_id.
 func (s *Store) ListBombs() []BombSpec {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return nil
 	}
-	src := s.bombsUniqueList
+	src := snap.bombsUniqueList
 	if len(src) == 0 {
-		src = s.bombsList
+		src = snap.bombsList
 	}
 	out := make([]BombSpec, len(src))
 	copy(out, src)
@@ -144,12 +146,13 @@ func bombCategoryRank(cat string) int {
 // SearchBombs filters deduplicated bombs by case-insensitive substring or symbol-stripped fuzzy query and optional category.
 // category="iron" matches both conventional and retarded iron bombs (excluding guided munitions).
 func (s *Store) SearchBombs(query, category string, limit int) []BombSpec {
-	if s == nil {
+	snap := s.cur()
+	if snap == nil {
 		return nil
 	}
-	src := s.bombsUniqueList
+	src := snap.bombsUniqueList
 	if len(src) == 0 {
-		src = s.bombsList
+		src = snap.bombsList
 	}
 	if len(src) == 0 {
 		return nil
@@ -223,7 +226,8 @@ func (s *Store) SearchBombs(query, category string, limit int) []BombSpec {
 
 // LookupAircraftBombs resolves an 8111 aircraft type or model_key to its offline bomb loadout entry.
 func (s *Store) LookupAircraftBombs(rawModel string) (*AircraftBombEntry, bool) {
-	if s == nil || len(s.acBombsByKey) == 0 {
+	snap := s.cur()
+	if snap == nil || len(snap.acBombsByKey) == 0 {
 		return nil, false
 	}
 	lookupExact := func(cand string) (*AircraftBombEntry, bool) {
@@ -231,19 +235,19 @@ func (s *Store) LookupAircraftBombs(rawModel string) (*AircraftBombEntry, bool) 
 		if low == "" {
 			return nil, false
 		}
-		if e, ok := s.acBombsByKey[low]; ok {
+		if e, ok := snap.acBombsByKey[low]; ok {
 			return e, true
 		}
 		nk := NormalizeKey(low)
 		if nk == "" {
 			return nil, false
 		}
-		if e, ok := s.acBombsByKey[nk]; ok {
+		if e, ok := snap.acBombsByKey[nk]; ok {
 			return e, true
 		}
 		stripped := stripCountryPrefix(nk)
 		if stripped != nk {
-			if e, ok := s.acBombsByKey[stripped]; ok {
+			if e, ok := snap.acBombsByKey[stripped]; ok {
 				return e, true
 			}
 		}
@@ -272,7 +276,7 @@ func (s *Store) LookupAircraftBombs(rawModel string) (*AircraftBombEntry, bool) 
 		return nil, false
 	}
 	allowSpecial := strings.Contains(nk, "killstreak") || strings.Contains(nk, "missile_test")
-	for _, k := range s.acBombKeys {
+	for _, k := range snap.acBombKeys {
 		if len(k) < 4 {
 			continue
 		}
@@ -280,7 +284,7 @@ func (s *Store) LookupAircraftBombs(rawModel string) (*AircraftBombEntry, bool) 
 			continue
 		}
 		if strings.HasPrefix(nk, k+"_") || strings.HasPrefix(k, nk+"_") {
-			return s.acBombsByKey[k], true
+			return snap.acBombsByKey[k], true
 		}
 	}
 	return nil, false

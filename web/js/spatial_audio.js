@@ -392,7 +392,7 @@
       this._bombingCueState.lastAt = 0;
     }
 
-    updateBombingCue(bg, tel) {
+    updateBombingCue(bg, tel, ccrpState) {
       if (!bg || !bg.enabled || !bg.valid || !this.settings.bombingAudioEnabled) {
         this.resetBombingCue();
         return false;
@@ -434,38 +434,53 @@
         }
       }
 
-      const tRel = typeof bg.time_to_release_sec === "number" ? bg.time_to_release_sec : null;
-      if (tRel === null && !bg.in_release_window) {
-        return false;
-      }
-
-      // 1.5s equidistant metronome cadence: 1.5s Ta — 1.0s Ta — 0.5s Ta — 0.0s Di!
       let stage = "";
-      if (bg.in_release_window || (tRel !== null && tRel <= 0.22 && tRel >= -0.45)) {
+      if (ccrpState && typeof ccrpState === "object") {
         if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
           return false;
         }
-        stage = "drop";
-      } else if (tRel !== null && tRel > 0.22 && tRel <= 0.65) {
-        stage = "m05";
-      } else if (tRel !== null && tRel > 0.65 && tRel <= 1.15) {
-        stage = "m10";
-      } else if (tRel !== null && tRel > 1.15 && tRel <= 1.68) {
-        stage = "m15";
-      } else if (tRel !== null && tRel > 2.5) {
-        this._bombingCueState.lastStage = "";
-        return false;
-      }
+        stage = ccrpState.cueStage || "";
+        if (!stage) {
+          if (ccrpState.state === "IDLE" || (typeof ccrpState.displayTRel === "number" && ccrpState.displayTRel > 2.2)) {
+            this._bombingCueState.lastStage = "";
+          }
+          return false;
+        }
+        this._bombingCueState.lastStage = stage;
+        this._bombingCueState.lastAt = now;
+      } else {
+        const tRel = typeof bg.time_to_release_sec === "number" ? bg.time_to_release_sec : null;
+        if (tRel === null && !bg.in_release_window) {
+          return false;
+        }
 
-      if (!stage || stage === this._bombingCueState.lastStage) {
-        return false;
-      }
-      if (now - this._bombingCueState.lastAt < 200) {
-        return false;
-      }
+        // 1.5s equidistant metronome cadence: 1.5s Ta — 1.0s Ta — 0.5s Ta — 0.0s Di!
+        if (bg.in_release_window || (tRel !== null && tRel <= 0.22 && tRel >= -0.45)) {
+          if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
+            return false;
+          }
+          stage = "drop";
+        } else if (tRel !== null && tRel > 0.22 && tRel <= 0.65) {
+          stage = "m05";
+        } else if (tRel !== null && tRel > 0.65 && tRel <= 1.15) {
+          stage = "m10";
+        } else if (tRel !== null && tRel > 1.15 && tRel <= 1.68) {
+          stage = "m15";
+        } else if (tRel !== null && tRel > 2.5) {
+          this._bombingCueState.lastStage = "";
+          return false;
+        }
 
-      this._bombingCueState.lastStage = stage;
-      this._bombingCueState.lastAt = now;
+        if (!stage || stage === this._bombingCueState.lastStage) {
+          return false;
+        }
+        if (now - this._bombingCueState.lastAt < 200) {
+          return false;
+        }
+
+        this._bombingCueState.lastStage = stage;
+        this._bombingCueState.lastAt = now;
+      }
 
       if (stage === "drop") {
         return this._playToneBurst(

@@ -990,3 +990,117 @@ func TestNoDoubleDelayStackingWithReleaseLeadMs(t *testing.T) {
 			gClean.ReleaseRangeM, *gClean.TimeToReleaseS, gLegacyStale.ReleaseRangeM, *gLegacyStale.TimeToReleaseS)
 	}
 }
+
+func TestBombingLevelFlightVyJitterNoCountdownOscillation(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	tracker := NewBombingTracker()
+	mapInfo := map[string]any{
+		"map_min": []any{-65536.0, -65536.0},
+		"map_max": []any{65536.0, 65536.0},
+	}
+	lead180 := 180
+	cfg := BombingConfig{
+		Enabled:            true,
+		SelectedBombID:     "us_2000lb_mk_84_ldgp",
+		ReleaseLeadMs:      &lead180,
+		FollowInGameMarker: true,
+	}
+
+	// Simulate 8Hz level-flight approach (~10km drop range) with +-1.5 m/s high-frequency Vy jitter
+	t0 := time.Date(2026, 12, 5, 15, 30, 0, 0, time.UTC)
+	dt := 125 * time.Millisecond
+	tasMps := 330.0
+	targetWX := 0.0
+	targetWZ := 14000.0
+	tx, ty, _ := offlinedata.WorldToNormalized(targetWX, targetWZ, mapInfo)
+
+	var prevTRel float64
+	hasPrev := false
+	windowTransitions := 0
+	prevWin := false
+
+	for step := 0; step < 36; step++ {
+		now := t0.Add(time.Duration(step) * dt)
+		wz := float64(step) * (tasMps * dt.Seconds())
+		px, py, _ := offlinedata.WorldToNormalized(0, wz, mapInfo)
+		vyJitter := 1.5
+		if step%2 == 1 {
+			vyJitter = -1.5
+		}
+		g := tracker.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       cfg,
+			Telemetry: map[string]any{
+				"vehicle_type": "fa_18c_late",
+				"altitude_m":   6800.0,
+				"tas_kmh":      tasMps * 3.6,
+				"climb_mps":    vyJitter,
+				"pitch_deg":    0.5,
+				"heading_deg":  0.0,
+			},
+			MapInfo: mapInfo,
+			Objects: []map[string]any{
+				{"role": "player", "type": "aircraft", "x": px, "y": py, "dx": 0.0, "dy": -1.0},
+				{"role": "ping", "ping_kind": "bomb_target", "x": tx, "y": ty},
+			},
+			MatchID: "jitter_10km",
+		}, now)
+		if g == nil || !g.Valid || g.TimeToReleaseS == nil {
+			t.Fatalf("step %d: expected valid guidance", step)
+		}
+		if g.ActivePitchManeuver {
+			t.Fatalf("step %d: +-1.5 m/s 8Hz Vy jitter must not trigger ActivePitchManeuver", step)
+		}
+		tRel := *g.TimeToReleaseS
+		if hasPrev && tRel > prevTRel+0.12 {
+			t.Fatalf("step %d: countdown bounced upward too much under +-1.5 m/s Vy jitter: prev=%.2fs cur=%.2fs", step, prevTRel, tRel)
+		}
+		prevTRel = tRel
+		hasPrev = true
+		if step > 0 && g.InReleaseWindow != prevWin {
+			windowTransitions++
+		}
+		prevWin = g.InReleaseWindow
+	}
+	if windowTransitions > 2 {
+		t.Fatalf("release window flickered under level-flight Vy jitter: transitions=%d", windowTransitions)
+	}
+
+	// Verify intentional dive maneuver still sets ActivePitchManeuver=true and shortens DropRangeM quickly
+	var baseDrop, diveDrop float64
+	activeSeen := false
+	for step := 0; step < 8; step++ {
+		now := t0.Add(time.Duration(36+step) * dt)
+		vy := -float64(step+1) * 10.0
+		pitch := -float64(step+1) * 2.5
+		px, py, _ := offlinedata.WorldToNormalized(0, 1200.0, mapInfo)
+		g := tracker.Evaluate(BombingEvalInput{
+			OfflineStore: st,
+			Config:       cfg,
+			Telemetry: map[string]any{
+				"vehicle_type": "fa_18c_late",
+				"altitude_m":   6800.0 - float64(step)*15.0,
+				"tas_kmh":      tasMps * 3.6,
+				"climb_mps":    vy,
+				"pitch_deg":    pitch,
+				"heading_deg":  0.0,
+			},
+			MapInfo: mapInfo,
+			Objects: []map[string]any{
+				{"role": "player", "type": "aircraft", "x": px, "y": py, "dx": 0.0, "dy": -1.0},
+				{"role": "ping", "ping_kind": "bomb_target", "x": tx, "y": ty},
+			},
+			MatchID: "jitter_10km",
+		}, now)
+		if step == 0 {
+			baseDrop = g.DropRangeM
+		}
+		diveDrop = g.DropRangeM
+		if g.ActivePitchManeuver {
+			activeSeen = true
+		}
+	}
+	if !activeSeen || diveDrop >= baseDrop-400.0 {
+		t.Fatalf("intentional dive must keep agile response: active=%v baseDrop=%.1f diveDrop=%.1f", activeSeen, baseDrop, diveDrop)
+	}
+}
