@@ -15,6 +15,8 @@
   const standbyLanQrPanel = document.getElementById("standbyLanQrPanel");
   const standbyLanQrTarget = document.getElementById("standbyLanQrTarget");
   const sidebarLanBox = document.getElementById("sidebarLanBox");
+  const sidebarLanEmptyHint = document.getElementById("sidebarLanEmptyHint");
+  const sidebarLanGroup = document.querySelector('#sidebar .sidebar-group[data-group-id="lan_connect"]');
   const btnSidebarCopyLan = document.getElementById("btnSidebarCopyLan");
   const btnSidebarSwitchLan = document.getElementById("btnSidebarSwitchLan");
   const btnSidebarLanQr = document.getElementById("btnSidebarLanQr");
@@ -121,6 +123,8 @@
   const chkBombingGuide = document.getElementById("chkBombingGuide");
   const chkFollowInGameMarker = document.getElementById("chkFollowInGameMarker");
   const chkStructuralWarn = document.getElementById("chkStructuralWarn");
+  const chkPullupCanopy = document.getElementById("chkPullupCanopy");
+  const lblPullupCanopyCoverage = document.getElementById("lblPullupCanopyCoverage");
   const selFlightPhysicsMode = document.getElementById("selFlightPhysicsMode");
   const selPullupAlertMode = document.getElementById("selPullupAlertMode");
   const rangePullupMargin = document.getElementById("rangePullupMargin");
@@ -146,6 +150,18 @@
   const lblAirBandOffset = document.getElementById("lblAirBandOffset");
   const btnResetAirBand = document.getElementById("btnResetAirBand");
   const chkAllyLossAlert = document.getElementById("chkAllyLossAlert");
+  const chkShowGroundRangeRings = document.getElementById("chkShowGroundRangeRings");
+  const groundRangeRingsInputs = document.getElementById("groundRangeRingsInputs");
+  const numGroundRangeRing1 = document.getElementById("numGroundRangeRing1");
+  const numGroundRangeRing2 = document.getElementById("numGroundRangeRing2");
+  const numGroundRangeRing3 = document.getElementById("numGroundRangeRing3");
+  const colorGroundRangeRing1 = document.getElementById("colorGroundRangeRing1");
+  const colorGroundRangeRing2 = document.getElementById("colorGroundRangeRing2");
+  const colorGroundRangeRing3 = document.getElementById("colorGroundRangeRing3");
+  const groundRangeRingsAlphaRow = document.getElementById("groundRangeRingsAlphaRow");
+  const rangeGroundRangeRingAlpha = document.getElementById("rangeGroundRangeRingAlpha");
+  const lblGroundRangeRingAlpha = document.getElementById("lblGroundRangeRingAlpha");
+  const btnResetGroundRangeRings = document.getElementById("btnResetGroundRangeRings");
   // [SLICE-3E: INTEL TRACKER]
   const chkIntelTrackerEnabled = document.getElementById("chkIntelTrackerEnabled");
   const chkOverlayMapIntelTracker = document.getElementById("chkOverlayMapIntelTracker");
@@ -552,12 +568,14 @@
     return state.routesConfig.maps[state.activeMapId] || null;
   }
 
+  var airFollowCtrl = null;
   const tacticalCanvas = new TacticalCanvas(canvasEl, {
     onZoomChange(pct) {
       hudZoomLabel.textContent = pct + "%";
     },
     onFollowBreak() {
       chkFollowPlayer.checked = false;
+      airFollowCtrl?.onUserManualFollowChange(false);
       if (chkHeadingUp.checked) {
         chkHeadingUp.checked = false;
         headingUpSuspended = false;
@@ -684,6 +702,10 @@
       showToast("侦察无人机被打坠/切回坦克视角（已撤销误判战损）", false);
     },
     onAirModeChange(isActive, mode, lockedMode, subMode) {
+      const effectiveAir =
+        mode === "on" ||
+        (mode !== "off" && (Boolean(isActive) || subMode === "air" || subMode === "heli"));
+      airFollowCtrl?.onModeTransition(effectiveAir);
       if (!airModeStatusBadge) return;
       if (mode === "on") {
         airModeStatusBadge.textContent = "强制空战";
@@ -797,10 +819,22 @@
     typeof window.WTModCenterModal === "function"
       ? new window.WTModCenterModal({
           showToast,
+          getCurrentVehicle: () => {
+            const liveTel = state.latestLive && state.latestLive.telemetry;
+            const rawType = liveTel && typeof liveTel.vehicle_type === "string" ? liveTel.vehicle_type.trim() : "";
+            if (rawType && !window.WTVehicleMeta?.isPlaceholderVehicle?.(rawType)) {
+              return rawType;
+            }
+            if (typeof matchStats === "object" && matchStats && matchStats.vehicle && !window.WTVehicleMeta?.isPlaceholderVehicle?.(matchStats.vehicle)) {
+              return matchStats.vehicle;
+            }
+            return "";
+          },
           onOfflineReloaded: () => {
             if (airLoadoutModal && typeof airLoadoutModal.load === "function") {
               airLoadoutModal.load();
             }
+            refreshCanopyCoverageHint();
           },
         })
       : null;
@@ -836,8 +870,55 @@
           compassBar,
           achievementToast,
           showToast,
+          onAirContextChange(isAir) {
+            const mode = tacticalCanvas.airFilterMode || "auto";
+            const effectiveAir =
+              mode === "on" || (mode !== "off" && (Boolean(isAir) || Boolean(tacticalCanvas.airModeActive)));
+            airFollowCtrl?.onModeTransition(effectiveAir);
+          },
         })
       : null;
+
+  if (typeof window.WTOverlayController?.AirFollowController === "function") {
+    airFollowCtrl = new window.WTOverlayController.AirFollowController({
+      getFollow: () => Boolean(chkFollowPlayer.checked),
+      setFollowAndSync(nextFollow) {
+        chkFollowPlayer.checked = Boolean(nextFollow);
+        tacticalCanvas.setFollowPlayer(Boolean(nextFollow));
+        if (!nextFollow && chkHeadingUp.checked) {
+          chkHeadingUp.checked = false;
+          headingUpSuspended = false;
+          tacticalCanvas.setHeadingUp(false);
+          syncHeadingUpHint();
+        }
+        if (uiStateSync) {
+          uiStateSync.patch({
+            follow_player: chkFollowPlayer.checked,
+            heading_up: chkHeadingUp.checked,
+          });
+        } else {
+          overlayController?.syncTacticalPrefs({
+            minimap_follow_player: chkFollowPlayer.checked,
+            minimap_heading_up: chkHeadingUp.checked,
+          });
+        }
+        syncMobileQuickBar();
+      },
+      restoreGroundView(restoredFollow) {
+        if (overlayController?.isOverlayMode) {
+          tacticalCanvas.resetOverlayView?.();
+        } else if (!restoredFollow) {
+          const objs = tacticalCanvas.objects || [];
+          const hasZone = objs.some((o) => o && (o.role === "spawn_ally" || o.role === "spawn_enemy" || o.role === "capture_zone"));
+          if (hasZone) {
+            tacticalCanvas.fitCombatZone();
+          } else {
+            tacticalCanvas.resetView();
+          }
+        }
+      },
+    });
+  }
 
   const tierLabels = { off: "关闭", conservative: "保守", balanced: "平衡", aggressive: "激进" };
 
@@ -865,6 +946,35 @@
     return changed;
   }
 
+  const DEFAULT_GROUND_RING_COLORS = ["#38bdf8", "#e2e8f0", "#fbbf24"];
+  const DEFAULT_GROUND_RING_ALPHA = 0.75;
+
+  function clampRangeRingMeters(raw, fallback) {
+    if (raw === undefined || raw === null || raw === "") {
+      return fallback;
+    }
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(4000, Math.max(0, Math.round(n)));
+  }
+
+  function normalizeRangeRingColor(raw, fallback) {
+    if (typeof raw !== "string") return fallback;
+    const s = raw.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) {
+      return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+    }
+    return fallback;
+  }
+
+  function clampRangeRingAlpha(raw, fallback = DEFAULT_GROUND_RING_ALPHA) {
+    if (raw === undefined || raw === null || raw === "") return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.min(1.0, Math.max(0.15, n)) * 100) / 100;
+  }
+
   function applySharedUIState(st) {
     if (!st || typeof st !== "object") return;
 
@@ -886,6 +996,7 @@
         b.classList.toggle("active", b.dataset.airMode === air);
       });
       tacticalCanvas.setAirFilterMode(air);
+      overlayController?.setAirFilterMode?.(air);
     }
 
     if (typeof st.show_allies === "boolean") {
@@ -942,11 +1053,14 @@
       if (chkStructuralWarn) chkStructuralWarn.checked = st.structural_warn_enabled;
       spatialAudio?.applySettings({ structural_warn_enabled: st.structural_warn_enabled });
     }
+    if (typeof st.pullup_canopy_enabled === "boolean" && chkPullupCanopy) {
+      chkPullupCanopy.checked = st.pullup_canopy_enabled;
+    }
     if (typeof st.flight_physics_mode === "string" && selFlightPhysicsMode) {
       selFlightPhysicsMode.value = st.flight_physics_mode;
     }
     if (typeof st.bombing_release_lead_ms === "number" && Number.isFinite(st.bombing_release_lead_ms)) {
-      const leadMs = Math.round(Math.min(500, Math.max(0, Number(st.bombing_release_lead_ms))) / 10) * 10;
+      const leadMs = Math.round(Math.min(800, Math.max(0, Number(st.bombing_release_lead_ms))) / 10) * 10;
       if (rangeBombLeadMs && document.activeElement !== rangeBombLeadMs) {
         rangeBombLeadMs.value = String(leadMs);
       }
@@ -1008,6 +1122,63 @@
     if (typeof st.ally_loss_alert === "boolean") {
       chkAllyLossAlert.checked = st.ally_loss_alert;
       tacticalCanvas.setAllyAlertEnabled(st.ally_loss_alert);
+    }
+    if (typeof st.show_ground_range_rings === "boolean") {
+      const en = st.show_ground_range_rings;
+      if (chkShowGroundRangeRings) chkShowGroundRangeRings.checked = en;
+      if (groundRangeRingsInputs) groundRangeRingsInputs.classList.toggle("is-disabled", !en);
+      if (groundRangeRingsAlphaRow) groundRangeRingsAlphaRow.classList.toggle("is-disabled", !en);
+      tacticalCanvas.setShowGroundRangeRings(en);
+    }
+    if (
+      typeof st.ground_range_ring_1_m === "number" ||
+      typeof st.ground_range_ring_2_m === "number" ||
+      typeof st.ground_range_ring_3_m === "number"
+    ) {
+      const curCfg = tacticalCanvas.getGroundRangeRingsConfig();
+      const r1 = clampRangeRingMeters(st.ground_range_ring_1_m, curCfg.rings[0] ?? 300);
+      const r2 = clampRangeRingMeters(st.ground_range_ring_2_m, curCfg.rings[1] ?? 600);
+      const r3 = clampRangeRingMeters(st.ground_range_ring_3_m, curCfg.rings[2] ?? 1000);
+      if (numGroundRangeRing1 && document.activeElement !== numGroundRangeRing1) {
+        numGroundRangeRing1.value = String(r1);
+      }
+      if (numGroundRangeRing2 && document.activeElement !== numGroundRangeRing2) {
+        numGroundRangeRing2.value = String(r2);
+      }
+      if (numGroundRangeRing3 && document.activeElement !== numGroundRangeRing3) {
+        numGroundRangeRing3.value = String(r3);
+      }
+      tacticalCanvas.setGroundRangeRings([r1, r2, r3]);
+    }
+    if (
+      typeof st.ground_range_ring_1_color === "string" ||
+      typeof st.ground_range_ring_2_color === "string" ||
+      typeof st.ground_range_ring_3_color === "string"
+    ) {
+      const curCfg = tacticalCanvas.getGroundRangeRingsConfig();
+      const c1 = normalizeRangeRingColor(st.ground_range_ring_1_color, curCfg.colors[0] ?? DEFAULT_GROUND_RING_COLORS[0]);
+      const c2 = normalizeRangeRingColor(st.ground_range_ring_2_color, curCfg.colors[1] ?? DEFAULT_GROUND_RING_COLORS[1]);
+      const c3 = normalizeRangeRingColor(st.ground_range_ring_3_color, curCfg.colors[2] ?? DEFAULT_GROUND_RING_COLORS[2]);
+      if (colorGroundRangeRing1 && document.activeElement !== colorGroundRangeRing1) {
+        colorGroundRangeRing1.value = c1;
+      }
+      if (colorGroundRangeRing2 && document.activeElement !== colorGroundRangeRing2) {
+        colorGroundRangeRing2.value = c2;
+      }
+      if (colorGroundRangeRing3 && document.activeElement !== colorGroundRangeRing3) {
+        colorGroundRangeRing3.value = c3;
+      }
+      tacticalCanvas.setGroundRangeRingColors([c1, c2, c3]);
+    }
+    if (typeof st.ground_range_ring_alpha === "number") {
+      const alpha = clampRangeRingAlpha(st.ground_range_ring_alpha, DEFAULT_GROUND_RING_ALPHA);
+      if (rangeGroundRangeRingAlpha && document.activeElement !== rangeGroundRangeRingAlpha) {
+        rangeGroundRangeRingAlpha.value = String(alpha);
+      }
+      if (lblGroundRangeRingAlpha) {
+        lblGroundRangeRingAlpha.textContent = `${Math.round(alpha * 100)}%`;
+      }
+      tacticalCanvas.setGroundRangeRingAlpha(alpha);
     }
     // [SLICE-3E: INTEL TRACKER]
     if (typeof st.intel_tracker_enabled === "boolean") {
@@ -1075,6 +1246,7 @@
     if (typeof st.follow_player === "boolean") {
       chkFollowPlayer.checked = st.follow_player;
       tacticalCanvas.setFollowPlayer(st.follow_player);
+      airFollowCtrl?.onRemoteFollowChange(st.follow_player);
     }
     if (typeof st.heading_up === "boolean") {
       chkHeadingUp.checked = st.heading_up && st.follow_player !== false;
@@ -1129,6 +1301,13 @@
           mockBannerEl: document.getElementById("intelMockBanner"),
           mockBtnEl: document.getElementById("btnIntelMockDemo"),
           mobileBtnEl: btnMobileIntel,
+          logModalEl: document.getElementById("intelLogModal"),
+          logSummaryEl: document.getElementById("intelLogSummary"),
+          logListEl: document.getElementById("intelLogList"),
+          logFiltersEl: document.getElementById("intelLogFilters"),
+          logRefreshBtnEl: document.getElementById("btnRefreshIntelLog"),
+          logCloseBtnEl: document.getElementById("btnCloseIntelLogModal"),
+          logFooterCloseBtnEl: document.getElementById("btnCloseIntelLogFooter"),
           onHighlightChange: (enemyId) => {
             tacticalCanvas.setIntelHighlight?.(enemyId);
           },
@@ -1172,6 +1351,109 @@
   }
   overlayController?.setUIStateSync(uiStateSync);
   airLoadoutModal?.setUIStateSync(uiStateSync);
+
+  if (chkShowGroundRangeRings) {
+    chkShowGroundRangeRings.addEventListener("change", () => {
+      const en = Boolean(chkShowGroundRangeRings.checked);
+      if (groundRangeRingsInputs) groundRangeRingsInputs.classList.toggle("is-disabled", !en);
+      if (groundRangeRingsAlphaRow) groundRangeRingsAlphaRow.classList.toggle("is-disabled", !en);
+      tacticalCanvas.setShowGroundRangeRings(en);
+      uiStateSync?.patch({ show_ground_range_rings: en });
+    });
+  }
+
+  const ringInputs = [
+    { el: numGroundRangeRing1, key: "ground_range_ring_1_m", idx: 0, def: 300 },
+    { el: numGroundRangeRing2, key: "ground_range_ring_2_m", idx: 1, def: 600 },
+    { el: numGroundRangeRing3, key: "ground_range_ring_3_m", idx: 2, def: 1000 },
+  ];
+  for (const item of ringInputs) {
+    if (!item.el) continue;
+    item.el.addEventListener("input", () => {
+      const rawStr = String(item.el.value || "").trim();
+      if (rawStr === "") return;
+      const val = clampRangeRingMeters(rawStr, item.def);
+      const next = [...tacticalCanvas.getGroundRangeRingsConfig().rings];
+      next[item.idx] = val;
+      tacticalCanvas.setGroundRangeRings(next);
+      uiStateSync?.patch({ [item.key]: val }, { immediate: false });
+    });
+    item.el.addEventListener("change", () => {
+      const rawStr = String(item.el.value || "").trim();
+      const val = rawStr === "" ? 0 : clampRangeRingMeters(rawStr, item.def);
+      item.el.value = String(val);
+      const next = [...tacticalCanvas.getGroundRangeRingsConfig().rings];
+      next[item.idx] = val;
+      tacticalCanvas.setGroundRangeRings(next);
+      uiStateSync?.patch({ [item.key]: val });
+    });
+  }
+
+  const ringColorInputs = [
+    { el: colorGroundRangeRing1, key: "ground_range_ring_1_color", idx: 0, def: DEFAULT_GROUND_RING_COLORS[0] },
+    { el: colorGroundRangeRing2, key: "ground_range_ring_2_color", idx: 1, def: DEFAULT_GROUND_RING_COLORS[1] },
+    { el: colorGroundRangeRing3, key: "ground_range_ring_3_color", idx: 2, def: DEFAULT_GROUND_RING_COLORS[2] },
+  ];
+  for (const item of ringColorInputs) {
+    if (!item.el) continue;
+    item.el.addEventListener("input", () => {
+      const col = normalizeRangeRingColor(item.el.value, item.def);
+      const next = [...tacticalCanvas.getGroundRangeRingsConfig().colors];
+      next[item.idx] = col;
+      tacticalCanvas.setGroundRangeRingColors(next);
+      uiStateSync?.patch({ [item.key]: col }, { immediate: false });
+    });
+    item.el.addEventListener("change", () => {
+      const col = normalizeRangeRingColor(item.el.value, item.def);
+      item.el.value = col;
+      const next = [...tacticalCanvas.getGroundRangeRingsConfig().colors];
+      next[item.idx] = col;
+      tacticalCanvas.setGroundRangeRingColors(next);
+      uiStateSync?.patch({ [item.key]: col });
+    });
+  }
+
+  if (rangeGroundRangeRingAlpha) {
+    rangeGroundRangeRingAlpha.addEventListener("input", () => {
+      const alpha = clampRangeRingAlpha(rangeGroundRangeRingAlpha.value, DEFAULT_GROUND_RING_ALPHA);
+      if (lblGroundRangeRingAlpha) lblGroundRangeRingAlpha.textContent = `${Math.round(alpha * 100)}%`;
+      tacticalCanvas.setGroundRangeRingAlpha(alpha);
+      uiStateSync?.patch({ ground_range_ring_alpha: alpha }, { immediate: false });
+    });
+    rangeGroundRangeRingAlpha.addEventListener("change", () => {
+      const alpha = clampRangeRingAlpha(rangeGroundRangeRingAlpha.value, DEFAULT_GROUND_RING_ALPHA);
+      rangeGroundRangeRingAlpha.value = String(alpha);
+      if (lblGroundRangeRingAlpha) lblGroundRangeRingAlpha.textContent = `${Math.round(alpha * 100)}%`;
+      tacticalCanvas.setGroundRangeRingAlpha(alpha);
+      uiStateSync?.patch({ ground_range_ring_alpha: alpha });
+    });
+  }
+
+  if (btnResetGroundRangeRings) {
+    btnResetGroundRangeRings.addEventListener("click", () => {
+      if (numGroundRangeRing1) numGroundRangeRing1.value = "300";
+      if (numGroundRangeRing2) numGroundRangeRing2.value = "600";
+      if (numGroundRangeRing3) numGroundRangeRing3.value = "1000";
+      if (colorGroundRangeRing1) colorGroundRangeRing1.value = DEFAULT_GROUND_RING_COLORS[0];
+      if (colorGroundRangeRing2) colorGroundRangeRing2.value = DEFAULT_GROUND_RING_COLORS[1];
+      if (colorGroundRangeRing3) colorGroundRangeRing3.value = DEFAULT_GROUND_RING_COLORS[2];
+      if (rangeGroundRangeRingAlpha) rangeGroundRangeRingAlpha.value = String(DEFAULT_GROUND_RING_ALPHA);
+      if (lblGroundRangeRingAlpha) lblGroundRangeRingAlpha.textContent = "75%";
+      tacticalCanvas.setGroundRangeRings([300, 600, 1000]);
+      tacticalCanvas.setGroundRangeRingColors([...DEFAULT_GROUND_RING_COLORS]);
+      tacticalCanvas.setGroundRangeRingAlpha(DEFAULT_GROUND_RING_ALPHA);
+      uiStateSync?.patch({
+        ground_range_ring_1_m: 300,
+        ground_range_ring_2_m: 600,
+        ground_range_ring_3_m: 1000,
+        ground_range_ring_1_color: DEFAULT_GROUND_RING_COLORS[0],
+        ground_range_ring_2_color: DEFAULT_GROUND_RING_COLORS[1],
+        ground_range_ring_3_color: DEFAULT_GROUND_RING_COLORS[2],
+        ground_range_ring_alpha: DEFAULT_GROUND_RING_ALPHA,
+      });
+      showToast("测距环已重置为默认距离、配色与透明度");
+    });
+  }
 
   function updateDrawBanner() {
     if (!routeEditor.enabled) {
@@ -1810,6 +2092,7 @@
   if (!isLocalClient) {
     if (standbyLanBar) standbyLanBar.classList.add("hidden");
     if (sidebarLanBox) sidebarLanBox.classList.add("hidden");
+    if (sidebarLanGroup) sidebarLanGroup.classList.add("hidden");
   }
 
   function formatLanDisplay(idx) {
@@ -1857,6 +2140,7 @@
     if (!isLocalClient) {
       if (standbyLanBar) standbyLanBar.classList.add("hidden");
       if (sidebarLanBox) sidebarLanBox.classList.add("hidden");
+      if (sidebarLanGroup) sidebarLanGroup.classList.add("hidden");
       return;
     }
     if (Array.isArray(entries)) {
@@ -1885,9 +2169,11 @@
     if (sidebarLanBox && btnSidebarCopyLan) {
       if (!activeUrl) {
         sidebarLanBox.classList.add("hidden");
+        if (sidebarLanEmptyHint) sidebarLanEmptyHint.classList.remove("hidden");
       } else {
         btnSidebarCopyLan.textContent = displayLabel;
         sidebarLanBox.classList.remove("hidden");
+        if (sidebarLanEmptyHint) sidebarLanEmptyHint.classList.add("hidden");
         if (btnSidebarSwitchLan) {
           btnSidebarSwitchLan.classList.toggle("hidden", lanAccessUrls.length <= 1);
         }
@@ -2218,10 +2504,13 @@
       }
       if (tel.pullup_risk || tel.high_g_risk || tel.stall_risk || tel.overspeed_risk) {
         spatialAudio.triggerFlightAlert("flight_risk", tel, false);
-      } else if (tel.overheat_level === "critical" || tel.engine_overheat) {
-        spatialAudio.triggerFlightAlert("flight_overheat", tel, false);
-      } else if (tel.fuel_low) {
-        spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
+      } else {
+        if ((tel.overheat_level === "critical" || tel.engine_overheat) && tel.physics_mode_effective !== "ab") {
+          spatialAudio.triggerFlightAlert("flight_overheat", tel, false);
+        }
+        if (tel.fuel_low) {
+          spatialAudio.triggerFlightAlert("flight_fuel", tel, false);
+        }
       }
       if (!tel.pullup_risk && subMode === "air" && !lc.is_uav && !isStrikeUcav && !isReconUav) {
         spatialAudio.updateBombingCue(live.bombing_guidance, tel, ccrpState);
@@ -2243,6 +2532,9 @@
     if (live && live.intel_tracker) {
       tacticalCanvas.setIntelState?.(live.intel_tracker);
       intelRoster?.update?.(live.intel_tracker);
+    }
+    if (live && live.match_id) {
+      airFollowCtrl?.onMatchIdChange(live.match_id);
     }
     overlayController?.onLiveState(live);
     airLoadoutModal?.onLiveState(live);
@@ -2326,6 +2618,8 @@
         lastSettledMatchId = lc.ended_match.match_id;
         matchStats.selfDeaths = typeof lc.ended_match.self_deaths === "number" ? lc.ended_match.self_deaths : matchStats.selfDeaths;
         matchStats.hudKills = typeof lc.ended_match.hud_kills === "number" ? lc.ended_match.hud_kills : 0;
+        matchStats.hudHitsTaken = typeof lc.ended_match.hud_hits_taken === "number" ? lc.ended_match.hud_hits_taken : 0;
+        matchStats.hudHitsDealt = typeof lc.ended_match.hud_hits_dealt === "number" ? lc.ended_match.hud_hits_dealt : 0;
         matchStats.hudResult = lc.ended_match.hud_result || "";
         matchStats.subModesUsed = Array.isArray(lc.ended_match.sub_modes_used) ? lc.ended_match.sub_modes_used : [];
         settleCurrentMatch(false);
@@ -2846,6 +3140,7 @@
 
   chkFollowPlayer.addEventListener("change", () => {
     tacticalCanvas.setFollowPlayer(chkFollowPlayer.checked);
+    airFollowCtrl?.onUserManualFollowChange(chkFollowPlayer.checked);
     if (!chkFollowPlayer.checked && chkHeadingUp.checked) {
       chkHeadingUp.checked = false;
       headingUpSuspended = false;
@@ -3237,6 +3532,14 @@
       });
     }
     tacticalCanvas.setAirFilterMode(valid);
+    overlayController?.setAirFilterMode?.(valid);
+    const effectiveAir =
+      valid === "on" ||
+      (valid !== "off" &&
+        (Boolean(tacticalCanvas.airModeActive) ||
+          tacticalCanvas.subMode === "air" ||
+          tacticalCanvas.subMode === "heli"));
+    airFollowCtrl?.onModeTransition(effectiveAir);
     try {
       localStorage.setItem(AIR_MODE_STORAGE_KEY, valid);
     } catch (_) {
@@ -3439,12 +3742,36 @@
     });
   }
 
+  async function refreshCanopyCoverageHint() {
+    if (!lblPullupCanopyCoverage) return;
+    try {
+      const res = await fetch("/api/offline/status", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      const tot = Number(d?.terrain_maps_count || d?.stats?.terrain_index?.count || 0);
+      const okCnt = Number(d?.canopy_maps_count || d?.stats?.canopy_index?.count || 0);
+      const forestCnt = Number(d?.canopy_forest_maps || d?.stats?.canopy_forest_maps || 0);
+      if (tot > 0) {
+        lblPullupCanopyCoverage.textContent = `树冠网格：已覆盖 ${okCnt}/${tot} 张地图（含林区 ${forestCnt} 张，仅用于拉起告警）`;
+      } else {
+        lblPullupCanopyCoverage.textContent = "树冠网格：未检测到离线地形索引";
+      }
+    } catch (_) {}
+  }
+
   if (chkStructuralWarn) {
     chkStructuralWarn.addEventListener("change", () => {
       spatialAudio?.applySettings({ structural_warn_enabled: chkStructuralWarn.checked });
       uiStateSync?.patch({ structural_warn_enabled: chkStructuralWarn.checked });
     });
   }
+
+  if (chkPullupCanopy) {
+    chkPullupCanopy.addEventListener("change", () => {
+      uiStateSync?.patch({ pullup_canopy_enabled: chkPullupCanopy.checked });
+    });
+  }
+  refreshCanopyCoverageHint();
 
   if (selFlightPhysicsMode) {
     selFlightPhysicsMode.addEventListener("change", () => {
@@ -3482,8 +3809,8 @@
   let bombLeadPatchTimer = 0;
   function normalizeBombLeadMs(raw) {
     const n = Number(raw);
-    if (!Number.isFinite(n)) return 180;
-    return Math.round(Math.min(500, Math.max(0, n)) / 10) * 10;
+    if (!Number.isFinite(n)) return 280;
+    return Math.round(Math.min(800, Math.max(0, n)) / 10) * 10;
   }
   function applyBombLeadUI(ms, immediatePatch) {
     const v = normalizeBombLeadMs(ms);
@@ -3516,7 +3843,7 @@
   if (numBombLeadMs) {
     numBombLeadMs.addEventListener("input", () => {
       const n = Number(numBombLeadMs.value);
-      if (Number.isFinite(n) && n >= 0 && n <= 500) {
+      if (Number.isFinite(n) && n >= 0 && n <= 800) {
         const v = normalizeBombLeadMs(n);
         if (rangeBombLeadMs) rangeBombLeadMs.value = String(v);
         if (lblBombLeadMs) lblBombLeadMs.textContent = `${v}ms`;
@@ -3604,13 +3931,18 @@
         sidebarBombChips.innerHTML = "";
       }
       if (lblSidebarBombSpec) {
-        lblSidebarBombSpec.textContent = "未驾驶战机 · 点下方「空战机型与挂载数据管理」按机型配置";
+        lblSidebarBombSpec.textContent = "未驾驶战机 · 点「配置挂载」按机型配置";
       }
       return;
     }
 
     if (lblSidebarBombModel) {
-      lblSidebarBombModel.textContent = sidebarBombState.aircraftName || mk;
+      const rawName = String(sidebarBombState.aircraftName || mk || "").trim();
+      const lowName = rawName.toLowerCase();
+      const isPh = !rawName || lowName === "." || lowName === ".." || lowName === "..." || rawName === "…" || lowName === "dummy_plane" || lowName === "unknown";
+      const safeName = isPh ? (String(mk || "").toLowerCase() === "dummy_plane" ? "机型同步中" : "待识别机型") : rawName;
+      lblSidebarBombModel.textContent = safeName;
+      lblSidebarBombModel.title = safeName;
       lblSidebarBombModel.className = "badge badge-cyan";
     }
 
@@ -4027,13 +4359,13 @@
     currentTheme = isKimi ? "kimi" : "default";
     const brandName = getPanelBrandName(isKimi);
     if (!overlayController || !overlayController.overlayToken) {
-      document.title = `${brandName} v2.0`;
+      document.title = `${brandName} v3.0`;
     }
     if (brandAccentText) {
       brandAccentText.textContent = isKimi ? "基米" : "战雷";
     }
     if (aboutModalTitle) {
-      aboutModalTitle.textContent = `关于 ${brandName} v2.0 (Go 单文件版)`;
+      aboutModalTitle.textContent = `关于 ${brandName} v3.0 (Go 单文件版)`;
     }
     if (kimiFoldStatusBadge) {
       kimiFoldStatusBadge.textContent = isKimi ? "基米模式" : "默认战术";
@@ -4062,6 +4394,122 @@
   themeSeg.querySelectorAll(".theme-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.theme || "default"));
   });
+
+  // [SIDEBAR-GROUPS-BEGIN]
+  const SIDEBAR_GROUPS_STORAGE_KEY = "wt_sidebar_groups_v1";
+
+  function initSidebarGroups(doc, storage) {
+    let savedMap = {};
+    try {
+      const raw = storage && typeof storage.getItem === "function" ? storage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) : "";
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          savedMap = parsed;
+        }
+      }
+    } catch (_) {
+      savedMap = {};
+    }
+
+    const containers = Array.from(
+      doc.querySelectorAll("#sidebar .sidebar-group[data-group-id], #sidebar .sidebar-subfold[data-group-id]")
+    );
+    const byId = new Map();
+
+    function getParts(container) {
+      const isSub = Boolean(container.classList && container.classList.contains("sidebar-subfold"));
+      const headerSel = isSub ? ".sidebar-subfold-header" : ".sidebar-group-header";
+      const bodySel = isSub ? ".sidebar-subfold-body" : ".sidebar-group-body";
+      const chevSel = isSub ? ".sidebar-subfold-chevron" : ".sidebar-group-chevron";
+      return {
+        header: container.querySelector(headerSel),
+        body: container.querySelector(bodySel),
+        chevron: container.querySelector(chevSel),
+      };
+    }
+
+    function persistSaved() {
+      try {
+        if (storage && typeof storage.setItem === "function") {
+          storage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, JSON.stringify(savedMap));
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+
+    function applyGroupState(container, isOpen, persist) {
+      const open = Boolean(isOpen);
+      const gid = container.getAttribute("data-group-id") || "";
+      const { header, body, chevron } = getParts(container);
+      if (container.classList) container.classList.toggle("is-collapsed", !open);
+      if (body && body.classList) body.classList.toggle("hidden", !open);
+      if (header) header.setAttribute("aria-expanded", open ? "true" : "false");
+      if (chevron) chevron.textContent = open ? "▾" : "▸";
+      if (persist && gid) {
+        savedMap[gid] = open;
+        persistSaved();
+      }
+    }
+
+    for (const container of containers) {
+      const gid = container.getAttribute("data-group-id") || "";
+      if (!gid) continue;
+      byId.set(gid, container);
+      const hasSaved = Object.prototype.hasOwnProperty.call(savedMap, gid) && typeof savedMap[gid] === "boolean";
+      const defaultOpen = container.getAttribute("data-default-open") === "true";
+      applyGroupState(container, hasSaved ? savedMap[gid] : defaultOpen, false);
+
+      const { header } = getParts(container);
+      if (header) {
+        header.addEventListener("click", () => {
+          const { body } = getParts(container);
+          const isOpenNow = body && body.classList ? !body.classList.contains("hidden") : !container.classList.contains("is-collapsed");
+          applyGroupState(container, !isOpenNow, true);
+        });
+      }
+    }
+
+    return {
+      isOpen: (gid) => {
+        const container = byId.get(gid);
+        if (!container) return false;
+        const { body } = getParts(container);
+        return body && body.classList ? !body.classList.contains("hidden") : !container.classList.contains("is-collapsed");
+      },
+      setOpen: (gid, open, persist = true) => {
+        const container = byId.get(gid);
+        if (container) applyGroupState(container, open, persist);
+      },
+      getSaved: () => ({ ...savedMap }),
+    };
+  }
+  // [SIDEBAR-GROUPS-END]
+
+  const sidebarGroupsCtrl = initSidebarGroups(document, window.localStorage);
+  void sidebarGroupsCtrl;
+
+  // 同步分组标题栏镜像状态摘要（如「战局核心控制」右侧空战/陆战状态）
+  (function initSidebarMirrorBadges() {
+    const mirrors = Array.from(document.querySelectorAll("#sidebar [data-mirror-badge]"));
+    for (const mirrorEl of mirrors) {
+      const targetId = mirrorEl.getAttribute("data-mirror-badge");
+      if (!targetId) continue;
+      const srcEl = document.getElementById(targetId);
+      if (!srcEl) continue;
+      const sync = () => {
+        mirrorEl.textContent = srcEl.textContent;
+        const colorCls = Array.from(srcEl.classList).find((c) => c.startsWith("badge-") && c !== "badge") || "badge-muted";
+        mirrorEl.className = `badge ${colorCls} sidebar-group-summary`;
+      };
+      sync();
+      if (typeof MutationObserver === "function") {
+        const mo = new MutationObserver(sync);
+        mo.observe(srcEl, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+      }
+    }
+  })();
 
   // ---- 多背景图片 & 多警告提示音媒体库（IndexedDB + localStorage 持久化） ----
   const CUSTOM_ASSETS_DB = "wt_tactical_custom_assets_v1";
@@ -4494,6 +4942,9 @@
     lastActiveTs: 0,
     matchSeq: 0,
     hudKills: 0,
+    hudHitsTaken: 0,
+    hudHitsDealt: 0,
+    peakCapLead: 0,
     hudResult: "",
     subModesUsed: [],
     mapName: "",
@@ -4686,6 +5137,9 @@
     matchStats.lastActiveTs = 0;
     matchStats.matchSeq = 0;
     matchStats.hudKills = 0;
+    matchStats.hudHitsTaken = 0;
+    matchStats.hudHitsDealt = 0;
+    matchStats.peakCapLead = 0;
     matchStats.hudResult = "";
     matchStats.subModesUsed = [];
     matchStats.mapName = "";
@@ -4747,6 +5201,11 @@
       matchStats.startTs = now;
       matchStats.lastActiveTs = now;
       matchStats.matchSeq = 0;
+      matchStats.hudKills = 0;
+      matchStats.hudHitsTaken = 0;
+      matchStats.hudHitsDealt = 0;
+      matchStats.peakCapLead = 0;
+      matchStats.hudResult = "";
       matchStats.distanceM = 0;
       matchStats.droneSec = 0;
       matchStats.droneCombatSec = 0;
@@ -4785,6 +5244,12 @@
       }
       if (typeof live.lifecycle.hud_kills === "number") {
         matchStats.hudKills = live.lifecycle.hud_kills;
+      }
+      if (typeof live.lifecycle.hud_hits_taken === "number") {
+        matchStats.hudHitsTaken = live.lifecycle.hud_hits_taken;
+      }
+      if (typeof live.lifecycle.hud_hits_dealt === "number") {
+        matchStats.hudHitsDealt = live.lifecycle.hud_hits_dealt;
       }
       if (live.lifecycle.hud_result) {
         matchStats.hudResult = live.lifecycle.hud_result;
@@ -4945,8 +5410,27 @@
         }
 
         let inCapZone = false;
+        let allyCaps = 0;
+        let enemyCaps = 0;
         for (const o of objs) {
           if (!o || o.role !== "capture_zone" || typeof o.x !== "number" || typeof o.y !== "number") continue;
+          let capR = 0;
+          let capB = 0;
+          if (Array.isArray(o.color) && o.color.length >= 3) {
+            capR = Number(o.color[0]) || 0;
+            capB = Number(o.color[2]) || 0;
+          } else {
+            const rawC = String(o.color || "").trim().toLowerCase();
+            if (rawC.startsWith("#") && rawC.length === 7) {
+              capR = parseInt(rawC.slice(1, 3), 16) || 0;
+              capB = parseInt(rawC.slice(5, 7), 16) || 0;
+            }
+          }
+          if (capB >= 150 && capB > capR + 35) {
+            allyCaps += 1;
+          } else if (capR >= 150 && capR > capB + 35) {
+            enemyCaps += 1;
+          }
           const dCapM = Math.hypot(player.x - o.x, player.y - o.y) * mapW;
           if (dCapM <= 100) {
             inCapZone = true;
@@ -4958,6 +5442,9 @@
             matchStats.capFlipNearby += 1;
           }
           matchStats.prevCapHostile[capKey] = hostileNow;
+        }
+        if (allyCaps >= 1 && allyCaps - enemyCaps > (matchStats.peakCapLead || 0)) {
+          matchStats.peakCapLead = allyCaps - enemyCaps;
         }
         if (inCapZone) {
           matchStats.capPresenceSec += frameDtSec;
@@ -5011,6 +5498,9 @@
       max_speed_kmh: matchStats.maxSpeed,
       self_deaths: matchStats.selfDeaths,
       hud_kills: matchStats.hudKills || 0,
+      hud_hits_taken: matchStats.hudHitsTaken || 0,
+      hud_hits_dealt: matchStats.hudHitsDealt || 0,
+      peak_cap_lead: matchStats.peakCapLead || 0,
       hud_deaths: matchStats.selfDeaths,
       hud_result: matchStats.hudResult || "",
       sub_modes_used: Array.isArray(matchStats.subModesUsed) ? matchStats.subModesUsed : [],
@@ -5436,21 +5926,42 @@
     }
 
     const pts = Array.isArray(rec?.track_points) ? rec.track_points : [];
-    if (showTrack && pts.length > 0) {
-      if (pts.length >= 2) {
-        for (let i = 1; i < pts.length; i++) {
-          const a = pts[i - 1];
-          const b = pts[i];
-          ctx.strokeStyle = b.sub_mode === "air" || b.sub_mode === "heli" ? "#38bdf8" : "#4ade80";
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.moveTo(a.x * size, a.y * size);
-          ctx.lineTo(b.x * size, b.y * size);
-          ctx.stroke();
+    const segs = window.WTTacticalEngine?.buildReplayTrackSegments
+      ? window.WTTacticalEngine.buildReplayTrackSegments(pts)
+      : (() => {
+          const valid = pts.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+          if (valid.length === 0) return [];
+          const out = [{ subMode: valid[0].sub_mode || "ground", points: [valid[0]] }];
+          for (let i = 1; i < valid.length; i++) {
+            const a = valid[i - 1];
+            const b = valid[i];
+            const dt = Math.abs((Number(b.t_sec) || 0) - (Number(a.t_sec) || 0));
+            const dist = Math.hypot(b.x - a.x, b.y - a.y);
+            if (b.segment_break || b.segmentBreak || (a.sub_mode || "ground") !== (b.sub_mode || "ground") || (dist > 0.12 && dt <= 15)) {
+              out.push({ subMode: b.sub_mode || "ground", points: [b] });
+            } else {
+              out[out.length - 1].points.push(b);
+            }
+          }
+          return out;
+        })();
+    const flatPts = segs.flatMap((s) => s.points);
+    if (showTrack && flatPts.length > 0) {
+      for (const seg of segs) {
+        if (!seg.points || seg.points.length < 2) continue;
+        ctx.strokeStyle = seg.subMode === "air" || seg.subMode === "heli" ? "#38bdf8" : "#4ade80";
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(seg.points[0].x * size, seg.points[0].y * size);
+        for (let i = 1; i < seg.points.length; i++) {
+          ctx.lineTo(seg.points[i].x * size, seg.points[i].y * size);
         }
+        ctx.stroke();
       }
-      const p0 = pts[0];
-      const pN = pts[pts.length - 1];
+      const p0 = flatPts[0];
+      const pN = flatPts[flatPts.length - 1];
       const drawEndpoint = (pt, col, lbl) => {
         const px = pt.x * size;
         const py = pt.y * size;

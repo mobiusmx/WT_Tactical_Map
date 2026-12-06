@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"wt-tactical-map/internal/crashlog"
@@ -149,12 +150,23 @@ func toFloat(v any) (float64, bool) {
 	}
 }
 
-func isHostileColor(obj map[string]any) bool {
+func isYellowPlayerColor(obj map[string]any) bool {
 	r, g, b, ok := parseRGB(obj)
 	if !ok {
 		return false
 	}
-	return (r >= 150 && r > b+50 && r > g+35) || (r >= 180 && g <= 145 && b <= 110)
+	return r >= 175 && g >= 135 && b <= 135 && float64(g) >= float64(r)*0.55
+}
+
+func isHostileColor(obj map[string]any) bool {
+	if isYellowPlayerColor(obj) {
+		return false
+	}
+	r, g, b, ok := parseRGB(obj)
+	if !ok {
+		return false
+	}
+	return (r >= 150 && r > b+50 && r > g+65 && g <= 135) || (r >= 180 && g <= 120 && b <= 110)
 }
 
 func isYellowPingColor(obj map[string]any) bool {
@@ -209,8 +221,14 @@ func containsAny(s string, subs []string) bool {
 	return false
 }
 
+func isAirMapObject(typeLow, iconLow string) bool {
+	return typeLow == "aircraft" ||
+		typeLow == "helicopter" ||
+		containsAny(iconLow, []string{"fighter", "bomber", "assault", "heli", "air", "uav", "drone"})
+}
+
 func classifyObject(obj map[string]any) map[string]any {
-	enriched := make(map[string]any, len(obj)+4)
+	enriched := make(map[string]any, len(obj)+6)
 	for k, v := range obj {
 		enriched[k] = v
 	}
@@ -222,6 +240,7 @@ func classifyObject(obj map[string]any) map[string]any {
 	_, okX := toFloat(obj["x"])
 	_, okY := toFloat(obj["y"])
 	hasXY := okX && okY
+	uavKind := ClassifyUAV("", enriched, nil)
 
 	role := "other"
 	switch {
@@ -249,6 +268,16 @@ func classifyObject(obj map[string]any) map[string]any {
 		}
 	case typeLow == "bombing_point" || typeLow == "defending_point":
 		role = "other"
+	case uavKind != UAVKindNone:
+		if isHostileColor(obj) {
+			role = "enemy"
+			enriched["scouted"] = blink > 0
+		} else {
+			role = "ally"
+			if isYellowPlayerColor(obj) {
+				enriched["is_own_uav"] = true
+			}
+		}
 	case containsAny(typeLow, []string{"scout", "spotted", "tracked_enemy"}) || containsAny(iconLow, []string{"scout", "spotted", "tracked_enemy"}):
 		role = "enemy"
 		enriched["scouted"] = true
@@ -258,6 +287,10 @@ func classifyObject(obj map[string]any) map[string]any {
 			enriched["scouted"] = blink > 0 || strings.Contains(iconLow, "scout") || strings.Contains(typeLow, "scout")
 		} else {
 			role = "ally"
+			if isAirMapObject(typeLow, iconLow) && isYellowPlayerColor(obj) {
+				uavKind = UAVKindRecon
+				enriched["is_own_uav"] = true
+			}
 		}
 	case hasXY && !containsAny(typeLow+" "+iconLow, []string{"ground", "naval", "ship", "base", "zone", "spawn", "mission", "convoy", "artillery", "bunker", "pillbox", "bridge", "aaa", "aa_"}) &&
 		(containsAny(typeLow, []string{"attention", "ping", "marker", "point", "squad", "waypoint", "target", "designator", "poi", "ccrp"}) ||
@@ -292,7 +325,7 @@ func classifyObject(obj map[string]any) map[string]any {
 	if gc := inferGroundClass(iconLow, typeLow); gc != "" {
 		enriched["ground_class"] = gc
 	}
-	if uavKind := ClassifyUAV("", enriched, nil); uavKind != UAVKindNone {
+	if uavKind != UAVKindNone {
 		enriched["is_uav"] = true
 		enriched["uav_kind"] = string(uavKind)
 		if uavKind == UAVKindRecon {
@@ -303,6 +336,72 @@ func classifyObject(obj map[string]any) map[string]any {
 	}
 	enriched["role"] = role
 	return enriched
+}
+
+func colorsNearRGB(a, b map[string]any, tol int) bool {
+	ar, ag, ab, okA := parseRGB(a)
+	br, bg, bb, okB := parseRGB(b)
+	if !okA || !okB {
+		return false
+	}
+	dr := ar - br
+	if dr < 0 {
+		dr = -dr
+	}
+	dg := ag - bg
+	if dg < 0 {
+		dg = -dg
+	}
+	db := ab - bb
+	if db < 0 {
+		db = -db
+	}
+	return dr <= tol && dg <= tol && db <= tol
+}
+
+func classifyObjects(rawObjs []map[string]any) []map[string]any {
+	objs := make([]map[string]any, 0, len(rawObjs))
+	var playerObj map[string]any
+	for _, raw := range rawObjs {
+		if raw == nil {
+			continue
+		}
+		o := classifyObject(raw)
+		objs = append(objs, o)
+		if r, _ := o["role"].(string); r == "player" && playerObj == nil {
+			playerObj = o
+		}
+	}
+	if playerObj != nil && isGroundMapObject(playerObj) {
+		for _, o := range objs {
+			if o == nil {
+				continue
+			}
+			role, _ := o["role"].(string)
+			if role != "ally" && role != "enemy" && role != "other" && role != "ping" {
+				continue
+			}
+			tLow := strings.ToLower(strings.TrimSpace(stringVal(o["type"])))
+			iLow := strings.ToLower(strings.TrimSpace(stringVal(o["icon"])))
+			isUAVObj, _ := o["is_uav"].(bool)
+			if !isAirMapObject(tLow, iLow) && !isUAVObj {
+				continue
+			}
+			if isHostileColor(o) {
+				continue
+			}
+			if colorsNearRGB(o, playerObj, 16) || isYellowPlayerColor(o) {
+				o["role"] = "ally"
+				delete(o, "scouted")
+				delete(o, "ping_kind")
+				o["is_uav"] = true
+				o["is_recon_uav"] = true
+				o["is_own_uav"] = true
+				o["uav_kind"] = string(UAVKindRecon)
+			}
+		}
+	}
+	return objs
 }
 
 func emptyTelemetry() map[string]any {
@@ -346,8 +445,14 @@ func emptyTelemetry() map[string]any {
 		"afterburner":             false,
 		"fuel_rem_sec":            nil,
 		"fuel_burn_kgps":          nil,
+		"fuel_low_tier":           0,
+		"fuel_alert_seq":          0,
 		"overheat_sec":            0,
 		"overheat_level":          "none",
+		"overheat_latched":        false,
+		"overheat_alert_seq":      0,
+		"airborne_armed":          false,
+		"approach_protected":      false,
 		"stall_risk":              false,
 		"overspeed_risk":          false,
 		"pullup_risk":             false,
@@ -501,6 +606,27 @@ func newNoProxyTransport() *http.Transport {
 	}
 }
 
+type liveFlightSnapshot struct {
+	active     bool
+	inMatch    bool
+	matchState MatchState
+	subMode    VehicleSubMode
+	isUAV      bool
+	telValid   bool
+	matchID    string
+}
+
+func cloneMapShallow(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	cp := make(map[string]any, len(src))
+	for k, v := range src {
+		cp[k] = v
+	}
+	return cp
+}
+
 type Client struct {
 	cfg         AppConfig
 	routeStore  *store.RouteStore
@@ -583,6 +709,7 @@ type Client struct {
 	offlineStore       *offlinedata.Store
 	cachedTerrainMatch *offlinedata.TerrainMatch
 	hub                *StateHub
+	liveSnap           atomic.Pointer[liveFlightSnapshot]
 	stateSeq           uint64
 	stateJSON          []byte
 	extraStateFn       func() map[string]any
@@ -643,9 +770,34 @@ func NewClient(cfg AppConfig, rs *store.RouteStore, mockMode bool) *Client {
 	}
 	c.mu.Lock()
 	c.state = c.standbyState()
+	c.updateLiveSnapLocked(false, false, MatchStandby, SubModeGround, false, false, "")
 	c.publishStateLocked()
 	c.mu.Unlock()
 	return c
+}
+
+func (c *Client) currentBaseURL() string {
+	c.proxyMu.RLock()
+	defer c.proxyMu.RUnlock()
+	return c.baseURL
+}
+
+func (c *Client) setBaseURL(base string) {
+	c.proxyMu.Lock()
+	c.baseURL = base
+	c.proxyMu.Unlock()
+}
+
+func (c *Client) updateLiveSnapLocked(active, inMatch bool, matchState MatchState, subMode VehicleSubMode, isUAV, telValid bool, matchID string) {
+	c.liveSnap.Store(&liveFlightSnapshot{
+		active:     active,
+		inMatch:    inMatch,
+		matchState: matchState,
+		subMode:    subMode,
+		isUAV:      isUAV,
+		telValid:   telValid,
+		matchID:    matchID,
+	})
 }
 
 func (c *Client) Hub() *StateHub {
@@ -663,6 +815,13 @@ func (c *Client) SetOfflineStore(s *offlinedata.Store) {
 	c.mu.Lock()
 	c.offlineStore = s
 	c.mu.Unlock()
+}
+
+func (c *Client) getOfflineStore() *offlinedata.Store {
+	c.mu.Lock()
+	s := c.offlineStore
+	c.mu.Unlock()
+	return s
 }
 
 func (c *Client) SetAirEnvelopeResolver(fn func(model string, ias, tas, mach, altM float64) any) {
@@ -742,57 +901,63 @@ func hasGroundBattleMarkers(objs []map[string]any) bool {
 	return false
 }
 
-func (c *Client) computeBombingGuidanceIfActive(tel, mi map[string]any, objs []map[string]any) *BombingGuidance {
-	if c.bombingCfgFn == nil || c.fsm.SubMode != SubModeAir || c.fsm.IsUAV || tel == nil {
+func computeBombingGuidanceWithDeps(
+	tel, mi map[string]any,
+	objs []map[string]any,
+	subMode VehicleSubMode,
+	isUAV bool,
+	matchID string,
+	bombingCfgFn func() BombingConfig,
+	offlineStore *offlinedata.Store,
+	bombing *BombingTracker,
+) *BombingGuidance {
+	if bombingCfgFn == nil || subMode != SubModeAir || isUAV || tel == nil {
 		return nil
 	}
 	if valid, _ := tel["valid"].(bool); !valid {
 		return nil
 	}
-	cfg := c.bombingCfgFn()
+	cfg := bombingCfgFn()
 	if !cfg.Enabled {
 		return nil
 	}
 	in := BombingEvalInput{
-		OfflineStore: c.offlineStore,
+		OfflineStore: offlineStore,
 		Config:       cfg,
 		Telemetry:    tel,
 		MapInfo:      mi,
 		Objects:      objs,
-		MatchID:      c.fsm.MatchID,
+		MatchID:      matchID,
 	}
-	if c.bombing != nil {
-		return c.bombing.Evaluate(in, time.Now())
+	if bombing != nil {
+		return bombing.Evaluate(in, time.Now())
 	}
 	return ComputeBombingGuidance(in)
 }
 
 func (c *Client) IsFixedWingFlightActive() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.state == nil || c.state["status"] != "active" {
+	if c == nil {
 		return false
 	}
-	if c.fsm.State != MatchActive || c.fsm.SubMode != SubModeAir || c.fsm.IsUAV {
-		return false
-	}
-	if tel, ok := c.state["telemetry"].(map[string]any); ok && tel != nil {
-		if v, okV := tel["valid"].(bool); okV {
-			return v
-		}
-	}
-	return false
+	snap := c.liveSnap.Load()
+	return snap != nil &&
+		snap.active &&
+		snap.matchState == MatchActive &&
+		snap.subMode == SubModeAir &&
+		!snap.isUAV &&
+		snap.telValid
 }
 
 func (c *Client) RecordBombRelease(key string, at time.Time) {
-	if c.bombing == nil {
+	if c == nil || c.bombing == nil {
 		return
 	}
 	if at.IsZero() {
 		at = time.Now()
 	}
 	c.mu.Lock()
-	if c.state == nil || c.state["status"] != "active" || c.fsm.SubMode != SubModeAir || c.fsm.IsUAV {
+	snap := c.liveSnap.Load()
+	if c.state == nil || c.state["status"] != "active" || snap == nil || snap.subMode != SubModeAir || snap.isUAV {
 		c.mu.Unlock()
 		return
 	}
@@ -803,12 +968,15 @@ func (c *Client) RecordBombRelease(key string, at time.Time) {
 	if c.bombingCfgFn != nil {
 		cfg = c.bombingCfgFn()
 	}
+	offlineStore := c.offlineStore
+	matchID := snap.matchID
 	c.bombing.RecordDrop(BombingEvalInput{
-		OfflineStore: c.offlineStore,
+		OfflineStore: offlineStore,
 		Config:       cfg,
 		Telemetry:    tel,
 		MapInfo:      mi,
 		Objects:      objs,
+		MatchID:      matchID,
 	}, key, at)
 	c.state["active_bombs"] = c.bombing.ActiveDropsSnapshot(at)
 	c.publishStateLocked()
@@ -817,7 +985,8 @@ func (c *Client) RecordBombRelease(key string, at time.Time) {
 
 func (c *Client) NotifyExtraStateChanged() {
 	c.mu.Lock()
-	if c.state != nil && c.state["status"] == "active" && c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV {
+	snap := c.liveSnap.Load()
+	if c.state != nil && c.state["status"] == "active" && snap != nil && snap.subMode == SubModeAir && !snap.isUAV {
 		if tel, ok := c.state["telemetry"].(map[string]any); ok {
 			if c.airEnvelopeFn != nil {
 				veh, _ := tel["vehicle_type"].(string)
@@ -829,7 +998,11 @@ func (c *Client) NotifyExtraStateChanged() {
 			}
 			mi, _ := c.state["map_info"].(map[string]any)
 			objs, _ := c.state["objects"].([]map[string]any)
-			c.state["bombing_guidance"] = c.computeBombingGuidanceIfActive(tel, mi, objs)
+			c.state["bombing_guidance"] = computeBombingGuidanceWithDeps(
+				tel, mi, objs,
+				snap.subMode, snap.isUAV, snap.matchID,
+				c.bombingCfgFn, c.offlineStore, c.bombing,
+			)
 			if c.bombing != nil {
 				c.state["active_bombs"] = c.bombing.ActiveDropsSnapshot(time.Now())
 			}
@@ -871,11 +1044,12 @@ func (c *Client) publishStateLocked() {
 }
 
 func (c *Client) RunProxySelfCheck() ProxyCheckStatus {
+	target := c.currentBaseURL()
 	if c.mockMode {
 		st := ProxyCheckStatus{
 			Status:         "ok",
 			ProxySuspected: false,
-			Target:         c.baseURL,
+			Target:         target,
 			CheckedAt:      float64(time.Now().UnixNano()) / 1e9,
 		}
 		c.proxyMu.Lock()
@@ -883,7 +1057,6 @@ func (c *Client) RunProxySelfCheck() ProxyCheckStatus {
 		c.proxyMu.Unlock()
 		return st
 	}
-	target := c.baseURL
 	if target == "" && len(c.candidates) > 0 {
 		target = c.candidates[0]
 	}
@@ -955,7 +1128,8 @@ func (c *Client) GetMapImage() ([]byte, string) {
 func (c *Client) RefreshMatch() {
 	c.mu.Lock()
 	sig := c.cachedSignature
-	mapInfo, _ := c.state["map_info"].(map[string]any)
+	mapInfoRaw, _ := c.state["map_info"].(map[string]any)
+	mapInfo := cloneMapShallow(mapInfoRaw)
 	status, _ := c.state["status"].(string)
 	var imgCopy []byte
 	if len(c.cachedImgBytes) > 0 {
@@ -994,10 +1168,11 @@ func (c *Client) markOK(name string) {
 	if name == "map_info" || name == "map_obj" {
 		c.proxyErrStreak = 0
 		c.proxyMu.Lock()
+		target := c.baseURL
 		if c.proxyCheck.ProxySuspected {
 			c.proxyCheck = ProxyCheckStatus{
 				Status:    "ok",
-				Target:    c.baseURL,
+				Target:    target,
 				CheckedAt: ts,
 			}
 		}
@@ -1198,7 +1373,7 @@ func (c *Client) standbyState() map[string]any {
 		"timestamp":      float64(now.UnixNano()) / 1e9,
 		"freshness":      c.freshness(),
 		"match":          c.matchInfo(),
-		"source_host":    c.baseURL,
+		"source_host":    c.currentBaseURL(),
 		"source_alert":   c.sourceAlert(),
 		"lifecycle":      c.fsm.Snapshot(now),
 		"hud_events": map[string]any{
@@ -1256,15 +1431,10 @@ func (c *Client) setStandby() {
 	if c.bombing != nil {
 		c.bombing.Reset()
 	}
-	// [SLICE-3E: INTEL TRACKER]
-	if c.resetObserver != nil {
-		c.resetObserver()
-	}
-	if c.offlineStore != nil {
-		c.offlineStore.UnloadTerrain()
-	}
 
 	c.mu.Lock()
+	resetObserver := c.resetObserver
+	offlineStore := c.offlineStore
 	c.cachedGeneration = nil
 	c.cachedImgBytes = nil
 	c.cachedSignature = ""
@@ -1279,14 +1449,24 @@ func (c *Client) setStandby() {
 	c.airImgSig = ""
 	c.mapImgCrop = FullMapCrop
 	c.state = c.standbyState()
+	c.updateLiveSnapLocked(false, false, MatchStandby, SubModeGround, false, false, "")
 	c.publishStateLocked()
 	c.mu.Unlock()
+
+	// [SLICE-3E: INTEL TRACKER]
+	if resetObserver != nil {
+		resetObserver()
+	}
+	if offlineStore != nil {
+		offlineStore.UnloadTerrain()
+	}
 }
 
 func (c *Client) pickHost() (string, error) {
 	now := time.Now()
-	if !c.hostOkAt.IsZero() && now.Sub(c.hostOkAt) < 30*time.Second && c.baseURL != "" {
-		return c.baseURL, nil
+	curBase := c.currentBaseURL()
+	if !c.hostOkAt.IsZero() && now.Sub(c.hostOkAt) < 30*time.Second && curBase != "" {
+		return curBase, nil
 	}
 	if now.Before(c.nextProbeAt) {
 		msg := c.hostError
@@ -1338,10 +1518,10 @@ func (c *Client) pickHost() (string, error) {
 		}
 
 		elapsedMs := time.Since(started).Milliseconds()
-		if base != c.baseURL {
+		if base != c.currentBaseURL() {
 			c.logThrottled("host:sw", fmt.Sprintf("[WT-8111] 已切换 8111 地址: %s", base), 5*time.Second)
 		}
-		c.baseURL = base
+		c.setBaseURL(base)
 		c.hostOkAt = time.Now()
 		c.hostError = ""
 		c.markHostOnline(base, elapsedMs)
@@ -1714,9 +1894,9 @@ func (c *Client) buildTelemetry(indicators, st map[string]any) map[string]any {
 		tel["aos_deg"] = math.Round(aosInd*10) / 10
 	}
 	applyFuelAndTempTelemetry(tel, indicators, st)
-	if c.offlineStore != nil {
+	if offlineStore := c.getOfflineStore(); offlineStore != nil {
 		if vehStr, ok := vehicleType.(string); ok && strings.TrimSpace(vehStr) != "" && !isPlaceholderVehicleType(vehStr) {
-			if spec, found := c.offlineStore.LookupAircraft(vehStr); found {
+			if spec, found := offlineStore.LookupAircraft(vehStr); found {
 				tel["aircraft_spec"] = spec
 			}
 		}
@@ -1749,7 +1929,6 @@ func maxFloatFromKeys(src map[string]any, keys []string) (float64, bool) {
 
 func applyFuelAndTempTelemetry(tel, indicators, st map[string]any) {
 	var fuelKg, fuelMaxKg, fuelPct any
-	fuelLow := false
 
 	var curFuel, maxFuel float64
 	hasCurFuel := false
@@ -1791,9 +1970,7 @@ func applyFuelAndTempTelemetry(tel, indicators, st map[string]any) {
 		} else if pct > 100 {
 			pct = 100
 		}
-		pctRounded := math.Round(pct*10) / 10
-		fuelPct = pctRounded
-		fuelLow = pctRounded <= 15.0
+		fuelPct = math.Round(pct*10) / 10
 	}
 
 	waterKeys := []string{"water temp, C", "water temp 1, C", "water temp 2, C", "water temp 3, C", "water temp 4, C"}
@@ -1824,27 +2001,14 @@ func applyFuelAndTempTelemetry(tel, indicators, st map[string]any) {
 		engineTempC = math.Round(engVal*10) / 10
 	}
 
-	overheat := false
-	if hasWater && waterVal >= 108.0 {
-		overheat = true
-	}
-	if hasOil && oilVal >= 110.0 {
-		overheat = true
-	}
-	if hasEng {
-		if (!hasWater && engVal >= 860.0) || (hasWater && engVal >= 250.0) {
-			overheat = true
-		}
-	}
-
 	tel["fuel_kg"] = fuelKg
 	tel["fuel_max_kg"] = fuelMaxKg
 	tel["fuel_pct"] = fuelPct
-	tel["fuel_low"] = fuelLow
+	tel["fuel_low"] = false
 	tel["water_temp_c"] = waterTempC
 	tel["oil_temp_c"] = oilTempC
 	tel["engine_temp_c"] = engineTempC
-	tel["engine_overheat"] = overheat
+	tel["engine_overheat"] = false
 }
 
 func mapInfoFingerprint(mi map[string]any) string {
@@ -1939,10 +2103,11 @@ func (c *Client) resolveMapAndTerrain(sig string, imgBytes []byte, mi map[string
 		}
 	}
 	var tm *offlinedata.TerrainMatch
-	if c.offlineStore != nil {
-		tm = c.offlineStore.MatchTerrainMap(mi, imgBytes)
+	if offlineStore := c.getOfflineStore(); offlineStore != nil {
+		tm = offlineStore.MatchTerrainMap(mi, imgBytes)
 		if tm != nil {
-			tm.HmapLoaded = c.offlineStore.EnsureTerrainLoaded(tm.LevelID)
+			tm.HmapLoaded = offlineStore.EnsureTerrainLoaded(tm.LevelID)
+			tm.CanopyLoaded = offlineStore.EnsureCanopyLoaded(tm.LevelID)
 			if mr.MatchedID == nil {
 				if mapsRaw, ok := cfg["maps"].(map[string]any); ok {
 					if _, exists := mapsRaw[tm.LevelID]; exists {
@@ -1953,7 +2118,7 @@ func (c *Client) resolveMapAndTerrain(sig string, imgBytes []byte, mi map[string
 				}
 			}
 		} else {
-			c.offlineStore.UnloadTerrain()
+			offlineStore.UnloadTerrain()
 		}
 	}
 	return mr, tm
@@ -1961,6 +2126,21 @@ func (c *Client) resolveMapAndTerrain(sig string, imgBytes []byte, mi map[string
 
 func (c *Client) pollOnce() bool {
 	now := time.Now()
+
+	c.mu.Lock()
+	offlineStore := c.offlineStore
+	airEnvelopeFn := c.airEnvelopeFn
+	bombingCfgFn := c.bombingCfgFn
+	flightCfgFn := c.flightCfgFn
+	frameObserver := c.frameObserver
+	resetObserver := c.resetObserver
+	c.mu.Unlock()
+
+	airHighRateTel := c.fsm.SubMode == SubModeAir && !c.fsm.IsUAV
+	telInterval := c.indicatorsInterval
+	if airHighRateTel && c.pollInterval > 0 && c.pollInterval < telInterval {
+		telInterval = c.pollInterval
+	}
 
 	needMapInfo := !now.Before(c.nextMapInfoAt)
 	needTel := !now.Before(c.nextIndicatorsAt)
@@ -2031,7 +2211,7 @@ func (c *Client) pollOnce() bool {
 				objsErr = c.fetchJSONFrom(base, "/map_obj.json", &objsRes)
 			}()
 			if needTel {
-				c.nextIndicatorsAt = now.Add(c.indicatorsInterval)
+				c.nextIndicatorsAt = now.Add(telInterval)
 				telRan = true
 				wg.Add(2)
 				go func() {
@@ -2139,12 +2319,12 @@ func (c *Client) pollOnce() bool {
 			if c.fsm.State == MatchActive || c.fsm.State == MatchGracePeriod {
 				c.danger.SyncSelfDeaths(now, c.fsm.MatchID, c.fsm.DeathEvents)
 				// [SLICE-3E: INTEL TRACKER]
-				if c.frameObserver != nil && hudPolled && hudRes != nil && len(hudRes.Damage) > 0 {
+				if frameObserver != nil && hudPolled && hudRes != nil && len(hudRes.Damage) > 0 {
 					latestSelfModel := ""
 					if n := len(c.fsm.DeathEvents); n > 0 {
 						latestSelfModel = c.fsm.DeathEvents[n-1].Model
 					}
-					c.frameObserver(FrameObservation{
+					frameObserver(FrameObservation{
 						Now:                  now,
 						MatchID:              c.fsm.MatchID,
 						InMatch:              true,
@@ -2173,6 +2353,11 @@ func (c *Client) pollOnce() bool {
 					}
 					c.state["proxy_check"] = c.GetProxyCheck()
 					c.state["tactical_danger"] = c.danger.Snapshot(now)
+					telValidSnap := false
+					if telMap, okTel := c.state["telemetry"].(map[string]any); okTel && telMap != nil {
+						telValidSnap, _ = telMap["valid"].(bool)
+					}
+					c.updateLiveSnapLocked(true, true, c.fsm.State, c.fsm.SubMode, c.fsm.IsUAV, telValidSnap, c.fsm.MatchID)
 					c.publishStateLocked()
 				}
 				c.mu.Unlock()
@@ -2247,18 +2432,13 @@ func (c *Client) pollOnce() bool {
 	}
 	c.mapObjLastHttpOK = rawObjsOK
 
-	objs := make([]map[string]any, 0, len(c.cachedRawObjects))
-	for _, o := range c.cachedRawObjects {
-		if o != nil {
-			objs = append(objs, classifyObject(o))
-		}
-	}
+	objs := classifyObjects(c.cachedRawObjects)
 
-	var telemetry map[string]any
+	var baseTel map[string]any
 	if c.mock != nil {
 		c.nextIndicatorsAt = time.Now().Add(c.indicatorsInterval)
-		telemetry = c.extractTelemetry()
-		c.cachedTelemetry = telemetry
+		baseTel = c.extractTelemetry()
+		c.cachedTelemetry = baseTel
 	} else if telRan {
 		if indErr != nil {
 			c.markError("indicators", indErr, "/indicators")
@@ -2275,15 +2455,18 @@ func (c *Client) pollOnce() bool {
 		} else {
 			c.telLastHttpOK = false
 		}
-		telemetry = c.buildTelemetry(c.cachedIndicators, c.cachedStateData)
-		c.cachedTelemetry = telemetry
+		baseTel = c.buildTelemetry(c.cachedIndicators, c.cachedStateData)
+		c.cachedTelemetry = baseTel
 	} else if !now.Before(c.nextIndicatorsAt) {
 		c.nextIndicatorsAt = time.Now().Add(c.indicatorsInterval)
-		telemetry = c.extractTelemetry()
-		c.cachedTelemetry = telemetry
+		baseTel = c.extractTelemetry()
+		c.cachedTelemetry = baseTel
 	} else {
-		telemetry = c.cachedTelemetry
+		baseTel = c.cachedTelemetry
 	}
+	// Always work on a per-frame shallow copy so c.cachedTelemetry and any previously
+	// published c.state["telemetry"] map are never mutated in-place across frames.
+	telemetry := cloneMapShallow(baseTel)
 
 	cfg := c.routeStore.Load()
 	matchKey := fmt.Sprintf("%s|%s|%.4f,%.4f,%.4f,%.4f", sig, infoKey, c.mapImgCrop[0], c.mapImgCrop[1], c.mapImgCrop[2], c.mapImgCrop[3])
@@ -2374,8 +2557,8 @@ func (c *Client) pollOnce() bool {
 			c.bombing.Reset()
 		}
 		// [SLICE-3E: INTEL TRACKER]
-		if c.resetObserver != nil {
-			c.resetObserver()
+		if resetObserver != nil {
+			resetObserver()
 		}
 		c.mu.Lock()
 		c.cachedImgBytes = nil
@@ -2437,15 +2620,20 @@ func (c *Client) pollOnce() bool {
 				acSpec = sp
 			}
 			var qFn func(worldX, worldZ float64) (float64, bool)
-			if c.offlineStore != nil && c.offlineStore.HasActiveTerrain() {
-				qFn = c.offlineStore.QueryElevation
+			if offlineStore != nil && offlineStore.HasActiveTerrain() {
+				qFn = offlineStore.QueryElevation
 			}
 			var fCfg FlightConfig
-			if c.flightCfgFn != nil {
-				fCfg = c.flightCfgFn()
+			if flightCfgFn != nil {
+				fCfg = flightCfgFn()
+			}
+			var qCanopyFn func(worldX, worldZ float64) (float64, bool)
+			if !fCfg.PullupCanopyDisabled && offlineStore != nil && offlineStore.HasActiveCanopy() {
+				qCanopyFn = offlineStore.QueryCanopyHeight
 			}
 			tCtx = &FlightTerrainContext{
 				QueryElevation:          qFn,
+				QueryCanopyHeight:       qCanopyFn,
 				MapInfo:                 mi,
 				Objects:                 objs,
 				NearestFriendlyAirfield: nearestFriendlyAF,
@@ -2460,7 +2648,7 @@ func (c *Client) pollOnce() bool {
 	dangerSnap := c.danger.Snapshot(now)
 
 	// [SLICE-3E: INTEL TRACKER]
-	if c.frameObserver != nil {
+	if frameObserver != nil {
 		var dmgItems []HudMsgItem
 		if hudPolled && hudRes != nil {
 			dmgItems = hudRes.Damage
@@ -2469,7 +2657,7 @@ func (c *Client) pollOnce() bool {
 		if n := len(c.fsm.DeathEvents); n > 0 {
 			latestSelfModel = c.fsm.DeathEvents[n-1].Model
 		}
-		c.frameObserver(FrameObservation{
+		frameObserver(FrameObservation{
 			Now:                  now,
 			MatchID:              c.fsm.MatchID,
 			InMatch:              true,
@@ -2500,21 +2688,30 @@ func (c *Client) pollOnce() bool {
 	isUAVEffective := c.fsm.IsUAV || telIsUAV
 
 	var airEnvelope any
-	if c.airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !isUAVEffective && telemetry != nil {
+	if airEnvelopeFn != nil && c.fsm.SubMode == SubModeAir && !isUAVEffective && telemetry != nil {
 		veh, _ := telemetry["vehicle_type"].(string)
 		ias, _ := toFloat(telemetry["ias_kmh"])
 		tas, _ := toFloat(telemetry["tas_kmh"])
 		mach, _ := toFloat(telemetry["mach"])
 		altM, _ := toFloat(telemetry["altitude_m"])
-		airEnvelope = c.airEnvelopeFn(veh, ias, tas, mach, altM)
+		airEnvelope = airEnvelopeFn(veh, ias, tas, mach, altM)
 	}
 	var bombingGuidance *BombingGuidance
 	if !isUAVEffective {
-		bombingGuidance = c.computeBombingGuidanceIfActive(telemetry, mi, objs)
+		bombingGuidance = computeBombingGuidanceWithDeps(
+			telemetry, mi, objs,
+			c.fsm.SubMode, c.fsm.IsUAV, c.fsm.MatchID,
+			bombingCfgFn, offlineStore, c.bombing,
+		)
 	}
 	var activeBombs []ActiveBombDrop
 	if c.bombing != nil && c.fsm.SubMode == SubModeAir && !isUAVEffective {
 		activeBombs = c.bombing.ActiveDropsSnapshot(now)
+	}
+
+	telValid := false
+	if telemetry != nil {
+		telValid, _ = telemetry["valid"].(bool)
 	}
 
 	c.mu.Lock()
@@ -2536,7 +2733,7 @@ func (c *Client) pollOnce() bool {
 		"timestamp":      float64(now.UnixNano()) / 1e9,
 		"freshness":      c.freshness(),
 		"match":          c.matchInfo(),
-		"source_host":    c.baseURL,
+		"source_host":    c.currentBaseURL(),
 		"source_alert":   c.sourceAlert(),
 		"lifecycle":      c.fsm.Snapshot(now),
 		"hud_events": map[string]any{
@@ -2556,6 +2753,7 @@ func (c *Client) pollOnce() bool {
 		"active_bombs":       activeBombs,
 		"terrain_map":        tm,
 	}
+	c.updateLiveSnapLocked(true, true, c.fsm.State, c.fsm.SubMode, c.fsm.IsUAV, telValid, c.fsm.MatchID)
 	c.publishStateLocked()
 	c.mu.Unlock()
 	return true

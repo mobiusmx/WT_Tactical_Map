@@ -1104,3 +1104,204 @@ func TestBombingLevelFlightVyJitterNoCountdownOscillation(t *testing.T) {
 		t.Fatalf("intentional dive must keep agile response: active=%v baseDrop=%.1f diveDrop=%.1f", activeSeen, baseDrop, diveDrop)
 	}
 }
+
+func TestBombingFullChainStrictlyBareTerrainIgnoresCanopy(t *testing.T) {
+	st := offlinedata.NewStore(t.TempDir())
+	meta := offlinedata.TerrainMapEntry{
+		LevelID:     "test_forest_bomb",
+		GridW:       2,
+		GridH:       2,
+		WorldMinX:   -10000,
+		WorldMinZ:   -10000,
+		WorldMaxX:   10000,
+		WorldMaxZ:   10000,
+		MinHM:       150.0,
+		MaxHM:       150.0,
+		WaterLevelM: 0.0,
+		CanopyW:     2,
+		CanopyH:     2,
+		CanopyScaleM: 0.25,
+	}
+	if !st.SetActiveTerrainGrid(meta, []uint16{0, 0, 0, 0}) {
+		t.Fatalf("SetActiveTerrainGrid failed")
+	}
+	mapInfo := map[string]any{
+		"map_min": []any{-10000.0, -10000.0},
+		"map_max": []any{10000.0, 10000.0},
+	}
+	tel := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   3200.0,
+		"tas_kmh":      1008.0,
+		"climb_mps":    0.0,
+		"heading_deg":  0.0,
+	}
+	objs := []map[string]any{
+		{"role": "player", "type": "aircraft", "x": 0.5, "y": 0.75},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.45},
+	}
+	lead280 := 280
+	in := BombingEvalInput{
+		OfflineStore: st,
+		Config:       BombingConfig{Enabled: true, SelectedBombID: "us_2000lb_mk_84_ldgp", ReleaseLeadMs: &lead280},
+		Telemetry:    tel,
+		MapInfo:      mapInfo,
+		Objects:      objs,
+	}
+
+	gBare := ComputeBombingGuidance(in)
+	if gBare == nil || !gBare.Valid || gBare.ElevSource != "terrain_3c" || gBare.TargetElevM != 150.0 {
+		t.Fatalf("expected valid bare terrain guidance at 150.0m, got %+v", gBare)
+	}
+
+	// Load 35m tall forest canopy (140 * 0.25m = 35m) everywhere
+	if !st.SetActiveCanopyGrid(meta, []uint8{140, 140, 140, 140}) {
+		t.Fatalf("SetActiveCanopyGrid failed")
+	}
+	gWithCanopy := ComputeBombingGuidance(in)
+	if gWithCanopy == nil || !gWithCanopy.Valid {
+		t.Fatalf("expected valid guidance with canopy loaded")
+	}
+	if gWithCanopy.TargetElevM != gBare.TargetElevM ||
+		gWithCanopy.DropRangeM != gBare.DropRangeM ||
+		gWithCanopy.ReleaseRangeM != gBare.ReleaseRangeM ||
+		*gWithCanopy.TimeToReleaseS != *gBare.TimeToReleaseS ||
+		*gWithCanopy.CCIPX != *gBare.CCIPX ||
+		*gWithCanopy.CCIPY != *gBare.CCIPY {
+		t.Fatalf("bombing guidance must strictly ignore canopy height: bare=%+v canopy=%+v", gBare, gWithCanopy)
+	}
+}
+
+func TestBombingReleaseLeadDirectionCCIPAndCCRP(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	mapInfo := map[string]any{
+		"map_min": []any{-32768.0, -32768.0},
+		"map_max": []any{32768.0, 32768.0},
+	}
+	objs := []map[string]any{
+		{"role": "player", "type": "aircraft", "x": 0.5, "y": 0.65},
+		{"role": "other", "type": "bombing_point", "color": "#FF2020", "x": 0.5, "y": 0.50}, // North
+	}
+	tel := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   5000.0,
+		"tas_kmh":      1080.0, // 300 m/s
+		"climb_mps":    0.0,
+		"heading_deg":  0.0, // North (-Y)
+	}
+
+	evalWithLead := func(lead int) *BombingGuidance {
+		return ComputeBombingGuidance(BombingEvalInput{
+			OfflineStore: st,
+			Config:       BombingConfig{Enabled: true, SelectedBombID: "us_2000lb_mk_84_ldgp", ReleaseLeadMs: &lead},
+			Telemetry:    tel,
+			MapInfo:      mapInfo,
+			Objects:      objs,
+		})
+	}
+
+	g0 := evalWithLead(0)
+	g280 := evalWithLead(280)
+	g600 := evalWithLead(600)
+	g950 := evalWithLead(950)
+
+	if g0 == nil || g280 == nil || g600 == nil || g950 == nil {
+		t.Fatalf("expected all guidance outputs non-nil")
+	}
+	if g280.ReleaseLeadMs != 280 || g600.ReleaseLeadMs != 600 || g950.ReleaseLeadMs != 800 {
+		t.Fatalf("unexpected clamped ReleaseLeadMs: 280->%d 600->%d 950->%d", g280.ReleaseLeadMs, g600.ReleaseLeadMs, g950.ReleaseLeadMs)
+	}
+	// Increasing lead MUST increase ReleaseRangeM, decrease TimeToReleaseS, and shift CCIP forward (smaller Y when heading North)
+	if !(g0.ReleaseRangeM < g280.ReleaseRangeM && g280.ReleaseRangeM < g600.ReleaseRangeM) {
+		t.Fatalf("ReleaseRangeM must increase with lead: 0=%.1f 280=%.1f 600=%.1f", g0.ReleaseRangeM, g280.ReleaseRangeM, g600.ReleaseRangeM)
+	}
+	if !(*g0.TimeToReleaseS > *g280.TimeToReleaseS && *g280.TimeToReleaseS > *g600.TimeToReleaseS) {
+		t.Fatalf("TimeToReleaseS must trigger earlier with larger lead: 0=%.2f 280=%.2f 600=%.2f", *g0.TimeToReleaseS, *g280.TimeToReleaseS, *g600.TimeToReleaseS)
+	}
+	if !(*g0.CCIPY > *g280.CCIPY && *g280.CCIPY > *g600.CCIPY) {
+		t.Fatalf("CCIPY (heading North) must move further ahead with larger lead: 0=%.5f 280=%.5f 600=%.5f", *g0.CCIPY, *g280.CCIPY, *g600.CCIPY)
+	}
+}
+
+func TestGroundCASFarRangeOutOfBoundsImmediateGuidance(t *testing.T) {
+	st := loadTestOfflineStore(t)
+	// Ground-scale 4km x 4km map [-2000, 2000]
+	groundMap := map[string]any{
+		"map_min": []any{-2000.0, -2000.0},
+		"map_max": []any{2000.0, 2000.0},
+	}
+	// Player spawned 9km South of target at (0, -9000) -> normalized (0.5, 2.75), OUTSIDE [0,1] bounds!
+	px, py, _ := offlinedata.WorldToNormalized(0, -9000, groundMap)
+	tx, ty := 0.5, 0.5 // world (0, 0)
+
+	// 1. Diving approach from 9km out (DropRange ~ 4.8km)
+	telDive := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   3000.0,
+		"tas_kmh":      1008.0, // 280 m/s
+		"climb_mps":    -40.0,
+		"heading_deg":  0.0, // North toward target
+	}
+	gDive := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config: BombingConfig{
+			Enabled:        true,
+			SelectedBombID: "us_500lb_mk_82_ldgp",
+			ManualTargetX:  &tx,
+			ManualTargetY:  &ty,
+		},
+		Telemetry: telDive,
+		MapInfo:   groundMap,
+		Objects: []map[string]any{
+			{"role": "player", "type": "aircraft", "x": px, "y": py},
+		},
+	})
+	if gDive == nil || !gDive.Valid {
+		t.Fatalf("expected valid bombing guidance for out-of-bounds ground CAS spawn, got %+v", gDive)
+	}
+	if gDive.DiveTooSteep {
+		t.Fatalf("expected far-range 9km CAS dive NOT to falsely trigger DiveTooSteep")
+	}
+	if gDive.DistToTargetM == nil || math.Abs(*gDive.DistToTargetM-9000.0) > 10.0 {
+		t.Fatalf("expected DistToTargetM ~9000m, got %v", gDive.DistToTargetM)
+	}
+	if gDive.HeadingErrorDeg == nil || gDive.DistToReleaseM == nil || gDive.TimeToReleaseS == nil {
+		t.Fatalf("expected immediate HeadingErrorDeg, DistToReleaseM, and TimeToReleaseS at 9km out: %+v", gDive)
+	}
+
+	// 2. Large off-axis angle (110 deg off target) -> still immediate persistent guidance!
+	telOffAxis := map[string]any{
+		"valid":        true,
+		"vehicle_type": "fa_18c_late",
+		"altitude_m":   3000.0,
+		"tas_kmh":      1008.0,
+		"climb_mps":    0.0,
+		"heading_deg":  110.0,
+	}
+	gOff := ComputeBombingGuidance(BombingEvalInput{
+		OfflineStore: st,
+		Config: BombingConfig{
+			Enabled:        true,
+			SelectedBombID: "us_500lb_mk_82_ldgp",
+			ManualTargetX:  &tx,
+			ManualTargetY:  &ty,
+		},
+		Telemetry: telOffAxis,
+		MapInfo:   groundMap,
+		Objects: []map[string]any{
+			{"role": "player", "type": "aircraft", "x": px, "y": py},
+		},
+	})
+	if gOff == nil || !gOff.Valid {
+		t.Fatalf("expected valid guidance for off-axis ground CAS, got %+v", gOff)
+	}
+	if gOff.HeadingErrorDeg == nil || math.Abs(*gOff.HeadingErrorDeg-(-110.0)) > 1.0 {
+		t.Fatalf("expected HeadingErrorDeg ~ -110 deg, got %v", gOff.HeadingErrorDeg)
+	}
+	if gOff.DistToReleaseM == nil || gOff.LateralZone != "red" {
+		t.Fatalf("expected DistToReleaseM populated and LateralZone=red, got dist=%v zone=%s", gOff.DistToReleaseM, gOff.LateralZone)
+	}
+}

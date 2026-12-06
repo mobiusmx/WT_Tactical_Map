@@ -1,15 +1,20 @@
 {
-  "schema_version": 1,
-  "generated_at": "2026-12-04T07:52:29.971414+00:00",
+  "schema_version": 2,
+  "generated_at": "2026-12-06T07:00:18.025699+00:00",
   "total_bins_scanned": 162,
   "total_exported": 162,
   "hm2_count": 94,
   "lmap_count": 68,
+  "canopy_ok_count": 162,
+  "canopy_forest_maps_count": 154,
+  "canopy_fallback_count": 0,
+  "total_canopy_gz_bytes": 1528883,
+  "total_canopy_gz_mb": 1.46,
   "failed_count": 0,
   "failures": [],
   "total_hmap_gz_bytes": 126718713,
   "total_hmap_gz_mb": 120.85,
-  "elapsed_sec": 32.96,
+  "elapsed_sec": 8.49,
   "disambiguation_0_4096": {
     "group_size": 31,
     "with_minimap_dhash": 31,
@@ -61,7 +66,16 @@
       ],
       "minimap_dhash": "1153b2306475f8e2",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "1153b2306475f8e2"
+      "air_minimap_dhash": "1153b2306475f8e2",
+      "canopy_file": "air_afghan.canopy.gz",
+      "canopy_file_size_bytes": 13039,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 7.0,
+      "canopy_mean_forest_m": 7.0,
+      "canopy_forest_pct": 22.71,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_africa_desert",
@@ -99,7 +113,16 @@
       "gridZero": null,
       "minimap_dhash": "c0e0e28e0c9a5263",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "c0e0e28e0c9a5263"
+      "air_minimap_dhash": "c0e0e28e0c9a5263",
+      "canopy_file": "air_africa_desert.canopy.gz",
+      "canopy_file_size_bytes": 321,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 12.84,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_archipelago",
@@ -134,7 +157,16 @@
       "gridZero": null,
       "minimap_dhash": "98184e4851428129",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "98184e4851428129"
+      "air_minimap_dhash": "98184e4851428129",
+      "canopy_file": "air_archipelago.canopy.gz",
+      "canopy_file_size_bytes": 29102,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.5,
+      "canopy_mean_forest_m": 15.54,
+      "canopy_forest_pct": 62.45,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_denmark",
@@ -175,7 +207,16 @@
       ],
       "minimap_dhash": "48510745bc1a0a8f",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "48510745bc1a0a8f"
+      "air_minimap_dhash": "48510745bc1a0a8f",
+      "canopy_file": "air_denmark.canopy.gz",
+      "canopy_file_size_bytes": 19308,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.5,
+      "canopy_mean_forest_m": 19.18,
+      "canopy_forest_pct": 43.46,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_equatorial_island",
@@ -213,7 +254,16 @@
       "gridZero": null,
       "minimap_dhash": "7170f0b0f0300480",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "7170f0b0f0300480"
+      "air_minimap_dhash": "7170f0b0f0300480",
+      "canopy_file": "air_equatorial_island.canopy.gz",
+      "canopy_file_size_bytes": 289,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "air_falklands",
@@ -248,7 +298,16 @@
       "gridZero": null,
       "minimap_dhash": "4013e4e4ecd8b208",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "4013e4e4ecd8b208"
+      "air_minimap_dhash": "4013e4e4ecd8b208",
+      "canopy_file": "air_falklands.canopy.gz",
+      "canopy_file_size_bytes": 9005,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.0,
+      "canopy_mean_forest_m": 3.51,
+      "canopy_forest_pct": 11.33,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_grand_canyon",
@@ -286,7 +345,16 @@
       "gridZero": null,
       "minimap_dhash": "b41abe0f45a0b899",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "b41abe0f45a0b899"
+      "air_minimap_dhash": "b41abe0f45a0b899",
+      "canopy_file": "air_grand_canyon.canopy.gz",
+      "canopy_file_size_bytes": 23652,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 36.0,
+      "canopy_mean_forest_m": 34.57,
+      "canopy_forest_pct": 87.61,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_israel",
@@ -321,7 +389,16 @@
       "gridZero": null,
       "minimap_dhash": "9e5d5fbf367676cf",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "9e5d5fbf367676cf"
+      "air_minimap_dhash": "9e5d5fbf367676cf",
+      "canopy_file": "air_israel.canopy.gz",
+      "canopy_file_size_bytes": 11848,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 48.0,
+      "canopy_mean_forest_m": 30.82,
+      "canopy_forest_pct": 27.35,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_kamchatka",
@@ -359,7 +436,16 @@
       "gridZero": null,
       "minimap_dhash": "e58c0a12b7e266e4",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "e58c0a12b7e266e4"
+      "air_minimap_dhash": "e58c0a12b7e266e4",
+      "canopy_file": "air_kamchatka.canopy.gz",
+      "canopy_file_size_bytes": 50281,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 26.75,
+      "canopy_mean_forest_m": 11.86,
+      "canopy_forest_pct": 85.56,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_ladoga",
@@ -397,7 +483,16 @@
       "gridZero": null,
       "minimap_dhash": "978f86166baeac4d",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "978f86166baeac4d"
+      "air_minimap_dhash": "978f86166baeac4d",
+      "canopy_file": "air_ladoga.canopy.gz",
+      "canopy_file_size_bytes": 36352,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 35.75,
+      "canopy_mean_forest_m": 27.94,
+      "canopy_forest_pct": 24.29,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_mysterious_valley",
@@ -432,7 +527,16 @@
       "gridZero": null,
       "minimap_dhash": "03cb6d24246dc494",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "03cb6d24246dc494"
+      "air_minimap_dhash": "03cb6d24246dc494",
+      "canopy_file": "air_mysterious_valley.canopy.gz",
+      "canopy_file_size_bytes": 50906,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 35.5,
+      "canopy_mean_forest_m": 33.63,
+      "canopy_forest_pct": 75.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_normandy",
@@ -470,7 +574,16 @@
       "gridZero": null,
       "minimap_dhash": "d9a2068c831f3098",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "d9a2068c831f3098"
+      "air_minimap_dhash": "d9a2068c831f3098",
+      "canopy_file": "air_normandy.canopy.gz",
+      "canopy_file_size_bytes": 9853,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 31.5,
+      "canopy_mean_forest_m": 21.73,
+      "canopy_forest_pct": 48.51,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_pyrenees",
@@ -508,7 +621,16 @@
       "gridZero": null,
       "minimap_dhash": "959ea22a3cd422ad",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "959ea22a3cd422ad"
+      "air_minimap_dhash": "959ea22a3cd422ad",
+      "canopy_file": "air_pyrenees.canopy.gz",
+      "canopy_file_size_bytes": 31432,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.25,
+      "canopy_mean_forest_m": 15.35,
+      "canopy_forest_pct": 98.8,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_race_phiphi_islands",
@@ -546,7 +668,16 @@
       "gridZero": null,
       "minimap_dhash": "2ce1d2d660e8bc94",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "2ce1d2d660e8bc94"
+      "air_minimap_dhash": "2ce1d2d660e8bc94",
+      "canopy_file": "air_race_phiphi_islands.canopy.gz",
+      "canopy_file_size_bytes": 9738,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 41.75,
+      "canopy_mean_forest_m": 20.09,
+      "canopy_forest_pct": 36.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_skyscraper_city",
@@ -584,7 +715,16 @@
       "gridZero": null,
       "minimap_dhash": "4657161a1d2d3696",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "4657161a1d2d3696"
+      "air_minimap_dhash": "4657161a1d2d3696",
+      "canopy_file": "air_skyscraper_city.canopy.gz",
+      "canopy_file_size_bytes": 17449,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 20.88,
+      "canopy_forest_pct": 41.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_smolensk",
@@ -625,7 +765,16 @@
       ],
       "minimap_dhash": "b931b93963f39697",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "b931b93963f39697"
+      "air_minimap_dhash": "b931b93963f39697",
+      "canopy_file": "air_smolensk.canopy.gz",
+      "canopy_file_size_bytes": 8300,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.25,
+      "canopy_mean_forest_m": 21.25,
+      "canopy_forest_pct": 96.48,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_south_eastern_city",
@@ -663,7 +812,16 @@
       "gridZero": null,
       "minimap_dhash": "a5cc6597c9f9f1c3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "a5cc6597c9f9f1c3"
+      "air_minimap_dhash": "a5cc6597c9f9f1c3",
+      "canopy_file": "air_south_eastern_city.canopy.gz",
+      "canopy_file_size_bytes": 6888,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.5,
+      "canopy_mean_forest_m": 17.73,
+      "canopy_forest_pct": 5.77,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_southeastern_cliffs",
@@ -701,7 +859,16 @@
       "gridZero": null,
       "minimap_dhash": "64b2194965619a08",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "64b2194965619a08"
+      "air_minimap_dhash": "64b2194965619a08",
+      "canopy_file": "air_southeastern_cliffs.canopy.gz",
+      "canopy_file_size_bytes": 30917,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 31.0,
+      "canopy_mean_forest_m": 29.37,
+      "canopy_forest_pct": 30.14,
+      "canopy_status": "ok"
     },
     {
       "level_id": "air_vietnam",
@@ -742,7 +909,16 @@
       ],
       "minimap_dhash": "c4d42b7b7870b193",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "c4d42b7b7870b193"
+      "air_minimap_dhash": "c4d42b7b7870b193",
+      "canopy_file": "air_vietnam.canopy.gz",
+      "canopy_file_size_bytes": 57335,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.75,
+      "canopy_mean_forest_m": 18.73,
+      "canopy_forest_pct": 73.35,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_africa_canyon",
@@ -780,7 +956,16 @@
       "gridZero": null,
       "minimap_dhash": "c848141888d44c24",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "c848141888d44c24"
+      "air_minimap_dhash": "c848141888d44c24",
+      "canopy_file": "arcade_africa_canyon.canopy.gz",
+      "canopy_file_size_bytes": 6261,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.0,
+      "canopy_mean_forest_m": 27.0,
+      "canopy_forest_pct": 69.31,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_africa_seashore",
@@ -818,7 +1003,16 @@
       "gridZero": null,
       "minimap_dhash": "7264f6f6f66eea93",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "7264f6f6f66eea93"
+      "air_minimap_dhash": "7264f6f6f66eea93",
+      "canopy_file": "arcade_africa_seashore.canopy.gz",
+      "canopy_file_size_bytes": 2826,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 9.25,
+      "canopy_mean_forest_m": 7.55,
+      "canopy_forest_pct": 4.72,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_alps",
@@ -856,7 +1050,16 @@
       "gridZero": null,
       "minimap_dhash": "e726ae9ececf1d99",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "e726ae9ececf1d99"
+      "air_minimap_dhash": "e726ae9ececf1d99",
+      "canopy_file": "arcade_alps.canopy.gz",
+      "canopy_file_size_bytes": 10475,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 34.25,
+      "canopy_mean_forest_m": 32.85,
+      "canopy_forest_pct": 53.49,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_asia_4roads",
@@ -894,7 +1097,16 @@
       "gridZero": null,
       "minimap_dhash": "361b0fcd03861793",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "361b0fcd03861793"
+      "air_minimap_dhash": "361b0fcd03861793",
+      "canopy_file": "arcade_asia_4roads.canopy.gz",
+      "canopy_file_size_bytes": 10075,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 22.75,
+      "canopy_forest_pct": 42.29,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_canyon_snow",
@@ -932,7 +1144,16 @@
       "gridZero": null,
       "minimap_dhash": "3e362f074727030d",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "3e362f074727030d"
+      "air_minimap_dhash": "3e362f074727030d",
+      "canopy_file": "arcade_canyon_snow.canopy.gz",
+      "canopy_file_size_bytes": 7653,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 8.0,
+      "canopy_mean_forest_m": 5.15,
+      "canopy_forest_pct": 32.1,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_ireland",
@@ -970,7 +1191,16 @@
       "gridZero": null,
       "minimap_dhash": "88e82c14b4b9088a",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "88e82c14b4b9088a"
+      "air_minimap_dhash": "88e82c14b4b9088a",
+      "canopy_file": "arcade_ireland.canopy.gz",
+      "canopy_file_size_bytes": 8424,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 23.91,
+      "canopy_forest_pct": 53.23,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_mediterranean",
@@ -1008,7 +1238,16 @@
       "gridZero": null,
       "minimap_dhash": "e8208a84d4143082",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "e8208a84d4143082"
+      "air_minimap_dhash": "e8208a84d4143082",
+      "canopy_file": "arcade_mediterranean.canopy.gz",
+      "canopy_file_size_bytes": 9263,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 27.03,
+      "canopy_forest_pct": 75.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_norway_fjords",
@@ -1046,7 +1285,16 @@
       "gridZero": null,
       "minimap_dhash": "18a84249dc3c18d9",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "18a84249dc3c18d9"
+      "air_minimap_dhash": "18a84249dc3c18d9",
+      "canopy_file": "arcade_norway_fjords.canopy.gz",
+      "canopy_file_size_bytes": 8344,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.25,
+      "canopy_mean_forest_m": 28.57,
+      "canopy_forest_pct": 30.67,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_norway_green",
@@ -1084,7 +1332,16 @@
       "gridZero": null,
       "minimap_dhash": "641b536b27970d2d",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "641b536b27970d2d"
+      "air_minimap_dhash": "641b536b27970d2d",
+      "canopy_file": "arcade_norway_green.canopy.gz",
+      "canopy_file_size_bytes": 7378,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.75,
+      "canopy_mean_forest_m": 20.63,
+      "canopy_forest_pct": 34.09,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_norway_plain",
@@ -1122,7 +1379,16 @@
       "gridZero": null,
       "minimap_dhash": "ea20a9ef5b372929",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "ea20a9ef5b372929"
+      "air_minimap_dhash": "ea20a9ef5b372929",
+      "canopy_file": "arcade_norway_plain.canopy.gz",
+      "canopy_file_size_bytes": 7597,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 19.45,
+      "canopy_forest_pct": 44.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_phiphi_crater",
@@ -1160,7 +1426,16 @@
       "gridZero": null,
       "minimap_dhash": "a99494b2a6c66834",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "a99494b2a6c66834"
+      "air_minimap_dhash": "a99494b2a6c66834",
+      "canopy_file": "arcade_phiphi_crater.canopy.gz",
+      "canopy_file_size_bytes": 4514,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.75,
+      "canopy_mean_forest_m": 23.51,
+      "canopy_forest_pct": 12.97,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_phiphi_crater_rocks",
@@ -1198,7 +1473,16 @@
       "gridZero": null,
       "minimap_dhash": "d0928a8af0f030d1",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "d0928a8af0f030d1"
+      "air_minimap_dhash": "d0928a8af0f030d1",
+      "canopy_file": "arcade_phiphi_crater_rocks.canopy.gz",
+      "canopy_file_size_bytes": 5433,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 16.5,
+      "canopy_mean_forest_m": 12.09,
+      "canopy_forest_pct": 10.87,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_rice_terraces",
@@ -1236,7 +1520,16 @@
       "gridZero": null,
       "minimap_dhash": "72d3e3e3c380c985",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "72d3e3e3c380c985"
+      "air_minimap_dhash": "72d3e3e3c380c985",
+      "canopy_file": "arcade_rice_terraces.canopy.gz",
+      "canopy_file_size_bytes": 5658,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.25,
+      "canopy_mean_forest_m": 29.25,
+      "canopy_forest_pct": 13.02,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_snow_rocks",
@@ -1274,7 +1567,16 @@
       "gridZero": null,
       "minimap_dhash": "b7a703014940d38b",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "b7a703014940d38b"
+      "air_minimap_dhash": "b7a703014940d38b",
+      "canopy_file": "arcade_snow_rocks.canopy.gz",
+      "canopy_file_size_bytes": 887,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 36.5,
+      "canopy_mean_forest_m": 36.5,
+      "canopy_forest_pct": 4.68,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_tabletop_mountain",
@@ -1312,7 +1614,16 @@
       "gridZero": null,
       "minimap_dhash": "70f0e0e8f87c3e0a",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "70f0e0e8f87c3e0a"
+      "air_minimap_dhash": "70f0e0e8f87c3e0a",
+      "canopy_file": "arcade_tabletop_mountain.canopy.gz",
+      "canopy_file_size_bytes": 6846,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.25,
+      "canopy_mean_forest_m": 15.17,
+      "canopy_forest_pct": 4.8,
+      "canopy_status": "ok"
     },
     {
       "level_id": "arcade_zhang_park",
@@ -1350,7 +1661,16 @@
       "gridZero": null,
       "minimap_dhash": "bb9a66c749ad23d3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "bb9a66c749ad23d3"
+      "air_minimap_dhash": "bb9a66c749ad23d3",
+      "canopy_file": "arcade_zhang_park.canopy.gz",
+      "canopy_file_size_bytes": 8070,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.0,
+      "canopy_mean_forest_m": 18.35,
+      "canopy_forest_pct": 87.6,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_abandoned_factory",
@@ -1400,7 +1720,16 @@
       "gridZero": null,
       "minimap_dhash": "9eb2d594b494d962",
       "tank_minimap_dhash": "9eb2d594b494d962",
-      "air_minimap_dhash": "fa52d27999a5e46a"
+      "air_minimap_dhash": "fa52d27999a5e46a",
+      "canopy_file": "avg_abandoned_factory.canopy.gz",
+      "canopy_file_size_bytes": 1768,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 28.25,
+      "canopy_mean_forest_m": 23.36,
+      "canopy_forest_pct": 57.19,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_abandoned_town",
@@ -1450,7 +1779,16 @@
       ],
       "minimap_dhash": "889418389ccd8632",
       "tank_minimap_dhash": "889418389ccd8632",
-      "air_minimap_dhash": "eef659191b834a04"
+      "air_minimap_dhash": "eef659191b834a04",
+      "canopy_file": "avg_abandoned_town.canopy.gz",
+      "canopy_file_size_bytes": 4680,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 37.25,
+      "canopy_mean_forest_m": 35.55,
+      "canopy_forest_pct": 90.06,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_africa_desert",
@@ -1500,7 +1838,16 @@
       "gridZero": null,
       "minimap_dhash": "725411094444504a",
       "tank_minimap_dhash": "725411094444504a",
-      "air_minimap_dhash": "c0e0e28e0c9a5263"
+      "air_minimap_dhash": "c0e0e28e0c9a5263",
+      "canopy_file": "avg_africa_desert.canopy.gz",
+      "canopy_file_size_bytes": 96,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "avg_alaska_town",
@@ -1550,7 +1897,16 @@
       "gridZero": null,
       "minimap_dhash": "18ace4f0f0d0b828",
       "tank_minimap_dhash": "18ace4f0f0d0b828",
-      "air_minimap_dhash": "a7d333272c9896a4"
+      "air_minimap_dhash": "a7d333272c9896a4",
+      "canopy_file": "avg_alaska_town.canopy.gz",
+      "canopy_file_size_bytes": 4426,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.0,
+      "canopy_mean_forest_m": 18.56,
+      "canopy_forest_pct": 63.15,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_american_valley",
@@ -1600,7 +1956,16 @@
       "gridZero": null,
       "minimap_dhash": "f0c6e4ce8e9ae474",
       "tank_minimap_dhash": "f0c6e4ce8e9ae474",
-      "air_minimap_dhash": "f8da90b43444e4b2"
+      "air_minimap_dhash": "f8da90b43444e4b2",
+      "canopy_file": "avg_american_valley.canopy.gz",
+      "canopy_file_size_bytes": 1697,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.0,
+      "canopy_mean_forest_m": 2.68,
+      "canopy_forest_pct": 19.22,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_aral_sea",
@@ -1647,7 +2012,16 @@
       "gridZero": null,
       "minimap_dhash": "2252e69c9e969a16",
       "tank_minimap_dhash": "2252e69c9e969a16",
-      "air_minimap_dhash": "14c0494486064040"
+      "air_minimap_dhash": "14c0494486064040",
+      "canopy_file": "avg_aral_sea.canopy.gz",
+      "canopy_file_size_bytes": 4803,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 7.25,
+      "canopy_mean_forest_m": 2.49,
+      "canopy_forest_pct": 70.68,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_arctic",
@@ -1697,7 +2071,16 @@
       "gridZero": null,
       "minimap_dhash": "694970903830da8b",
       "tank_minimap_dhash": "694970903830da8b",
-      "air_minimap_dhash": "8c10845053855151"
+      "air_minimap_dhash": "8c10845053855151",
+      "canopy_file": "avg_arctic.canopy.gz",
+      "canopy_file_size_bytes": 96,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "avg_ardennes",
@@ -1744,7 +2127,16 @@
       "gridZero": null,
       "minimap_dhash": "54c68220c7c2da82",
       "tank_minimap_dhash": "54c68220c7c2da82",
-      "air_minimap_dhash": "53165861a0053507"
+      "air_minimap_dhash": "53165861a0053507",
+      "canopy_file": "avg_ardennes.canopy.gz",
+      "canopy_file_size_bytes": 8176,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 34.75,
+      "canopy_mean_forest_m": 16.7,
+      "canopy_forest_pct": 30.99,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_ardennes_snow",
@@ -1791,7 +2183,16 @@
       "gridZero": null,
       "minimap_dhash": "10d23233d1a63232",
       "tank_minimap_dhash": "10d23233d1a63232",
-      "air_minimap_dhash": "5316786380253507"
+      "air_minimap_dhash": "5316786380253507",
+      "canopy_file": "avg_ardennes_snow.canopy.gz",
+      "canopy_file_size_bytes": 8254,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 35.0,
+      "canopy_mean_forest_m": 14.36,
+      "canopy_forest_pct": 31.19,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_berlin",
@@ -1841,7 +2242,16 @@
       "gridZero": null,
       "minimap_dhash": "5363cd994d242494",
       "tank_minimap_dhash": "5363cd994d242494",
-      "air_minimap_dhash": "bf7faee3ab2029ab"
+      "air_minimap_dhash": "bf7faee3ab2029ab",
+      "canopy_file": "avg_berlin.canopy.gz",
+      "canopy_file_size_bytes": 2241,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 19.25,
+      "canopy_mean_forest_m": 18.15,
+      "canopy_forest_pct": 85.21,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_breslau",
@@ -1891,7 +2301,16 @@
       "gridZero": null,
       "minimap_dhash": "295b74e4787c1848",
       "tank_minimap_dhash": "295b74e4787c1848",
-      "air_minimap_dhash": "e4d8090c0d86161b"
+      "air_minimap_dhash": "e4d8090c0d86161b",
+      "canopy_file": "avg_breslau.canopy.gz",
+      "canopy_file_size_bytes": 2787,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.0,
+      "canopy_mean_forest_m": 20.93,
+      "canopy_forest_pct": 89.02,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_container_port",
@@ -1938,7 +2357,16 @@
       "gridZero": null,
       "minimap_dhash": "15e3c8e46168f030",
       "tank_minimap_dhash": "15e3c8e46168f030",
-      "air_minimap_dhash": "0909a169a048c89c"
+      "air_minimap_dhash": "0909a169a048c89c",
+      "canopy_file": "avg_container_port.canopy.gz",
+      "canopy_file_size_bytes": 4463,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 22.67,
+      "canopy_forest_pct": 28.93,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_eastern_europe",
@@ -1988,7 +2416,16 @@
       "gridZero": null,
       "minimap_dhash": "d7d3a72727cead53",
       "tank_minimap_dhash": "d7d3a72727cead53",
-      "air_minimap_dhash": "e0f03878ccbf7e3f"
+      "air_minimap_dhash": "e0f03878ccbf7e3f",
+      "canopy_file": "avg_eastern_europe.canopy.gz",
+      "canopy_file_size_bytes": 4505,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 32.25,
+      "canopy_mean_forest_m": 19.63,
+      "canopy_forest_pct": 95.51,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_egypt_sinai",
@@ -2029,7 +2466,16 @@
       "gridZero": null,
       "minimap_dhash": "0211d81414102904",
       "tank_minimap_dhash": "0211d81414102904",
-      "air_minimap_dhash": "c24daced2d37361b"
+      "air_minimap_dhash": "c24daced2d37361b",
+      "canopy_file": "avg_egypt_sinai.canopy.gz",
+      "canopy_file_size_bytes": 2262,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.0,
+      "canopy_mean_forest_m": 6.86,
+      "canopy_forest_pct": 95.77,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_european_fortress",
@@ -2076,7 +2522,16 @@
       "gridZero": null,
       "minimap_dhash": "e5e763c2d3d3e2e2",
       "tank_minimap_dhash": "e5e763c2d3d3e2e2",
-      "air_minimap_dhash": "c6939acd4d4c9031"
+      "air_minimap_dhash": "c6939acd4d4c9031",
+      "canopy_file": "avg_european_fortress.canopy.gz",
+      "canopy_file_size_bytes": 6230,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 32.0,
+      "canopy_mean_forest_m": 21.08,
+      "canopy_forest_pct": 87.88,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_falklands",
@@ -2126,7 +2581,16 @@
       "gridZero": null,
       "minimap_dhash": "9dce8de5e56070f4",
       "tank_minimap_dhash": "9dce8de5e56070f4",
-      "air_minimap_dhash": "312308072b4ac64c"
+      "air_minimap_dhash": "312308072b4ac64c",
+      "canopy_file": "avg_falklands.canopy.gz",
+      "canopy_file_size_bytes": 1890,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 3.5,
+      "canopy_mean_forest_m": 3.5,
+      "canopy_forest_pct": 28.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_finland",
@@ -2173,7 +2637,16 @@
       "gridZero": null,
       "minimap_dhash": "0954f0f0f1f77def",
       "tank_minimap_dhash": "0954f0f0f1f77def",
-      "air_minimap_dhash": "a498ebc52664662b"
+      "air_minimap_dhash": "a498ebc52664662b",
+      "canopy_file": "avg_finland.canopy.gz",
+      "canopy_file_size_bytes": 7232,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 31.75,
+      "canopy_mean_forest_m": 15.99,
+      "canopy_forest_pct": 10.13,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_football_field",
@@ -2220,7 +2693,16 @@
       "gridZero": null,
       "minimap_dhash": "f0f8e8d0d0d8e8f0",
       "tank_minimap_dhash": "f0f8e8d0d0d8e8f0",
-      "air_minimap_dhash": "f0f8e8d0d0d8e8f0"
+      "air_minimap_dhash": "f0f8e8d0d0d8e8f0",
+      "canopy_file": "avg_football_field.canopy.gz",
+      "canopy_file_size_bytes": 1056,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 22.18,
+      "canopy_forest_pct": 95.32,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_fulda",
@@ -2270,7 +2752,16 @@
       "gridZero": null,
       "minimap_dhash": "f8dab8b1f1e28585",
       "tank_minimap_dhash": "f8dab8b1f1e28585",
-      "air_minimap_dhash": "1335646e52723234"
+      "air_minimap_dhash": "1335646e52723234",
+      "canopy_file": "avg_fulda.canopy.gz",
+      "canopy_file_size_bytes": 4724,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 34.25,
+      "canopy_mean_forest_m": 33.06,
+      "canopy_forest_pct": 94.08,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_greece",
@@ -2320,7 +2811,16 @@
       "gridZero": null,
       "minimap_dhash": "d8c9d1e2e4514992",
       "tank_minimap_dhash": "d8c9d1e2e4514992",
-      "air_minimap_dhash": "0c9830bc9c4e9692"
+      "air_minimap_dhash": "0c9830bc9c4e9692",
+      "canopy_file": "avg_greece.canopy.gz",
+      "canopy_file_size_bytes": 4099,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 21.11,
+      "canopy_forest_pct": 58.04,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_guadalcanal",
@@ -2370,7 +2870,16 @@
       "gridZero": null,
       "minimap_dhash": "0186b0b2f2a5c4ec",
       "tank_minimap_dhash": "0186b0b2f2a5c4ec",
-      "air_minimap_dhash": "3198ce869982c2d8"
+      "air_minimap_dhash": "3198ce869982c2d8",
+      "canopy_file": "avg_guadalcanal.canopy.gz",
+      "canopy_file_size_bytes": 2761,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 37.0,
+      "canopy_mean_forest_m": 21.44,
+      "canopy_forest_pct": 50.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_hurtgen",
@@ -2420,7 +2929,16 @@
       "gridZero": null,
       "minimap_dhash": "b0b2e6888d870b6f",
       "tank_minimap_dhash": "b0b2e6888d870b6f",
-      "air_minimap_dhash": "64360f1e26c2e470"
+      "air_minimap_dhash": "64360f1e26c2e470",
+      "canopy_file": "avg_hurtgen.canopy.gz",
+      "canopy_file_size_bytes": 4392,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.25,
+      "canopy_mean_forest_m": 24.33,
+      "canopy_forest_pct": 86.14,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_iberian_castle",
@@ -2470,7 +2988,16 @@
       "gridZero": null,
       "minimap_dhash": "8c6c9cd86c74b043",
       "tank_minimap_dhash": "8c6c9cd86c74b043",
-      "air_minimap_dhash": "384cd4ec6c932400"
+      "air_minimap_dhash": "384cd4ec6c932400",
+      "canopy_file": "avg_iberian_castle.canopy.gz",
+      "canopy_file_size_bytes": 2301,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 37.5,
+      "canopy_mean_forest_m": 25.44,
+      "canopy_forest_pct": 70.43,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_ireland",
@@ -2523,7 +3050,16 @@
       "gridZero": null,
       "minimap_dhash": "33311c8d23062616",
       "tank_minimap_dhash": "33311c8d23062616",
-      "air_minimap_dhash": "484874542c6d7436"
+      "air_minimap_dhash": "484874542c6d7436",
+      "canopy_file": "avg_ireland.canopy.gz",
+      "canopy_file_size_bytes": 5180,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.0,
+      "canopy_mean_forest_m": 23.1,
+      "canopy_forest_pct": 29.05,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_israel",
@@ -2570,7 +3106,16 @@
       "gridZero": null,
       "minimap_dhash": "8c99899011114948",
       "tank_minimap_dhash": "8c99899011114948",
-      "air_minimap_dhash": "3109b38181d290a9"
+      "air_minimap_dhash": "3109b38181d290a9",
+      "canopy_file": "avg_israel.canopy.gz",
+      "canopy_file_size_bytes": 2386,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 9.49,
+      "canopy_forest_pct": 58.16,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_japan",
@@ -2620,7 +3165,16 @@
       "gridZero": null,
       "minimap_dhash": "44469290323eebc9",
       "tank_minimap_dhash": "44469290323eebc9",
-      "air_minimap_dhash": "f85c8ecb49f99989"
+      "air_minimap_dhash": "f85c8ecb49f99989",
+      "canopy_file": "avg_japan.canopy.gz",
+      "canopy_file_size_bytes": 5932,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 39.5,
+      "canopy_mean_forest_m": 31.39,
+      "canopy_forest_pct": 92.93,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_karantan",
@@ -2667,7 +3221,16 @@
       "gridZero": null,
       "minimap_dhash": "278e125b3331596a",
       "tank_minimap_dhash": "278e125b3331596a",
-      "air_minimap_dhash": "278e125b3331596a"
+      "air_minimap_dhash": "278e125b3331596a",
+      "canopy_file": "avg_karantan.canopy.gz",
+      "canopy_file_size_bytes": 2912,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 28.75,
+      "canopy_mean_forest_m": 20.05,
+      "canopy_forest_pct": 96.65,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_karelia_forest_a",
@@ -2723,7 +3286,16 @@
       ],
       "minimap_dhash": "736a426064c81a22",
       "tank_minimap_dhash": "736a426064c81a22",
-      "air_minimap_dhash": "9019999919000408"
+      "air_minimap_dhash": "9019999919000408",
+      "canopy_file": "avg_karelia_forest_a.canopy.gz",
+      "canopy_file_size_bytes": 5917,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 32.25,
+      "canopy_mean_forest_m": 26.86,
+      "canopy_forest_pct": 26.89,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_karpaty_passage",
@@ -2770,7 +3342,16 @@
       "gridZero": null,
       "minimap_dhash": "78e1a1a0c0c1a80b",
       "tank_minimap_dhash": "78e1a1a0c0c1a80b",
-      "air_minimap_dhash": "222405416c3fed32"
+      "air_minimap_dhash": "222405416c3fed32",
+      "canopy_file": "avg_karpaty_passage.canopy.gz",
+      "canopy_file_size_bytes": 2249,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 19.25,
+      "canopy_mean_forest_m": 16.34,
+      "canopy_forest_pct": 96.58,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_korea_lake",
@@ -2820,7 +3401,16 @@
       "gridZero": null,
       "minimap_dhash": "e7cbcb636a5d4767",
       "tank_minimap_dhash": "e7cbcb636a5d4767",
-      "air_minimap_dhash": "d68e264e6f676e3e"
+      "air_minimap_dhash": "d68e264e6f676e3e",
+      "canopy_file": "avg_korea_lake.canopy.gz",
+      "canopy_file_size_bytes": 5209,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 28.75,
+      "canopy_mean_forest_m": 2.44,
+      "canopy_forest_pct": 85.24,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_krymsk",
@@ -2873,7 +3463,16 @@
       "gridZero": null,
       "minimap_dhash": "b06049cbc2c30bd3",
       "tank_minimap_dhash": "b06049cbc2c30bd3",
-      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab",
+      "canopy_file": "avg_krymsk.canopy.gz",
+      "canopy_file_size_bytes": 1241,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.71,
+      "canopy_forest_pct": 98.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_kursk_villages",
@@ -2920,7 +3519,16 @@
       "gridZero": null,
       "minimap_dhash": "0e2b2022330841c1",
       "tank_minimap_dhash": "0e2b2022330841c1",
-      "air_minimap_dhash": "5fedb7da756959b9"
+      "air_minimap_dhash": "5fedb7da756959b9",
+      "canopy_file": "avg_kursk_villages.canopy.gz",
+      "canopy_file_size_bytes": 7144,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 19.39,
+      "canopy_forest_pct": 39.91,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_lazzaro_italy_new_city",
@@ -2970,7 +3578,16 @@
       ],
       "minimap_dhash": "1ed0d4f4f0f0f0e1",
       "tank_minimap_dhash": "1ed0d4f4f0f0f0e1",
-      "air_minimap_dhash": "76b6befbc706368b"
+      "air_minimap_dhash": "76b6befbc706368b",
+      "canopy_file": "avg_lazzaro_italy_new_city.canopy.gz",
+      "canopy_file_size_bytes": 4451,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 19.69,
+      "canopy_forest_pct": 22.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_maginot_rework",
@@ -3017,7 +3634,16 @@
       ],
       "minimap_dhash": "021457b385c446c6",
       "tank_minimap_dhash": "021457b385c446c6",
-      "air_minimap_dhash": "5b4b43474358dddd"
+      "air_minimap_dhash": "5b4b43474358dddd",
+      "canopy_file": "avg_maginot_rework.canopy.gz",
+      "canopy_file_size_bytes": 2250,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.5,
+      "canopy_mean_forest_m": 15.43,
+      "canopy_forest_pct": 98.09,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_mozdok",
@@ -3067,7 +3693,16 @@
       "gridZero": null,
       "minimap_dhash": "c999b86767b7d72b",
       "tank_minimap_dhash": "c999b86767b7d72b",
-      "air_minimap_dhash": "00004080c0e1b838"
+      "air_minimap_dhash": "00004080c0e1b838",
+      "canopy_file": "avg_mozdok.canopy.gz",
+      "canopy_file_size_bytes": 3498,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.75,
+      "canopy_mean_forest_m": 5.26,
+      "canopy_forest_pct": 69.9,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_netherlands",
@@ -3117,7 +3752,16 @@
       "gridZero": null,
       "minimap_dhash": "2301410588020298",
       "tank_minimap_dhash": "2301410588020298",
-      "air_minimap_dhash": "2971a6acb0a0c261"
+      "air_minimap_dhash": "2971a6acb0a0c261",
+      "canopy_file": "avg_netherlands.canopy.gz",
+      "canopy_file_size_bytes": 3808,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 19.75,
+      "canopy_mean_forest_m": 15.4,
+      "canopy_forest_pct": 97.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_normandy",
@@ -3167,7 +3811,16 @@
       "gridZero": null,
       "minimap_dhash": "26f4cde5a7a6c2cc",
       "tank_minimap_dhash": "26f4cde5a7a6c2cc",
-      "air_minimap_dhash": "d9a2068c831f3098"
+      "air_minimap_dhash": "d9a2068c831f3098",
+      "canopy_file": "avg_normandy.canopy.gz",
+      "canopy_file_size_bytes": 4394,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 21.79,
+      "canopy_forest_pct": 48.47,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_northern_india",
@@ -3217,7 +3870,16 @@
       "gridZero": null,
       "minimap_dhash": "a726461616564661",
       "tank_minimap_dhash": "a726461616564661",
-      "air_minimap_dhash": "e78e8fcf13b6b690"
+      "air_minimap_dhash": "e78e8fcf13b6b690",
+      "canopy_file": "avg_northern_india.canopy.gz",
+      "canopy_file_size_bytes": 5906,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 45.0,
+      "canopy_mean_forest_m": 33.13,
+      "canopy_forest_pct": 43.96,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_northern_valley",
@@ -3267,7 +3929,16 @@
       ],
       "minimap_dhash": "3c9e13295169364c",
       "tank_minimap_dhash": "3c9e13295169364c",
-      "air_minimap_dhash": "21074e4893373a53"
+      "air_minimap_dhash": "21074e4893373a53",
+      "canopy_file": "avg_northern_valley.canopy.gz",
+      "canopy_file_size_bytes": 2857,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 16.25,
+      "canopy_mean_forest_m": 3.53,
+      "canopy_forest_pct": 59.47,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_nuclear_incident",
@@ -3317,7 +3988,16 @@
       "gridZero": null,
       "minimap_dhash": "1828e4e0c0d0b828",
       "tank_minimap_dhash": "1828e4e0c0d0b828",
-      "air_minimap_dhash": "a7d333272c9896a4"
+      "air_minimap_dhash": "a7d333272c9896a4",
+      "canopy_file": "avg_nuclear_incident.canopy.gz",
+      "canopy_file_size_bytes": 4423,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.0,
+      "canopy_mean_forest_m": 18.56,
+      "canopy_forest_pct": 63.15,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_poland",
@@ -3367,7 +4047,16 @@
       "gridZero": null,
       "minimap_dhash": "63cba1644e5eed51",
       "tank_minimap_dhash": "63cba1644e5eed51",
-      "air_minimap_dhash": "51998198dccce6f0"
+      "air_minimap_dhash": "51998198dccce6f0",
+      "canopy_file": "avg_poland.canopy.gz",
+      "canopy_file_size_bytes": 4167,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 6.24,
+      "canopy_forest_pct": 93.62,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_poland_snow",
@@ -3414,7 +4103,16 @@
       "gridZero": null,
       "minimap_dhash": "cdcca34c4ecc6dd3",
       "tank_minimap_dhash": "cdcca34c4ecc6dd3",
-      "air_minimap_dhash": "59998998dcccf6f8"
+      "air_minimap_dhash": "59998998dcccf6f8",
+      "canopy_file": "avg_poland_snow.canopy.gz",
+      "canopy_file_size_bytes": 2939,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 13.26,
+      "canopy_forest_pct": 95.52,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_port_novorossiysk",
@@ -3461,7 +4159,16 @@
       "gridZero": null,
       "minimap_dhash": "f3436301080480d2",
       "tank_minimap_dhash": "f3436301080480d2",
-      "air_minimap_dhash": "e061184ce7e71701"
+      "air_minimap_dhash": "e061184ce7e71701",
+      "canopy_file": "avg_port_novorossiysk.canopy.gz",
+      "canopy_file_size_bytes": 775,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.75,
+      "canopy_forest_pct": 66.46,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_red_desert",
@@ -3511,7 +4218,16 @@
       "gridZero": null,
       "minimap_dhash": "37132bc5c30b1333",
       "tank_minimap_dhash": "37132bc5c30b1333",
-      "air_minimap_dhash": "848cc16580c75695"
+      "air_minimap_dhash": "848cc16580c75695",
+      "canopy_file": "avg_red_desert.canopy.gz",
+      "canopy_file_size_bytes": 3074,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 10.25,
+      "canopy_mean_forest_m": 4.56,
+      "canopy_forest_pct": 67.28,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_rheinland",
@@ -3561,7 +4277,16 @@
       "gridZero": null,
       "minimap_dhash": "0e466a191333881c",
       "tank_minimap_dhash": "0e466a191333881c",
-      "air_minimap_dhash": "3b1d4f4627171b1d"
+      "air_minimap_dhash": "3b1d4f4627171b1d",
+      "canopy_file": "avg_rheinland.canopy.gz",
+      "canopy_file_size_bytes": 2935,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 20.2,
+      "canopy_forest_pct": 90.74,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_sector_montmedy",
@@ -3614,7 +4339,16 @@
       ],
       "minimap_dhash": "8dbcdcb4bc7d5262",
       "tank_minimap_dhash": "8dbcdcb4bc7d5262",
-      "air_minimap_dhash": "573f6219a6a7e352"
+      "air_minimap_dhash": "573f6219a6a7e352",
+      "canopy_file": "avg_sector_montmedy.canopy.gz",
+      "canopy_file_size_bytes": 3604,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 34.25,
+      "canopy_mean_forest_m": 16.18,
+      "canopy_forest_pct": 6.2,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_sector_montmedy_snow",
@@ -3667,7 +4401,16 @@
       ],
       "minimap_dhash": "4d94b636b47d5366",
       "tank_minimap_dhash": "4d94b636b47d5366",
-      "air_minimap_dhash": "573f6219a6a7e372"
+      "air_minimap_dhash": "573f6219a6a7e372",
+      "canopy_file": "avg_sector_montmedy_snow.canopy.gz",
+      "canopy_file_size_bytes": 3703,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.0,
+      "canopy_mean_forest_m": 18.47,
+      "canopy_forest_pct": 6.29,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_snow_alps",
@@ -3720,7 +4463,16 @@
       "gridZero": null,
       "minimap_dhash": "58d9c5458cbe22c2",
       "tank_minimap_dhash": "58d9c5458cbe22c2",
-      "air_minimap_dhash": "1bb3235672a2b19a"
+      "air_minimap_dhash": "1bb3235672a2b19a",
+      "canopy_file": "avg_snow_alps.canopy.gz",
+      "canopy_file_size_bytes": 867,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 17.75,
+      "canopy_forest_pct": 58.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_soviet_range",
@@ -3767,7 +4519,16 @@
       "gridZero": null,
       "minimap_dhash": "84d1163232262088",
       "tank_minimap_dhash": "84d1163232262088",
-      "air_minimap_dhash": "a7d372064892948c"
+      "air_minimap_dhash": "a7d372064892948c",
+      "canopy_file": "avg_soviet_range.canopy.gz",
+      "canopy_file_size_bytes": 3435,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 35.75,
+      "canopy_mean_forest_m": 20.35,
+      "canopy_forest_pct": 86.61,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_soviet_suburban",
@@ -3814,7 +4575,16 @@
       "gridZero": null,
       "minimap_dhash": "3b32a43424c42d35",
       "tank_minimap_dhash": "3b32a43424c42d35",
-      "air_minimap_dhash": "271353695932250f"
+      "air_minimap_dhash": "271353695932250f",
+      "canopy_file": "avg_soviet_suburban.canopy.gz",
+      "canopy_file_size_bytes": 3640,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.25,
+      "canopy_mean_forest_m": 21.98,
+      "canopy_forest_pct": 90.21,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_soviet_suburban_snow",
@@ -3861,7 +4631,16 @@
       "gridZero": null,
       "minimap_dhash": "63b22897076bc646",
       "tank_minimap_dhash": "63b22897076bc646",
-      "air_minimap_dhash": "a7d2330b199e840c"
+      "air_minimap_dhash": "a7d2330b199e840c",
+      "canopy_file": "avg_soviet_suburban_snow.canopy.gz",
+      "canopy_file_size_bytes": 3335,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 16.13,
+      "canopy_forest_pct": 89.47,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_stalingrad_factory",
@@ -3914,7 +4693,16 @@
       "gridZero": null,
       "minimap_dhash": "e336e0c1c2800107",
       "tank_minimap_dhash": "e336e0c1c2800107",
-      "air_minimap_dhash": "61a3c6c68c9996c3"
+      "air_minimap_dhash": "61a3c6c68c9996c3",
+      "canopy_file": "avg_stalingrad_factory.canopy.gz",
+      "canopy_file_size_bytes": 2653,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.75,
+      "canopy_mean_forest_m": 20.91,
+      "canopy_forest_pct": 77.55,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_sweden",
@@ -3961,7 +4749,16 @@
       "gridZero": null,
       "minimap_dhash": "71f8f8f0f0e0f070",
       "tank_minimap_dhash": "71f8f8f0f0e0f070",
-      "air_minimap_dhash": "f8f2c4c4e8f8d0f0"
+      "air_minimap_dhash": "f8f2c4c4e8f8d0f0",
+      "canopy_file": "avg_sweden.canopy.gz",
+      "canopy_file_size_bytes": 2310,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.0,
+      "canopy_mean_forest_m": 23.19,
+      "canopy_forest_pct": 23.18,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_syria",
@@ -4011,7 +4808,16 @@
       "gridZero": null,
       "minimap_dhash": "0c8cc9a3ccc1a357",
       "tank_minimap_dhash": "0c8cc9a3ccc1a357",
-      "air_minimap_dhash": "150dcd65370e8dc7"
+      "air_minimap_dhash": "150dcd65370e8dc7",
+      "canopy_file": "avg_syria.canopy.gz",
+      "canopy_file_size_bytes": 5581,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.08,
+      "canopy_forest_pct": 31.29,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_training_ground",
@@ -4064,7 +4870,16 @@
       "gridZero": null,
       "minimap_dhash": "8819b2b920301844",
       "tank_minimap_dhash": "8819b2b920301844",
-      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab",
+      "canopy_file": "avg_training_ground.canopy.gz",
+      "canopy_file_size_bytes": 4726,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 36.25,
+      "canopy_mean_forest_m": 18.45,
+      "canopy_forest_pct": 43.35,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_tunisia_desert",
@@ -4111,7 +4926,16 @@
       "gridZero": null,
       "minimap_dhash": "4c0c14b064120808",
       "tank_minimap_dhash": "4c0c14b064120808",
-      "air_minimap_dhash": "30e1e2826262a1e0"
+      "air_minimap_dhash": "30e1e2826262a1e0",
+      "canopy_file": "avg_tunisia_desert.canopy.gz",
+      "canopy_file_size_bytes": 6097,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.5,
+      "canopy_mean_forest_m": 2.3,
+      "canopy_forest_pct": 20.75,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_vietnam_hills",
@@ -4158,7 +4982,16 @@
       "gridZero": null,
       "minimap_dhash": "6362f4b8c86cd9b9",
       "tank_minimap_dhash": "6362f4b8c86cd9b9",
-      "air_minimap_dhash": "c0c0e0a0b0884460"
+      "air_minimap_dhash": "c0c0e0a0b0884460",
+      "canopy_file": "avg_vietnam_hills.canopy.gz",
+      "canopy_file_size_bytes": 2326,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 48.0,
+      "canopy_mean_forest_m": 48.0,
+      "canopy_forest_pct": 65.91,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_vlaanderen",
@@ -4205,7 +5038,16 @@
       ],
       "minimap_dhash": "286c90b430ab8a13",
       "tank_minimap_dhash": "286c90b430ab8a13",
-      "air_minimap_dhash": "381c5cba5a3d2d07"
+      "air_minimap_dhash": "381c5cba5a3d2d07",
+      "canopy_file": "avg_vlaanderen.canopy.gz",
+      "canopy_file_size_bytes": 5150,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 15.43,
+      "canopy_forest_pct": 87.88,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_volokolamsk",
@@ -4252,7 +5094,16 @@
       "gridZero": null,
       "minimap_dhash": "cf99d99349218cec",
       "tank_minimap_dhash": "cf99d99349218cec",
-      "air_minimap_dhash": "75663d2c2ca56325"
+      "air_minimap_dhash": "75663d2c2ca56325",
+      "canopy_file": "avg_volokolamsk.canopy.gz",
+      "canopy_file_size_bytes": 9692,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 35.0,
+      "canopy_mean_forest_m": 18.44,
+      "canopy_forest_pct": 24.85,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avg_western_europe",
@@ -4302,7 +5153,16 @@
       ],
       "minimap_dhash": "e39cb083874f9e10",
       "tank_minimap_dhash": "e39cb083874f9e10",
-      "air_minimap_dhash": "60319962c8892c6a"
+      "air_minimap_dhash": "60319962c8892c6a",
+      "canopy_file": "avg_western_europe.canopy.gz",
+      "canopy_file_size_bytes": 3960,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 12.24,
+      "canopy_forest_pct": 67.49,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_africa_gulf",
@@ -4349,7 +5209,16 @@
       "gridZero": null,
       "minimap_dhash": "010870f0d6d0e8e8",
       "tank_minimap_dhash": "010870f0d6d0e8e8",
-      "air_minimap_dhash": "ecece3e1f0f6cc10"
+      "air_minimap_dhash": "ecece3e1f0f6cc10",
+      "canopy_file": "avn_africa_gulf.canopy.gz",
+      "canopy_file_size_bytes": 2703,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.0,
+      "canopy_mean_forest_m": 3.42,
+      "canopy_forest_pct": 1.88,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_aleutian_islands",
@@ -4399,7 +5268,16 @@
       "gridZero": null,
       "minimap_dhash": "ea48ecf0e8e030a3",
       "tank_minimap_dhash": "ea48ecf0e8e030a3",
-      "air_minimap_dhash": "3c3e667ad398ec32"
+      "air_minimap_dhash": "3c3e667ad398ec32",
+      "canopy_file": "avn_aleutian_islands.canopy.gz",
+      "canopy_file_size_bytes": 1030,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.75,
+      "canopy_forest_pct": 2.19,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_alps_fjord",
@@ -4449,7 +5327,16 @@
       "gridZero": null,
       "minimap_dhash": "d2d3f332b85c9ce9",
       "tank_minimap_dhash": "d2d3f332b85c9ce9",
-      "air_minimap_dhash": "a3b7b79fbfd7d78f"
+      "air_minimap_dhash": "a3b7b79fbfd7d78f",
+      "canopy_file": "avn_alps_fjord.canopy.gz",
+      "canopy_file_size_bytes": 3329,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 39.5,
+      "canopy_mean_forest_m": 28.66,
+      "canopy_forest_pct": 3.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_arabian_north_coast",
@@ -4499,7 +5386,16 @@
       "gridZero": null,
       "minimap_dhash": "94cd281143d2e2d0",
       "tank_minimap_dhash": "94cd281143d2e2d0",
-      "air_minimap_dhash": "c08926c6930288f2"
+      "air_minimap_dhash": "c08926c6930288f2",
+      "canopy_file": "avn_arabian_north_coast.canopy.gz",
+      "canopy_file_size_bytes": 2162,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 32.25,
+      "canopy_mean_forest_m": 31.83,
+      "canopy_forest_pct": 9.58,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_bering_sea",
@@ -4549,7 +5445,16 @@
       "gridZero": null,
       "minimap_dhash": "10317a72b2962523",
       "tank_minimap_dhash": "10317a72b2962523",
-      "air_minimap_dhash": "1c5c8f4d4ddd5b3a"
+      "air_minimap_dhash": "1c5c8f4d4ddd5b3a",
+      "canopy_file": "avn_bering_sea.canopy.gz",
+      "canopy_file_size_bytes": 2025,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.75,
+      "canopy_mean_forest_m": 24.75,
+      "canopy_forest_pct": 1.8,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_blacksea_port",
@@ -4599,7 +5504,16 @@
       "gridZero": null,
       "minimap_dhash": "929a6944949a6b4a",
       "tank_minimap_dhash": "929a6944949a6b4a",
-      "air_minimap_dhash": "919a8d8f1316d0c6"
+      "air_minimap_dhash": "919a8d8f1316d0c6",
+      "canopy_file": "avn_blacksea_port.canopy.gz",
+      "canopy_file_size_bytes": 752,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.5,
+      "canopy_mean_forest_m": 18.76,
+      "canopy_forest_pct": 13.18,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_coral_islands",
@@ -4649,7 +5563,16 @@
       "gridZero": null,
       "minimap_dhash": "5af2b4d4d4c87616",
       "tank_minimap_dhash": "5af2b4d4d4c87616",
-      "air_minimap_dhash": "8a5a7261f9794d39"
+      "air_minimap_dhash": "8a5a7261f9794d39",
+      "canopy_file": "avn_coral_islands.canopy.gz",
+      "canopy_file_size_bytes": 2352,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.25,
+      "canopy_mean_forest_m": 4.72,
+      "canopy_forest_pct": 2.48,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_england_shore",
@@ -4696,7 +5619,16 @@
       "gridZero": null,
       "minimap_dhash": "321a151a1a7073f2",
       "tank_minimap_dhash": "321a151a1a7073f2",
-      "air_minimap_dhash": "b0124162c4042202"
+      "air_minimap_dhash": "b0124162c4042202",
+      "canopy_file": "avn_england_shore.canopy.gz",
+      "canopy_file_size_bytes": 198,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.62,
+      "canopy_forest_pct": 0.4,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_fiji",
@@ -4746,7 +5678,16 @@
       "gridZero": null,
       "minimap_dhash": "2931b168f832d34b",
       "tank_minimap_dhash": "2931b168f832d34b",
-      "air_minimap_dhash": "10187c303361e024"
+      "air_minimap_dhash": "10187c303361e024",
+      "canopy_file": "avn_fiji.canopy.gz",
+      "canopy_file_size_bytes": 96,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "avn_finland_islands",
@@ -4796,7 +5737,16 @@
       "gridZero": null,
       "minimap_dhash": "d23321a0686c2424",
       "tank_minimap_dhash": "d23321a0686c2424",
-      "air_minimap_dhash": "63a35111b118c822"
+      "air_minimap_dhash": "63a35111b118c822",
+      "canopy_file": "avn_finland_islands.canopy.gz",
+      "canopy_file_size_bytes": 2764,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.75,
+      "canopy_forest_pct": 2.2,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_franz_josef_land",
@@ -4846,7 +5796,16 @@
       "gridZero": null,
       "minimap_dhash": "989868bccecec870",
       "tank_minimap_dhash": "989868bccecec870",
-      "air_minimap_dhash": "66369d1991906cb2"
+      "air_minimap_dhash": "66369d1991906cb2",
+      "canopy_file": "avn_franz_josef_land.canopy.gz",
+      "canopy_file_size_bytes": 8413,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 24.5,
+      "canopy_forest_pct": 10.27,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_fuego_islands",
@@ -4896,7 +5855,16 @@
       "gridZero": null,
       "minimap_dhash": "8dc796979735d39a",
       "tank_minimap_dhash": "8dc796979735d39a",
-      "air_minimap_dhash": "6c26e44487126034"
+      "air_minimap_dhash": "6c26e44487126034",
+      "canopy_file": "avn_fuego_islands.canopy.gz",
+      "canopy_file_size_bytes": 3315,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 30.75,
+      "canopy_mean_forest_m": 7.41,
+      "canopy_forest_pct": 9.61,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_ice_port",
@@ -4946,7 +5914,16 @@
       "gridZero": null,
       "minimap_dhash": "0735b1354d160700",
       "tank_minimap_dhash": "0735b1354d160700",
-      "air_minimap_dhash": "c6c9dadebcecee9d"
+      "air_minimap_dhash": "c6c9dadebcecee9d",
+      "canopy_file": "avn_ice_port.canopy.gz",
+      "canopy_file_size_bytes": 9244,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.75,
+      "canopy_mean_forest_m": 24.5,
+      "canopy_forest_pct": 15.92,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_ireland_bay",
@@ -4996,7 +5973,16 @@
       "gridZero": null,
       "minimap_dhash": "4a4fe5c1f8d84400",
       "tank_minimap_dhash": "4a4fe5c1f8d84400",
-      "air_minimap_dhash": "4eb13246d49a4a2c"
+      "air_minimap_dhash": "4eb13246d49a4a2c",
+      "canopy_file": "avn_ireland_bay.canopy.gz",
+      "canopy_file_size_bytes": 5092,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 31.75,
+      "canopy_mean_forest_m": 13.47,
+      "canopy_forest_pct": 13.64,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_japan",
@@ -5046,7 +6032,16 @@
       "gridZero": null,
       "minimap_dhash": "32466e3218f0f8f8",
       "tank_minimap_dhash": "32466e3218f0f8f8",
-      "air_minimap_dhash": "3af1e9d95118ec32"
+      "air_minimap_dhash": "3af1e9d95118ec32",
+      "canopy_file": "avn_japan.canopy.gz",
+      "canopy_file_size_bytes": 17006,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 42.5,
+      "canopy_mean_forest_m": 34.89,
+      "canopy_forest_pct": 16.62,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_mediterranean_port",
@@ -5096,7 +6091,16 @@
       "gridZero": null,
       "minimap_dhash": "69338141201010c4",
       "tank_minimap_dhash": "69338141201010c4",
-      "air_minimap_dhash": "6b595009d1180832"
+      "air_minimap_dhash": "6b595009d1180832",
+      "canopy_file": "avn_mediterranean_port.canopy.gz",
+      "canopy_file_size_bytes": 2495,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.4,
+      "canopy_forest_pct": 20.53,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_new_zeland_cape",
@@ -5146,7 +6150,16 @@
       "gridZero": null,
       "minimap_dhash": "a9290b131196aa49",
       "tank_minimap_dhash": "a9290b131196aa49",
-      "air_minimap_dhash": "888ace4721488c04"
+      "air_minimap_dhash": "888ace4721488c04",
+      "canopy_file": "avn_new_zeland_cape.canopy.gz",
+      "canopy_file_size_bytes": 2141,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 27.75,
+      "canopy_forest_pct": 1.41,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_north_sea",
@@ -5196,7 +6209,16 @@
       "gridZero": null,
       "minimap_dhash": "6249896060726364",
       "tank_minimap_dhash": "6249896060726364",
-      "air_minimap_dhash": "13184c9cc4dcbc92"
+      "air_minimap_dhash": "13184c9cc4dcbc92",
+      "canopy_file": "avn_north_sea.canopy.gz",
+      "canopy_file_size_bytes": 1366,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 21.05,
+      "canopy_forest_pct": 10.14,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_northwestern_islands",
@@ -5246,7 +6268,16 @@
       "gridZero": null,
       "minimap_dhash": "0b33d0e1c8303c0e",
       "tank_minimap_dhash": "0b33d0e1c8303c0e",
-      "air_minimap_dhash": "d22615596c76d67e"
+      "air_minimap_dhash": "d22615596c76d67e",
+      "canopy_file": "avn_northwestern_islands.canopy.gz",
+      "canopy_file_size_bytes": 4260,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 48.0,
+      "canopy_mean_forest_m": 19.35,
+      "canopy_forest_pct": 10.2,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_norway_islands",
@@ -5296,7 +6327,16 @@
       "gridZero": null,
       "minimap_dhash": "518b9e697a1c1c21",
       "tank_minimap_dhash": "518b9e697a1c1c21",
-      "air_minimap_dhash": "3b8e8ad3e2775065"
+      "air_minimap_dhash": "3b8e8ad3e2775065",
+      "canopy_file": "avn_norway_islands.canopy.gz",
+      "canopy_file_size_bytes": 1585,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 42.75,
+      "canopy_mean_forest_m": 35.51,
+      "canopy_forest_pct": 14.42,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_peleliu",
@@ -5346,7 +6386,16 @@
       "gridZero": null,
       "minimap_dhash": "1469a16969122810",
       "tank_minimap_dhash": "1469a16969122810",
-      "air_minimap_dhash": "181c663610061c18"
+      "air_minimap_dhash": "181c663610061c18",
+      "canopy_file": "avn_peleliu.canopy.gz",
+      "canopy_file_size_bytes": 632,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 26.25,
+      "canopy_mean_forest_m": 21.24,
+      "canopy_forest_pct": 0.09,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_phang_nga_bay_islands",
@@ -5396,7 +6445,16 @@
       "gridZero": null,
       "minimap_dhash": "eeeff3d3ae4f4cef",
       "tank_minimap_dhash": "eeeff3d3ae4f4cef",
-      "air_minimap_dhash": "2773e30914b0a69d"
+      "air_minimap_dhash": "2773e30914b0a69d",
+      "canopy_file": "avn_phang_nga_bay_islands.canopy.gz",
+      "canopy_file_size_bytes": 96,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "avn_san_francisco",
@@ -5446,7 +6504,16 @@
       "gridZero": null,
       "minimap_dhash": "584e84c878767430",
       "tank_minimap_dhash": "584e84c878767430",
-      "air_minimap_dhash": "3a361c6971343436"
+      "air_minimap_dhash": "3a361c6971343436",
+      "canopy_file": "avn_san_francisco.canopy.gz",
+      "canopy_file_size_bytes": 11214,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 27.24,
+      "canopy_forest_pct": 38.2,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_south_africa",
@@ -5496,7 +6563,16 @@
       "gridZero": null,
       "minimap_dhash": "6060b9b2e2e5e2e1",
       "tank_minimap_dhash": "6060b9b2e2e5e2e1",
-      "air_minimap_dhash": "cccc0061f198eca2"
+      "air_minimap_dhash": "cccc0061f198eca2",
+      "canopy_file": "avn_south_africa.canopy.gz",
+      "canopy_file_size_bytes": 4096,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 40.0,
+      "canopy_mean_forest_m": 22.89,
+      "canopy_forest_pct": 5.63,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_sunken_city",
@@ -5546,7 +6622,16 @@
       "gridZero": null,
       "minimap_dhash": "1383232f22293526",
       "tank_minimap_dhash": "1383232f22293526",
-      "air_minimap_dhash": "60e0b034646b0000"
+      "air_minimap_dhash": "60e0b034646b0000",
+      "canopy_file": "avn_sunken_city.canopy.gz",
+      "canopy_file_size_bytes": 15763,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 30.75,
+      "canopy_mean_forest_m": 25.11,
+      "canopy_forest_pct": 18.72,
+      "canopy_status": "ok"
     },
     {
       "level_id": "avn_volcanic_island",
@@ -5596,7 +6681,16 @@
       "gridZero": null,
       "minimap_dhash": "7a5e233332449499",
       "tank_minimap_dhash": "7a5e233332449499",
-      "air_minimap_dhash": "4ada39b5704ac948"
+      "air_minimap_dhash": "4ada39b5704ac948",
+      "canopy_file": "avn_volcanic_island.canopy.gz",
+      "canopy_file_size_bytes": 3735,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 32.0,
+      "canopy_mean_forest_m": 12.44,
+      "canopy_forest_pct": 6.2,
+      "canopy_status": "ok"
     },
     {
       "level_id": "berlin",
@@ -5637,7 +6731,16 @@
       ],
       "minimap_dhash": "bf7faee3ab2029ab",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "bf7faee3ab2029ab"
+      "air_minimap_dhash": "bf7faee3ab2029ab",
+      "canopy_file": "berlin.canopy.gz",
+      "canopy_file_size_bytes": 33078,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.75,
+      "canopy_mean_forest_m": 20.67,
+      "canopy_forest_pct": 93.16,
+      "canopy_status": "ok"
     },
     {
       "level_id": "britain",
@@ -5675,7 +6778,16 @@
       "gridZero": null,
       "minimap_dhash": "ac400061610613c3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "ac400061610613c3"
+      "air_minimap_dhash": "ac400061610613c3",
+      "canopy_file": "britain.canopy.gz",
+      "canopy_file_size_bytes": 9227,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.5,
+      "canopy_mean_forest_m": 18.68,
+      "canopy_forest_pct": 63.07,
+      "canopy_status": "ok"
     },
     {
       "level_id": "bulge",
@@ -5716,7 +6828,16 @@
       ],
       "minimap_dhash": "de9cb0c144e0e2d0",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "de9cb0c144e0e2d0"
+      "air_minimap_dhash": "de9cb0c144e0e2d0",
+      "canopy_file": "bulge.canopy.gz",
+      "canopy_file_size_bytes": 30407,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.5,
+      "canopy_mean_forest_m": 20.66,
+      "canopy_forest_pct": 89.15,
+      "canopy_status": "ok"
     },
     {
       "level_id": "caribbean_islands",
@@ -5754,7 +6875,16 @@
       "gridZero": null,
       "minimap_dhash": "06ccf8f0e1836806",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "06ccf8f0e1836806"
+      "air_minimap_dhash": "06ccf8f0e1836806",
+      "canopy_file": "caribbean_islands.canopy.gz",
+      "canopy_file_size_bytes": 289,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "dover_strait",
@@ -5795,7 +6925,16 @@
       ],
       "minimap_dhash": "03670b8a0f39dc1c",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "03670b8a0f39dc1c"
+      "air_minimap_dhash": "03670b8a0f39dc1c",
+      "canopy_file": "dover_strait.canopy.gz",
+      "canopy_file_size_bytes": 8770,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.5,
+      "canopy_mean_forest_m": 18.82,
+      "canopy_forest_pct": 34.14,
+      "canopy_status": "ok"
     },
     {
       "level_id": "firing_range",
@@ -5845,7 +6984,16 @@
       "gridZero": null,
       "minimap_dhash": "1656cedb1949899d",
       "tank_minimap_dhash": "1656cedb1949899d",
-      "air_minimap_dhash": "1656cedb1949899d"
+      "air_minimap_dhash": "1656cedb1949899d",
+      "canopy_file": "firing_range.canopy.gz",
+      "canopy_file_size_bytes": 3494,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 29.0,
+      "canopy_mean_forest_m": 20.49,
+      "canopy_forest_pct": 93.03,
+      "canopy_status": "ok"
     },
     {
       "level_id": "guadalcanal",
@@ -5883,7 +7031,16 @@
       "gridZero": null,
       "minimap_dhash": "3198ce869982c2d8",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "3198ce869982c2d8"
+      "air_minimap_dhash": "3198ce869982c2d8",
+      "canopy_file": "guadalcanal.canopy.gz",
+      "canopy_file_size_bytes": 13064,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.75,
+      "canopy_mean_forest_m": 13.42,
+      "canopy_forest_pct": 32.9,
+      "canopy_status": "ok"
     },
     {
       "level_id": "guam",
@@ -5921,7 +7078,16 @@
       "gridZero": null,
       "minimap_dhash": "79d858f1e2c5c585",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "79d858f1e2c5c585"
+      "air_minimap_dhash": "79d858f1e2c5c585",
+      "canopy_file": "guam.canopy.gz",
+      "canopy_file_size_bytes": 3084,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 25.75,
+      "canopy_mean_forest_m": 16.78,
+      "canopy_forest_pct": 3.17,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hangar_field_premium",
@@ -5956,7 +7122,16 @@
       "gridZero": null,
       "minimap_dhash": "36b8bc696c344991",
       "tank_minimap_dhash": "36b8bc696c344991",
-      "air_minimap_dhash": "36b8bc696c344991"
+      "air_minimap_dhash": "36b8bc696c344991",
+      "canopy_file": "hangar_field_premium.canopy.gz",
+      "canopy_file_size_bytes": 4247,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.0,
+      "canopy_mean_forest_m": 13.63,
+      "canopy_forest_pct": 82.13,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hangar_field_winter",
@@ -5991,7 +7166,16 @@
       "gridZero": null,
       "minimap_dhash": null,
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": null
+      "air_minimap_dhash": null,
+      "canopy_file": "hangar_field_winter.canopy.gz",
+      "canopy_file_size_bytes": 3585,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 21.5,
+      "canopy_mean_forest_m": 16.32,
+      "canopy_forest_pct": 83.8,
+      "canopy_status": "ok"
     },
     {
       "level_id": "honolulu",
@@ -6029,7 +7213,16 @@
       "gridZero": null,
       "minimap_dhash": "4867f3f0683831b9",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "4867f3f0683831b9"
+      "air_minimap_dhash": "4867f3f0683831b9",
+      "canopy_file": "honolulu.canopy.gz",
+      "canopy_file_size_bytes": 12202,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 26.75,
+      "canopy_mean_forest_m": 25.29,
+      "canopy_forest_pct": 15.09,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hurtgen",
@@ -6067,7 +7260,16 @@
       "gridZero": null,
       "minimap_dhash": "6904968666d2b470",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "6904968666d2b470"
+      "air_minimap_dhash": "6904968666d2b470",
+      "canopy_file": "hurtgen.canopy.gz",
+      "canopy_file_size_bytes": 15358,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.25,
+      "canopy_mean_forest_m": 18.74,
+      "canopy_forest_pct": 94.96,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hvg_africa_large",
@@ -6117,7 +7319,16 @@
       "gridZero": null,
       "minimap_dhash": "2ae6662781c165e6",
       "tank_minimap_dhash": "2ae6662781c165e6",
-      "air_minimap_dhash": "13739cd669c8182d"
+      "air_minimap_dhash": "13739cd669c8182d",
+      "canopy_file": "hvg_africa_large.canopy.gz",
+      "canopy_file_size_bytes": 2235,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 37.5,
+      "canopy_mean_forest_m": 19.26,
+      "canopy_forest_pct": 88.47,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hvg_al_massa",
@@ -6167,7 +7378,16 @@
       "gridZero": null,
       "minimap_dhash": "d654859092b5959a",
       "tank_minimap_dhash": "d654859092b5959a",
-      "air_minimap_dhash": "a1a75031734930b4"
+      "air_minimap_dhash": "a1a75031734930b4",
+      "canopy_file": "hvg_al_massa.canopy.gz",
+      "canopy_file_size_bytes": 3400,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 45.0,
+      "canopy_mean_forest_m": 23.55,
+      "canopy_forest_pct": 55.26,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hvg_granitograd",
@@ -6217,7 +7437,16 @@
       "gridZero": null,
       "minimap_dhash": "9531b59a39b437b6",
       "tank_minimap_dhash": "9531b59a39b437b6",
-      "air_minimap_dhash": "e26a31e2e36666aa"
+      "air_minimap_dhash": "e26a31e2e36666aa",
+      "canopy_file": "hvg_granitograd.canopy.gz",
+      "canopy_file_size_bytes": 3170,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 33.25,
+      "canopy_mean_forest_m": 22.02,
+      "canopy_forest_pct": 25.22,
+      "canopy_status": "ok"
     },
     {
       "level_id": "hvg_training_ground",
@@ -6267,7 +7496,16 @@
       "gridZero": null,
       "minimap_dhash": "426accc4e0646667",
       "tank_minimap_dhash": "426accc4e0646667",
-      "air_minimap_dhash": "426accc4e0646667"
+      "air_minimap_dhash": "426accc4e0646667",
+      "canopy_file": "hvg_training_ground.canopy.gz",
+      "canopy_file_size_bytes": 793,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 11.87,
+      "canopy_forest_pct": 100.0,
+      "canopy_status": "ok"
     },
     {
       "level_id": "iwo_jima",
@@ -6305,7 +7543,16 @@
       "gridZero": null,
       "minimap_dhash": "0e8e0cb2b18c86e3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "0e8e0cb2b18c86e3"
+      "air_minimap_dhash": "0e8e0cb2b18c86e3",
+      "canopy_file": "iwo_jima.canopy.gz",
+      "canopy_file_size_bytes": 811,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 6.0,
+      "canopy_mean_forest_m": 4.86,
+      "canopy_forest_pct": 0.99,
+      "canopy_status": "ok"
     },
     {
       "level_id": "khalkhin_gol",
@@ -6346,7 +7593,16 @@
       ],
       "minimap_dhash": "dd6d2793dbcfc323",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "dd6d2793dbcfc323"
+      "air_minimap_dhash": "dd6d2793dbcfc323",
+      "canopy_file": "khalkhin_gol.canopy.gz",
+      "canopy_file_size_bytes": 43405,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 11.68,
+      "canopy_forest_pct": 49.33,
+      "canopy_status": "ok"
     },
     {
       "level_id": "korea",
@@ -6384,7 +7640,16 @@
       "gridZero": null,
       "minimap_dhash": "8dac98394868b96b",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "8dac98394868b96b"
+      "air_minimap_dhash": "8dac98394868b96b",
+      "canopy_file": "korea.canopy.gz",
+      "canopy_file_size_bytes": 38796,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.01,
+      "canopy_forest_pct": 75.17,
+      "canopy_status": "ok"
     },
     {
       "level_id": "korsun",
@@ -6425,7 +7690,16 @@
       ],
       "minimap_dhash": "0e13584645d61324",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "0e13584645d61324"
+      "air_minimap_dhash": "0e13584645d61324",
+      "canopy_file": "korsun.canopy.gz",
+      "canopy_file_size_bytes": 16616,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 26.58,
+      "canopy_forest_pct": 19.86,
+      "canopy_status": "ok"
     },
     {
       "level_id": "krymsk",
@@ -6463,7 +7737,16 @@
       "gridZero": null,
       "minimap_dhash": "e1e1f1c8ed2f97ab",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "e1e1f1c8ed2f97ab"
+      "air_minimap_dhash": "e1e1f1c8ed2f97ab",
+      "canopy_file": "krymsk.canopy.gz",
+      "canopy_file_size_bytes": 9904,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.0,
+      "canopy_mean_forest_m": 18.55,
+      "canopy_forest_pct": 38.27,
+      "canopy_status": "ok"
     },
     {
       "level_id": "kursk",
@@ -6504,7 +7787,16 @@
       ],
       "minimap_dhash": "5fedb7da756959b9",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "5fedb7da756959b9"
+      "air_minimap_dhash": "5fedb7da756959b9",
+      "canopy_file": "kursk.canopy.gz",
+      "canopy_file_size_bytes": 10010,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 27.47,
+      "canopy_forest_pct": 95.95,
+      "canopy_status": "ok"
     },
     {
       "level_id": "malta",
@@ -6545,7 +7837,16 @@
       ],
       "minimap_dhash": "70c0c5f3b0381f27",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "70c0c5f3b0381f27"
+      "air_minimap_dhash": "70c0c5f3b0381f27",
+      "canopy_file": "malta.canopy.gz",
+      "canopy_file_size_bytes": 2441,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.45,
+      "canopy_forest_pct": 3.31,
+      "canopy_status": "ok"
     },
     {
       "level_id": "midway",
@@ -6583,7 +7884,16 @@
       "gridZero": null,
       "minimap_dhash": "f0f070f0f0f0f0f0",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "f0f070f0f0f0f0f0"
+      "air_minimap_dhash": "f0f070f0f0f0f0f0",
+      "canopy_file": "midway.canopy.gz",
+      "canopy_file_size_bytes": 96,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "moscow",
@@ -6624,7 +7934,16 @@
       ],
       "minimap_dhash": "d9824510101a46e4",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "d9824510101a46e4"
+      "air_minimap_dhash": "d9824510101a46e4",
+      "canopy_file": "moscow.canopy.gz",
+      "canopy_file_size_bytes": 41342,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 23.75,
+      "canopy_forest_pct": 70.68,
+      "canopy_status": "ok"
     },
     {
       "level_id": "mozdok",
@@ -6662,7 +7981,16 @@
       "gridZero": null,
       "minimap_dhash": "00004080c0e1b838",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "00004080c0e1b838"
+      "air_minimap_dhash": "00004080c0e1b838",
+      "canopy_file": "mozdok.canopy.gz",
+      "canopy_file_size_bytes": 32280,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.75,
+      "canopy_mean_forest_m": 20.66,
+      "canopy_forest_pct": 86.08,
+      "canopy_status": "ok"
     },
     {
       "level_id": "mozdok_winter",
@@ -6700,7 +8028,16 @@
       "gridZero": null,
       "minimap_dhash": "00a082301c9e1a38",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "00a082301c9e1a38"
+      "air_minimap_dhash": "00a082301c9e1a38",
+      "canopy_file": "mozdok_winter.canopy.gz",
+      "canopy_file_size_bytes": 35196,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 37.5,
+      "canopy_mean_forest_m": 28.19,
+      "canopy_forest_pct": 86.17,
+      "canopy_status": "ok"
     },
     {
       "level_id": "norway",
@@ -6738,7 +8075,16 @@
       "gridZero": null,
       "minimap_dhash": "66646d7b6f676347",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "66646d7b6f676347"
+      "air_minimap_dhash": "66646d7b6f676347",
+      "canopy_file": "norway.canopy.gz",
+      "canopy_file_size_bytes": 36294,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 31.5,
+      "canopy_mean_forest_m": 19.69,
+      "canopy_forest_pct": 74.28,
+      "canopy_status": "ok"
     },
     {
       "level_id": "peleliu",
@@ -6779,7 +8125,16 @@
       ],
       "minimap_dhash": "333cb8991565c606",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "333cb8991565c606"
+      "air_minimap_dhash": "333cb8991565c606",
+      "canopy_file": "peleliu.canopy.gz",
+      "canopy_file_size_bytes": 421,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 26.75,
+      "canopy_mean_forest_m": 25.32,
+      "canopy_forest_pct": 0.06,
+      "canopy_status": "ok"
     },
     {
       "level_id": "port_moresby",
@@ -6820,7 +8175,16 @@
       ],
       "minimap_dhash": "5f3fdfdfee965f77",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "5f3fdfdfee965f77"
+      "air_minimap_dhash": "5f3fdfdfee965f77",
+      "canopy_file": "port_moresby.canopy.gz",
+      "canopy_file_size_bytes": 37636,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 26.75,
+      "canopy_mean_forest_m": 17.42,
+      "canopy_forest_pct": 67.01,
+      "canopy_status": "ok"
     },
     {
       "level_id": "ruhr",
@@ -6861,7 +8225,16 @@
       ],
       "minimap_dhash": "fa6d2e37bcbc3e1f",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "fa6d2e37bcbc3e1f"
+      "air_minimap_dhash": "fa6d2e37bcbc3e1f",
+      "canopy_file": "ruhr.canopy.gz",
+      "canopy_file_size_bytes": 46214,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 36.5,
+      "canopy_mean_forest_m": 22.33,
+      "canopy_forest_pct": 96.59,
+      "canopy_status": "ok"
     },
     {
       "level_id": "saipan",
@@ -6902,7 +8275,16 @@
       ],
       "minimap_dhash": "3338b893a567c606",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "3338b893a567c606"
+      "air_minimap_dhash": "3338b893a567c606",
+      "canopy_file": "saipan.canopy.gz",
+      "canopy_file_size_bytes": 321,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.5,
+      "canopy_mean_forest_m": 12.18,
+      "canopy_forest_pct": 0.01,
+      "canopy_status": "ok"
     },
     {
       "level_id": "sector_montmedy",
@@ -6943,7 +8325,16 @@
       ],
       "minimap_dhash": "573f6219a6a7e352",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "573f6219a6a7e352"
+      "air_minimap_dhash": "573f6219a6a7e352",
+      "canopy_file": "sector_montmedy.canopy.gz",
+      "canopy_file_size_bytes": 39089,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 22.25,
+      "canopy_mean_forest_m": 21.68,
+      "canopy_forest_pct": 95.84,
+      "canopy_status": "ok"
     },
     {
       "level_id": "sicily",
@@ -6984,7 +8375,16 @@
       ],
       "minimap_dhash": "307041484c1840c8",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "307041484c1840c8"
+      "air_minimap_dhash": "307041484c1840c8",
+      "canopy_file": "sicily.canopy.gz",
+      "canopy_file_size_bytes": 19464,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 18.75,
+      "canopy_mean_forest_m": 18.52,
+      "canopy_forest_pct": 77.82,
+      "canopy_status": "ok"
     },
     {
       "level_id": "spain",
@@ -7022,7 +8422,16 @@
       "gridZero": null,
       "minimap_dhash": "8c1c5664c8c34000",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "8c1c5664c8c34000"
+      "air_minimap_dhash": "8c1c5664c8c34000",
+      "canopy_file": "spain.canopy.gz",
+      "canopy_file_size_bytes": 33875,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 42.25,
+      "canopy_mean_forest_m": 27.81,
+      "canopy_forest_pct": 66.05,
+      "canopy_status": "ok"
     },
     {
       "level_id": "stalingrad",
@@ -7063,7 +8472,16 @@
       ],
       "minimap_dhash": "6123c2c6858986c3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "6123c2c6858986c3"
+      "air_minimap_dhash": "6123c2c6858986c3",
+      "canopy_file": "stalingrad.canopy.gz",
+      "canopy_file_size_bytes": 20922,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 23.5,
+      "canopy_mean_forest_m": 18.59,
+      "canopy_forest_pct": 88.45,
+      "canopy_status": "ok"
     },
     {
       "level_id": "stalingrad_w",
@@ -7104,7 +8522,16 @@
       ],
       "minimap_dhash": "61a3c6c68c9996c3",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "61a3c6c68c9996c3"
+      "air_minimap_dhash": "61a3c6c68c9996c3",
+      "canopy_file": "stalingrad_w.canopy.gz",
+      "canopy_file_size_bytes": 14825,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 24.5,
+      "canopy_mean_forest_m": 24.12,
+      "canopy_forest_pct": 87.31,
+      "canopy_status": "ok"
     },
     {
       "level_id": "tunisia",
@@ -7145,7 +8572,16 @@
       ],
       "minimap_dhash": "30e1e2826262a1e0",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "30e1e2826262a1e0"
+      "air_minimap_dhash": "30e1e2826262a1e0",
+      "canopy_file": "tunisia.canopy.gz",
+      "canopy_file_size_bytes": 6154,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 15.5,
+      "canopy_mean_forest_m": 1.26,
+      "canopy_forest_pct": 53.5,
+      "canopy_status": "ok"
     },
     {
       "level_id": "wake_island",
@@ -7183,7 +8619,16 @@
       "gridZero": null,
       "minimap_dhash": "64c24b3230082048",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "64c24b3230082048"
+      "air_minimap_dhash": "64c24b3230082048",
+      "canopy_file": "wake_island.canopy.gz",
+      "canopy_file_size_bytes": 1069,
+      "canopy_w": 256,
+      "canopy_h": 256,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 14.0,
+      "canopy_mean_forest_m": 8.99,
+      "canopy_forest_pct": 1.33,
+      "canopy_status": "ok"
     },
     {
       "level_id": "water",
@@ -7221,7 +8666,16 @@
       "gridZero": null,
       "minimap_dhash": "36b8bc696c344991",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "36b8bc696c344991"
+      "air_minimap_dhash": "36b8bc696c344991",
+      "canopy_file": "water.canopy.gz",
+      "canopy_file_size_bytes": 289,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 0.0,
+      "canopy_mean_forest_m": 0.0,
+      "canopy_forest_pct": 0.0,
+      "canopy_status": "no_forest"
     },
     {
       "level_id": "zhengzhou",
@@ -7262,7 +8716,16 @@
       ],
       "minimap_dhash": "337a54c484004020",
       "tank_minimap_dhash": null,
-      "air_minimap_dhash": "337a54c484004020"
+      "air_minimap_dhash": "337a54c484004020",
+      "canopy_file": "zhengzhou.canopy.gz",
+      "canopy_file_size_bytes": 31762,
+      "canopy_w": 512,
+      "canopy_h": 512,
+      "canopy_scale_m": 0.25,
+      "canopy_max_m": 27.5,
+      "canopy_mean_forest_m": 22.92,
+      "canopy_forest_pct": 90.7,
+      "canopy_status": "ok"
     }
   ]
 }

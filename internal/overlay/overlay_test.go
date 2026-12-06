@@ -553,7 +553,7 @@ func TestOverlayAutoRestoreBgInAirDefaultAndLegacyPersistence(t *testing.T) {
 		t.Fatalf("expected persisted OverlayAutoRestoreBgInAir=false after reload")
 	}
 
-	// Verify AutoAlign(true) refuses air context immediately with user-facing message
+	// Verify AutoAlign(false) skips air context while manual AutoAlign(true) proceeds to decode/align top-right
 	mgr2.SetAutoAlignSource(func() MatchAlignContext {
 		return MatchAlignContext{
 			InMatch:       true,
@@ -564,8 +564,11 @@ func TestOverlayAutoRestoreBgInAirDefaultAndLegacyPersistence(t *testing.T) {
 			MapImageBytes: []byte{1, 2, 3, 4},
 		}
 	})
-	if _, err := mgr2.AutoAlign(true); err == nil || err.Error() != "当前为空战/空中模式，无右下角原生小地图，无需贴合" {
-		t.Fatalf("expected air context AutoAlign error, got: %v", err)
+	if _, err := mgr2.AutoAlign(false); err == nil || err.Error() != "当前为空战/大尺度地图模式，跳过自动贴合" {
+		t.Fatalf("expected non-manual AutoAlign to skip air context, got: %v", err)
+	}
+	if _, err := mgr2.AutoAlign(true); err == nil || err.Error() == "当前为空战/空中模式，无右下角原生小地图，无需贴合" {
+		t.Fatalf("expected manual AutoAlign(true) to allow air context, got: %v", err)
 	}
 }
 
@@ -614,5 +617,286 @@ func TestAirManualBgOpacityRuntimeSessionIsolation(t *testing.T) {
 	}
 	if snapCleared := mgr.Snapshot(); snapCleared.AirManualBgOpacity != nil {
 		t.Fatalf("expected AirManualBgOpacity=nil after disabling auto-restore, got %v", *snapCleared.AirManualBgOpacity)
+	}
+}
+
+func TestDPICoordBidirectional_4K150AndMixedDPI(t *testing.T) {
+	mon4K := MonitorDescriptor{
+		ProfileKey:  "TCL_4K@3840x2160",
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+		Width:       3840,
+		Height:      2160,
+		IsPrimary:   true,
+	}
+
+	// 1. 4K 150% DPI: 819x819 physical minimap at bottom-right (margin 18px) -> 546px logical CSS, zero top-left padding
+	physRect := ScreenRect{Left: 3840 - 18 - 819, Top: 2160 - 18 - 819, Right: 3840 - 18, Bottom: 2160 - 18}
+	layout := PhysicalMapRectToOverlayLayout(physRect, mon4K, 1.5)
+	if layout.MinimapSize != 546 {
+		t.Fatalf("expected logical MinimapSize=546 for 819px@150%%, got %d", layout.MinimapSize)
+	}
+	if layout.MinimapOffsetX != 12 || layout.MinimapOffsetY != 12 {
+		t.Fatalf("expected logical offsets (12,12) for 18px@150%%, got (%d,%d)", layout.MinimapOffsetX, layout.MinimapOffsetY)
+	}
+	if layout.MapInnerScale != 1.0 || layout.MapInnerOffsetX != 0 || layout.MapInnerOffsetY != 0 {
+		t.Fatalf("expected zero phantom inner offset/scale for unclipped square minimap, got scale=%v off=(%v,%v)",
+			layout.MapInnerScale, layout.MapInnerOffsetX, layout.MapInnerOffsetY)
+	}
+	back := OverlayLayoutToPhysicalRect(mon4K, 1.5, layout.MinimapSize, layout.MinimapOffsetX, layout.MinimapOffsetY)
+	if math.Abs(float64(back.Left-physRect.Left)) > 1 || math.Abs(float64(back.Top-physRect.Top)) > 1 ||
+		math.Abs(float64(back.Right-physRect.Right)) > 1 || math.Abs(float64(back.Bottom-physRect.Bottom)) > 1 {
+		t.Fatalf("4K 150%% round-trip mismatch: got %+v, want %+v", back, physRect)
+	}
+
+	// 2. Negative left secondary monitor at 125% DPI (2560x1440)
+	mon2K := MonitorDescriptor{
+		ProfileKey:  "EXT_2K@2560x1440",
+		DPI:         120,
+		ScaleFactor: 1.25,
+		MonitorRect: ScreenRect{Left: -2560, Top: 0, Right: 0, Bottom: 1440},
+		Width:       2560,
+		Height:      1440,
+	}
+	phys2K := ScreenRect{Left: -500, Top: 940, Right: 0, Bottom: 1440}
+	lay2K := PhysicalMapRectToOverlayLayout(phys2K, mon2K, 1.25)
+	if lay2K.MinimapSize != 400 || lay2K.MinimapOffsetX != 0 || lay2K.MinimapOffsetY != 0 {
+		t.Fatalf("expected flush edge offsets (0,0) and size 400 at 125%%, got %+v", lay2K)
+	}
+	back2K := OverlayLayoutToPhysicalRect(mon2K, 1.25, lay2K.MinimapSize, lay2K.MinimapOffsetX, lay2K.MinimapOffsetY)
+	if back2K != phys2K {
+		t.Fatalf("2K 125%% round-trip mismatch: got %+v, want %+v", back2K, phys2K)
+	}
+
+	// 3. Right-clipped minimap computes inner offset relative to square stage center
+	clipped := ScreenRect{Left: 3840 - 807, Top: 2160 - 18 - 819, Right: 3840 + 12, Bottom: 2160 - 18}
+	layClip := PhysicalMapRectToOverlayLayout(clipped, mon4K, 1.5)
+	if layClip.MinimapOffsetX != 0 || layClip.MapInnerOffsetX <= 0 {
+		t.Fatalf("expected clipped right edge to yield offsetX=0 and positive innerOffX, got %+v", layClip)
+	}
+}
+
+func TestMonitorProfileDPIMigration_RescalesOnDPIChange(t *testing.T) {
+	mon4K150 := MonitorDescriptor{
+		ProfileKey:  "TCL_4K@3840x2160",
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+		Width:       3840,
+		Height:      2160,
+		IsPrimary:   true,
+	}
+
+	// Case 1: Profile saved at 100% DPI (ScaleFactor=1.0) migrated to 150% DPI -> logical size rescales 819 -> 546
+	cfg := DefaultOverlayConfig()
+	prof100 := MonitorLayoutProfile{
+		ProfileKey:     mon4K150.ProfileKey,
+		DPI:            96,
+		ScaleFactor:    1.0,
+		Width:          3840,
+		Height:         2160,
+		Bounds:         OverlayBounds{X: 0, Y: 0, Width: 3840, Height: 2160},
+		MinimapSize:    819,
+		MinimapOffsetX: 18,
+		MinimapOffsetY: 18,
+		CompassOffsetY: 60,
+	}
+	ApplyMonitorProfile(&cfg, prof100, mon4K150)
+	if cfg.MinimapSize != 546 || cfg.MinimapOffsetX != 12 || cfg.MinimapOffsetY != 12 || cfg.CompassOffsetY != 40 {
+		t.Fatalf("expected 100%%->150%% rescale (546,12,12,40), got size=%d off=(%d,%d) compY=%d",
+			cfg.MinimapSize, cfg.MinimapOffsetX, cfg.MinimapOffsetY, cfg.CompassOffsetY)
+	}
+
+	// Case 2: Legacy profile without ScaleFactor that mistakenly stored physical 819px (819 / 2160 = 0.3792)
+	cfgLegacyPhys := DefaultOverlayConfig()
+	profLegacyPhys := MonitorLayoutProfile{
+		ProfileKey:     mon4K150.ProfileKey,
+		Width:          3840,
+		Height:         2160,
+		Bounds:         OverlayBounds{X: 0, Y: 0, Width: 3840, Height: 2160},
+		MinimapSize:    819,
+		MinimapSizePct: 0.3792,
+		MinimapOffsetX: 18,
+		MinimapOffsetY: 18,
+		CompassOffsetY: 60,
+	}
+	ApplyMonitorProfile(&cfgLegacyPhys, profLegacyPhys, mon4K150)
+	if cfgLegacyPhys.MinimapSize != 546 {
+		t.Fatalf("expected legacy physical-px profile 819->546 at 150%%, got %d", cfgLegacyPhys.MinimapSize)
+	}
+
+	// Case 3: Legacy profile without ScaleFactor that already stored logical 403px on 2560x1440@150% (403/960=0.4198) must NOT be shrunk
+	mon2K150 := MonitorDescriptor{
+		ProfileKey:  "BOE_2K@2560x1440",
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: -2560, Top: 0, Right: 0, Bottom: 1440},
+		Width:       2560,
+		Height:      1440,
+	}
+	cfgLegacyLog := DefaultOverlayConfig()
+	profLegacyLog := MonitorLayoutProfile{
+		ProfileKey:     mon2K150.ProfileKey,
+		Width:          2560,
+		Height:         1440,
+		Bounds:         OverlayBounds{X: -2560, Y: 0, Width: 2560, Height: 1440},
+		MinimapSize:    403,
+		MinimapSizePct: 0.4198,
+		MinimapOffsetX: 36,
+		MinimapOffsetY: 60,
+	}
+	ApplyMonitorProfile(&cfgLegacyLog, profLegacyLog, mon2K150)
+	if cfgLegacyLog.MinimapSize != 403 {
+		t.Fatalf("expected already-logical profile 403 to be preserved, got %d", cfgLegacyLog.MinimapSize)
+	}
+}
+
+func TestDPICoord_CroppedMinimapBoxAndInnerScaleRange(t *testing.T) {
+	mon4K := MonitorDescriptor{
+		ProfileKey:  "TCL_4K@3840x2160",
+		DPI:         144,
+		ScaleFactor: 1.5,
+		MonitorRect: ScreenRect{Left: 0, Top: 0, Right: 3840, Bottom: 2160},
+		Width:       3840,
+		Height:      2160,
+		IsPrimary:   true,
+	}
+
+	// 820x820 visible box at bottom-right (margin 20px), showing 68% cropped sub-region (u0=0.02, v0=0.14)
+	boxRect := ScreenRect{Left: 3840 - 20 - 820, Top: 2160 - 20 - 820, Right: 3840 - 20, Bottom: 2160 - 20}
+	projW := int(math.Round(820.0 / 0.68))
+	projLeft := int(math.Round(float64(boxRect.Left) - 0.02*float64(projW)))
+	projTop := int(math.Round(float64(boxRect.Top) - 0.14*float64(projW)))
+	projMapRect := ScreenRect{
+		Left:   int32(projLeft),
+		Top:    int32(projTop),
+		Right:  int32(projLeft + projW),
+		Bottom: int32(projTop + projW),
+	}
+
+	lay := PhysicalBoxAndMapRectToOverlayLayout(boxRect, projMapRect, mon4K, 1.5)
+	if lay.BoxRect != boxRect {
+		t.Fatalf("expected BoxRect=%+v, got %+v", boxRect, lay.BoxRect)
+	}
+	wantLogical := int(math.Round(820.0 / 1.5)) // 547
+	if lay.MinimapSize != wantLogical {
+		t.Fatalf("expected MinimapSize=%d, got %d", wantLogical, lay.MinimapSize)
+	}
+	if math.Abs(lay.MapInnerScale-(1.0/0.68)) > 0.01 {
+		t.Fatalf("expected MapInnerScale ~1.4706 (not clamped at 1.35), got %.4f", lay.MapInnerScale)
+	}
+
+	// Verify ValidateAndClamp and ApplyMonitorProfile preserve 1.4706 & large offsets
+	cfg := DefaultOverlayConfig()
+	cfg.Bounds = OverlayBounds{X: 0, Y: 0, Width: 3840, Height: 2160}
+	cfg.MinimapSize = lay.MinimapSize
+	cfg.MinimapOffsetX = lay.MinimapOffsetX
+	cfg.MinimapOffsetY = lay.MinimapOffsetY
+	cfg.MapInnerScale = lay.MapInnerScale
+	cfg.MapInnerOffsetX = lay.MapInnerOffsetX
+	cfg.MapInnerOffsetY = lay.MapInnerOffsetY
+	cfg = ValidateAndClamp(cfg)
+	if math.Abs(cfg.MapInnerScale-lay.MapInnerScale) > 1e-4 {
+		t.Fatalf("ValidateAndClamp truncated MapInnerScale: got %.4f, want %.4f", cfg.MapInnerScale, lay.MapInnerScale)
+	}
+	prof := ProfileFromConfig(cfg, mon4K)
+	ApplyMonitorProfile(&cfg, prof, mon4K)
+	if math.Abs(cfg.MapInnerScale-lay.MapInnerScale) > 1e-4 {
+		t.Fatalf("ApplyMonitorProfile truncated MapInnerScale: got %.4f, want %.4f", cfg.MapInnerScale, lay.MapInnerScale)
+	}
+}
+
+func TestModeDockLayoutMigrationAndIndependentPersistence(t *testing.T) {
+	dir := t.TempDir()
+	routesDir := filepath.Join(dir, "routes")
+	if err := os.MkdirAll(routesDir, 0o755); err != nil {
+		t.Fatalf("mkdir failed: %v", err)
+	}
+
+	legacyJSON := `{
+		"opacity": 0.92,
+		"minimap_size": 480,
+		"minimap_offset_x": 24,
+		"minimap_offset_y": 30,
+		"map_inner_scale": 1.45,
+		"map_inner_offset_x": -18.5,
+		"map_inner_offset_y": 12.0,
+		"active_monitor_profile": "default_display@1920x1080",
+		"monitor_profiles": {
+			"default_display@1920x1080": {
+				"profile_key": "default_display@1920x1080",
+				"width": 1920,
+				"height": 1080,
+				"bounds": {"x": 0, "y": 0, "width": 1920, "height": 1080},
+				"minimap_size": 480,
+				"minimap_offset_x": 24,
+				"minimap_offset_y": 30,
+				"map_inner_scale": 1.45,
+				"map_inner_offset_x": -18.5,
+				"map_inner_offset_y": 12.0
+			}
+		}
+	}`
+	if err := os.WriteFile(filepath.Join(routesDir, "overlay_config.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy config failed: %v", err)
+	}
+
+	mgr := NewManager(dir, routesDir)
+	defer mgr.Close()
+	snap := mgr.Snapshot()
+	if snap.Config.AutoDockByMode == nil || !*snap.Config.AutoDockByMode {
+		t.Fatalf("expected AutoDockByMode default true")
+	}
+	if snap.Config.ActiveDockMode != DockModeGround || snap.Config.MinimapAnchor != MinimapAnchorBottomRight {
+		t.Fatalf("expected ground bottom-right after legacy migration, got mode=%q anchor=%q", snap.Config.ActiveDockMode, snap.Config.MinimapAnchor)
+	}
+	prof := snap.Config.MonitorProfiles["default_display@1920x1080"]
+	if prof.GroundLayout == nil || prof.GroundLayout.MinimapSize != 480 || math.Abs(prof.GroundLayout.MapInnerScale-1.45) > 1e-4 {
+		t.Fatalf("expected legacy ground layout migrated intact, got %+v", prof.GroundLayout)
+	}
+	if prof.AirLayout == nil || prof.AirLayout.Anchor != MinimapAnchorTopRight {
+		t.Fatalf("expected default air layout anchored at top-right, got %+v", prof.AirLayout)
+	}
+
+	// Switch to air -> auto docks top-right with independent air layout
+	airSnap := mgr.SetActiveDockMode(DockModeAir)
+	if airSnap.Config.ActiveDockMode != DockModeAir || airSnap.Config.MinimapAnchor != MinimapAnchorTopRight {
+		t.Fatalf("expected air top-right after switch, got mode=%q anchor=%q", airSnap.Config.ActiveDockMode, airSnap.Config.MinimapAnchor)
+	}
+	if _, err := mgr.UpdateConfig(map[string]any{
+		"minimap_size":     360,
+		"minimap_offset_x": 40,
+		"minimap_offset_y": 50,
+	}); err != nil {
+		t.Fatalf("UpdateConfig in air failed: %v", err)
+	}
+
+	// Switch back to ground -> restores 480/24/30/1.45 untouched
+	groundSnap := mgr.SetActiveDockMode(DockModeGround)
+	if groundSnap.Config.MinimapAnchor != MinimapAnchorBottomRight ||
+		groundSnap.Config.MinimapSize != 480 ||
+		groundSnap.Config.MinimapOffsetX != 24 ||
+		groundSnap.Config.MinimapOffsetY != 30 ||
+		math.Abs(groundSnap.Config.MapInnerScale-1.45) > 1e-4 {
+		t.Fatalf("expected ground layout preserved after air edits, got %+v", groundSnap.Config)
+	}
+
+	// Reload from disk and verify both mode layouts persisted independently
+	mgr2 := NewManager(dir, routesDir)
+	defer mgr2.Close()
+	snap2 := mgr2.Snapshot()
+	airSnap2 := mgr2.SetActiveDockMode(DockModeAir)
+	if airSnap2.Config.MinimapSize != 360 || airSnap2.Config.MinimapOffsetX != 40 || airSnap2.Config.MinimapOffsetY != 50 {
+		t.Fatalf("expected persisted air layout 360/40/50 after reload, got %+v (init=%+v)", airSnap2.Config, snap2.Config)
+	}
+
+	// Disabling auto_dock_by_mode prevents mode switch from changing anchor
+	if _, err := mgr2.UpdateConfig(map[string]any{"auto_dock_by_mode": false}); err != nil {
+		t.Fatalf("disable auto_dock_by_mode failed: %v", err)
+	}
+	staySnap := mgr2.SetActiveDockMode(DockModeGround)
+	if staySnap.Config.MinimapAnchor != MinimapAnchorTopRight || staySnap.Config.MinimapSize != 360 {
+		t.Fatalf("expected anchor/layout unchanged when auto_dock_by_mode=false, got %+v", staySnap.Config)
 	}
 }

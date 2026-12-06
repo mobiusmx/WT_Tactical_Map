@@ -35,8 +35,9 @@ type Manager struct {
 	offlineStore  *offlinedata.Store
 	onOfflineLoad func()
 
-	isGameRunning func() bool
-	refreshRunner RefreshRunner
+	isGameRunning     func() bool
+	refreshRunner     RefreshRunner
+	externalExtractor ExternalExtractorFunc
 
 	mu        sync.Mutex
 	cfg       Config
@@ -304,9 +305,32 @@ func (m *Manager) vaultSubDir(sub string) string {
 
 // ---------------- UserSkins ----------------
 
+func isInternalModMetaFile(name string) bool {
+	low := strings.ToLower(strings.TrimSpace(name))
+	if low == galleryMetaFileName {
+		return true
+	}
+	for _, cand := range coverPreviewCandidates {
+		if low == cand {
+			return true
+		}
+	}
+	return false
+}
+
 func scanSkinDirStats(dirPath string) (fileCount int, sizeBytes int64, previewRel string) {
+	for _, cand := range coverPreviewCandidates {
+		p := filepath.Join(dirPath, cand)
+		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Size() > 0 {
+			previewRel = cand
+			break
+		}
+	}
 	_ = filepath.WalkDir(dirPath, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if isInternalModMetaFile(d.Name()) {
 			return nil
 		}
 		info, errInfo := d.Info()
@@ -375,6 +399,10 @@ func (m *Manager) ListSkins() ([]SkinItem, error) {
 				HasPreview: prevRel != "",
 				PreviewRel: prevRel,
 				ModTime:    modTime,
+			}
+			if meta, ok := readGallerySourceMeta(full); ok {
+				item.GallerySource = meta.Source
+				item.GalleryItemID = meta.ItemID
 			}
 			if prevRel != "" {
 				item.PreviewURL = fmt.Sprintf("/api/mods/skins/preview?name=%s&state=%s", urlQueryEscape(name), stateStr)

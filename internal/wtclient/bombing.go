@@ -365,12 +365,12 @@ func machDragMultiplier(mach float64) float64 {
 		return 1.0
 	}
 	if mach <= 1.05 {
-		return 1.0 + ((mach-0.85)/0.20)*0.28
+		return 1.0 + ((mach-0.85)/0.20)*0.18
 	}
 	if mach <= 1.45 {
-		return 1.28 - ((mach-1.05)/0.40)*0.12
+		return 1.18 - ((mach-1.05)/0.40)*0.08
 	}
-	return 1.16
+	return 1.10
 }
 
 func bombDragAreas(spec offlinedata.BombSpec) (cda0, cdaBrake, tOpen0, tOpen1 float64) {
@@ -381,16 +381,16 @@ func bombDragAreas(spec offlinedata.BombSpec) (cda0, cdaBrake, tOpen0, tOpen1 fl
 	area := math.Pi * (cal * 0.5) * (cal * 0.5)
 
 	// Base zero-lift Cd referenced to frontal cross-section area (never conflate pylon drag_cx with free-fall Cd*A).
-	baseCd := 0.135
+	baseCd := 0.112
 	if spec.LengthM > 0 && cal > 0 {
 		fineness := spec.LengthM / cal
 		switch {
 		case fineness >= 7.5:
-			baseCd = 0.115 // streamlined low-drag GP (e.g. Mk82/83/84)
+			baseCd = 0.090 // streamlined low-drag GP (e.g. Mk82/83/84)
 		case fineness <= 4.5:
-			baseCd = 0.175 // stubby WWII GP
+			baseCd = 0.150 // stubby WWII GP
 		default:
-			baseCd = 0.135
+			baseCd = 0.112
 		}
 	}
 	cxMult := 1.0
@@ -630,8 +630,8 @@ func selectBombSpec(store *offlinedata.Store, vehType, preferredID string, bombB
 }
 
 func resolvePlayerPosAndHeading(tel map[string]any, objects []map[string]any) (px, py, hdgDeg float64, okPos, okHdg bool) {
-	playerObj, onMap, x, y := findPlayerObj(objects)
-	if onMap {
+	playerObj, hasPos, _, x, y := findPlayerObjDetailed(objects)
+	if hasPos && !math.IsNaN(x) && !math.IsInf(x, 0) && !math.IsNaN(y) && !math.IsInf(y, 0) {
 		px, py, okPos = x, y, true
 	}
 	// Primary: high-precision /indicators compass heading (immune to map_obj quantization jitter)
@@ -1532,8 +1532,8 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 		leadMs = *in.Config.ReleaseLeadMs
 		if leadMs < 0 {
 			leadMs = 0
-		} else if leadMs > 500 {
-			leadMs = 500
+		} else if leadMs > 800 {
+			leadMs = 800
 		}
 		leadMs = int(math.Round(float64(leadMs)/10.0)) * 10
 	}
@@ -1648,12 +1648,13 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 	}
 
 	// Project real-time CCIP impact point onto minimap normalized coordinates (updated below if two-stage fused)
+	ccipRangeM := resLead.DropRangeM + math.Max(0.0, horizMps*leadSec+0.5*aLong*leadSec*leadSec)
 	projectCCIP := func(projHdgDeg float64) {
 		if okPos && okHdg && in.MapInfo != nil {
 			if wx0, wz0, okW := offlinedata.NormalizedToWorld(px, py, in.MapInfo); okW {
 				rad := projHdgDeg * math.Pi / 180.0
-				wxImp := wx0 + math.Sin(rad)*res.DropRangeM
-				wzImp := wz0 + math.Cos(rad)*res.DropRangeM
+				wxImp := wx0 + math.Sin(rad)*ccipRangeM
+				wzImp := wz0 + math.Cos(rad)*ccipRangeM
 				if nx, ny, okN := offlinedata.WorldToNormalized(wxImp, wzImp, in.MapInfo); okN {
 					out.CCIPX = &nx
 					out.CCIPY = &ny
@@ -1684,10 +1685,10 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 
 			var tRel float64
 			hasRelTime := false
-			if closingMps > 15.0 && math.Abs(noseErrRaw) < 75.0 {
+			if closingMps > 15.0 && math.Abs(noseErrRaw) < 85.0 {
 				ca := SolveConstantAngleRelease(bomb, altAtLead, targetElevM, tasAtLead, vyAtLead, distAfterLead, closingAtLead, delaySec)
 				estApproachSec := (distAfterLead - resLead.DropRangeM) / math.Max(15.0, closingAtLead)
-				inFinalAttackWindow := math.Abs(noseErrRaw) <= 15.0 && (distM <= math.Max(2.0*res.DropRangeM, 2500.0) || estApproachSec <= 15.0)
+				inFinalAttackWindow := math.Abs(noseErrRaw) <= 15.0 && ((distM-res.DropRangeM) <= 2500.0 || estApproachSec <= 12.0)
 				safeGroundTau := 999.0
 				if effClimbMps < -1.0 {
 					safeGroundTau = (altM - (targetElevM + 20.0)) / (-effClimbMps)
@@ -1718,12 +1719,24 @@ func evaluateBombingCore(bt *BombingTracker, in BombingEvalInput, now time.Time)
 						drDt := 0.0
 						if bt != nil && activePitchManeuver {
 							drDt = bt.dropRangeRate
-							maxDr := closingAtLead * 0.65
-							if drDt > maxDr {
-								drDt = maxDr
-							} else if drDt < -maxDr {
-								drDt = -maxDr
+						} else if math.Abs(effClimbMps) >= 5.0 {
+							const altProbeDt = 0.5
+							solNext := SolveBombTrajectory(BombSolveInput{
+								Bomb:        bomb,
+								PlaneAltM:   altAtLead + effClimbMps*altProbeDt,
+								TargetElevM: targetElevM,
+								TasMps:      tasAtLead,
+								ClimbMps:    vyAtLead,
+							})
+							if solNext.Valid {
+								drDt = (solNext.DropRangeM - resLead.DropRangeM) / altProbeDt
 							}
+						}
+						maxDr := closingAtLead * 0.65
+						if drDt > maxDr {
+							drDt = maxDr
+						} else if drDt < -maxDr {
+							drDt = -maxDr
 						}
 						// sweepRemainM = (alongTrackM - deltaSLead) - DropRangeM(lead) => d(sweepRemainM)/dt = -(closingAtLead + drDt)
 						sweepSpeedMps := math.Max(15.0, closingAtLead+drDt)

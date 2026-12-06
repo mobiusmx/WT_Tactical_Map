@@ -12,6 +12,14 @@ import (
 const (
 	MinMinimapSizeCSS = 160
 	MaxMinimapSizeCSS = 2400
+	MinMapInnerScale  = 0.75
+	MaxMapInnerScale  = 4.00
+	MaxMapInnerOffset = 3200.0
+
+	MinimapAnchorBottomRight = "bottom-right"
+	MinimapAnchorTopRight    = "top-right"
+	DockModeGround           = "ground"
+	DockModeAir              = "air"
 )
 
 type HotkeyBinding struct {
@@ -39,9 +47,12 @@ type OverlayConfig struct {
 	CompassHideOnStandby    bool          `json:"compass_hide_on_standby"`
 	CompassFovDeg           int           `json:"compass_fov_deg"`
 	CompassOffsetY          int           `json:"compass_offset_y"`
-	MinimapSize             int           `json:"minimap_size"`
-	MinimapOffsetX          int           `json:"minimap_offset_x"`
-	MinimapOffsetY          int           `json:"minimap_offset_y"`
+	MinimapSize              int                             `json:"minimap_size"`
+	MinimapOffsetX           int                             `json:"minimap_offset_x"`
+	MinimapOffsetY           int                             `json:"minimap_offset_y"`
+	MinimapAnchor            string                          `json:"minimap_anchor,omitempty"`
+	AutoDockByMode           *bool                           `json:"auto_dock_by_mode,omitempty"`
+	ActiveDockMode           string                          `json:"active_dock_mode,omitempty"`
 	MinimapOpacity           float64                         `json:"minimap_opacity"`
 	OverlayMapBgOpacity      *float64                        `json:"overlay_map_bg_opacity,omitempty"`
 	OverlayTacticalOpacity   *float64                        `json:"overlay_tactical_opacity,omitempty"`
@@ -626,10 +637,13 @@ func DefaultOverlayConfig() OverlayConfig {
 		CompassHideOnStandby:    false,
 		CompassFovDeg:           120,
 		CompassOffsetY:          44,
-		MinimapSize:             320,
-		MinimapOffsetX:          18,
-		MinimapOffsetY:          18,
-		MinimapOpacity:          0.88,
+		MinimapSize:               320,
+		MinimapOffsetX:            18,
+		MinimapOffsetY:            18,
+		MinimapAnchor:             MinimapAnchorBottomRight,
+		AutoDockByMode:            boolPtr(true),
+		ActiveDockMode:            DockModeGround,
+		MinimapOpacity:            0.88,
 		OverlayMapBgOpacity:       floatPtr(0.88),
 		OverlayTacticalOpacity:    floatPtr(1.0),
 		AutoAlignOnMatchStart:     boolPtr(true),
@@ -737,6 +751,21 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 		cfg.AutoAlignOnMatchStart = &v
 	}
 
+	if cfg.AutoDockByMode == nil {
+		v := true
+		cfg.AutoDockByMode = &v
+	}
+	cfg.ActiveDockMode = NormalizeDockMode(cfg.ActiveDockMode)
+	if cfg.MinimapAnchor == "" {
+		if cfg.ActiveDockMode == DockModeAir {
+			cfg.MinimapAnchor = MinimapAnchorTopRight
+		} else {
+			cfg.MinimapAnchor = MinimapAnchorBottomRight
+		}
+	} else {
+		cfg.MinimapAnchor = NormalizeMinimapAnchor(cfg.MinimapAnchor, MinimapAnchorBottomRight)
+	}
+
 	if cfg.OverlayAutoRestoreBgInAir == nil {
 		v := true
 		cfg.OverlayAutoRestoreBgInAir = &v
@@ -744,21 +773,21 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 
 	if cfg.MapInnerScale == 0 {
 		cfg.MapInnerScale = 1.0
-	} else if cfg.MapInnerScale < 0.75 {
-		cfg.MapInnerScale = 0.75
-	} else if cfg.MapInnerScale > 1.35 {
-		cfg.MapInnerScale = 1.35
+	} else if cfg.MapInnerScale < MinMapInnerScale {
+		cfg.MapInnerScale = MinMapInnerScale
+	} else if cfg.MapInnerScale > MaxMapInnerScale {
+		cfg.MapInnerScale = MaxMapInnerScale
 	}
 
-	if cfg.MapInnerOffsetX < -600 {
-		cfg.MapInnerOffsetX = -600
-	} else if cfg.MapInnerOffsetX > 600 {
-		cfg.MapInnerOffsetX = 600
+	if cfg.MapInnerOffsetX < -MaxMapInnerOffset {
+		cfg.MapInnerOffsetX = -MaxMapInnerOffset
+	} else if cfg.MapInnerOffsetX > MaxMapInnerOffset {
+		cfg.MapInnerOffsetX = MaxMapInnerOffset
 	}
-	if cfg.MapInnerOffsetY < -600 {
-		cfg.MapInnerOffsetY = -600
-	} else if cfg.MapInnerOffsetY > 600 {
-		cfg.MapInnerOffsetY = 600
+	if cfg.MapInnerOffsetY < -MaxMapInnerOffset {
+		cfg.MapInnerOffsetY = -MaxMapInnerOffset
+	} else if cfg.MapInnerOffsetY > MaxMapInnerOffset {
+		cfg.MapInnerOffsetY = MaxMapInnerOffset
 	}
 
 	switch cfg.StrategyTier {
@@ -806,6 +835,15 @@ func ValidateAndClamp(cfg OverlayConfig) OverlayConfig {
 	}
 	if cfg.MonitorProfiles == nil {
 		cfg.MonitorProfiles = make(map[string]MonitorLayoutProfile)
+	} else {
+		for k, p := range cfg.MonitorProfiles {
+			scale := p.ScaleFactor
+			if scale < 0.5 || scale > 4.0 {
+				scale = 1.0
+			}
+			EnsureProfileModeLayouts(&p, p.Bounds, scale)
+			cfg.MonitorProfiles[k] = p
+		}
 	}
 	return cfg
 }
@@ -849,6 +887,10 @@ func CloneOverlayConfig(cfg OverlayConfig) OverlayConfig {
 		v := *cfg.AutoAlignOnMatchStart
 		cfg.AutoAlignOnMatchStart = &v
 	}
+	if cfg.AutoDockByMode != nil {
+		v := *cfg.AutoDockByMode
+		cfg.AutoDockByMode = &v
+	}
 	if cfg.OverlayAutoRestoreBgInAir != nil {
 		v := *cfg.OverlayAutoRestoreBgInAir
 		cfg.OverlayAutoRestoreBgInAir = &v
@@ -856,6 +898,14 @@ func CloneOverlayConfig(cfg OverlayConfig) OverlayConfig {
 	if cfg.MonitorProfiles != nil {
 		cp := make(map[string]MonitorLayoutProfile, len(cfg.MonitorProfiles))
 		for k, v := range cfg.MonitorProfiles {
+			if v.GroundLayout != nil {
+				gl := *v.GroundLayout
+				v.GroundLayout = &gl
+			}
+			if v.AirLayout != nil {
+				al := *v.AirLayout
+				v.AirLayout = &al
+			}
 			cp[k] = v
 		}
 		cfg.MonitorProfiles = cp
@@ -884,12 +934,16 @@ func saveOverlayConfig(configPath string, cfg OverlayConfig) error {
 
 // MatchAlignContext provides live match readiness and cached map.img bytes for AutoAlign.
 type MatchAlignContext struct {
-	InMatch       bool
-	IsGroundScale bool
-	IsAirContext  bool
-	MapGeneration int
-	PlayerAlive   bool
-	MapImageBytes []byte
+	InMatch         bool
+	IsGroundScale   bool
+	IsAirContext    bool
+	MapGeneration   int
+	PlayerAlive     bool
+	MapImageBytes   []byte
+	GridStepX       float64
+	GridStepY       float64
+	WorldSpanX      float64
+	WorldSpanY      float64
 }
 
 // AutoAlignSource supplies the current match state and map.img bytes without coupling to wtclient.

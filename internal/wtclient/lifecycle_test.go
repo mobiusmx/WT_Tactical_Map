@@ -1136,3 +1136,32 @@ func TestClient_MultiPathExit_CustomLobbyFrozenVsRespawn(t *testing.T) {
 		t.Fatalf("expected MatchStandby and active=false after Path C settle, got active=%v state=%s", active, c.fsm.State)
 	}
 }
+
+func TestHudMsg_NonFatalHitsTakenAndDealt(t *testing.T) {
+	fsm := NewMatchLifecycleFSM()
+	now := time.Unix(1700004000, 0)
+	fsm.Step(LifecycleInput{
+		Now:          now,
+		MapInfoValid: true,
+		MatchedMapID: "avg_poland",
+		Objects:      []map[string]any{{"role": "player", "x": 0.5, "y": 0.5}},
+		Indicators:   map[string]any{"valid": true, "army": "tank", "type": "germ_pzkpfw_vi_ausf_b_tiger_iip"},
+		Telemetry:    map[string]any{"valid": true, "army": "tank", "vehicle_type": "germ_pzkpfw_vi_ausf_b_tiger_iip"},
+		ConfiguredOwner: "TigerPlayer",
+		HudResp: &HudMsgResponse{
+			Damage: []HudMsgItem{
+				{ID: 1, Msg: "你严重损伤了敌方 M26", Enemy: false},
+				{ID: 2, Msg: "你的炮塔履带受损", Enemy: true},
+				{ID: 3, Msg: "PlayerB (T34) critically damaged TigerPlayer", Enemy: true},
+				{ID: 4, Msg: "You severely damaged EnemyTank", Enemy: false},
+			},
+		},
+		HudPolled: true,
+	})
+	if fsm.SelfDeaths != 0 {
+		t.Fatalf("non-fatal hits must not increment SelfDeaths, got %d", fsm.SelfDeaths)
+	}
+	if fsm.HudHitsTaken != 2 || fsm.HudHitsDealt != 2 {
+		t.Fatalf("expected HudHitsTaken=2 and HudHitsDealt=2, got taken=%d dealt=%d", fsm.HudHitsTaken, fsm.HudHitsDealt)
+	}
+}

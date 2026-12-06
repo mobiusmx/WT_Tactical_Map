@@ -618,3 +618,184 @@ func TestTracker_SelfDeathSeed_NoPlayerName(t *testing.T) {
 		t.Fatalf("expected kill anchored at player pos (0.44,0.62), got %+v", snap.Enemies[0].KillChain)
 	}
 }
+
+func TestParseHudDamage_ArrowWeaponPUAAndChinesePassive(t *testing.T) {
+	cases := []struct {
+		name       string
+		item       HudItem
+		wantAction ParsedActionKind
+		wantKiller string
+		wantKVeh   string
+		wantWeapon string
+		wantVictim string
+		wantVVeh   string
+		wantKAir   bool
+	}{
+		{
+			name:       "Real CN arrow with shell and Chinese tank parens",
+			item:       HudItem{ID: 301, Msg: "倔乡胡 (M7) -> M61 -> wczhendezhishila (四号坦克 H 型)", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantWeapon: "M61",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+		{
+			name:       "Unicode arrow with NBSP and fullwidth parens",
+			item:       HudItem{ID: 302, Msg: "倔乡胡\u00a0（M7）\u3000→\u3000wczhendezhishila（四号坦克 H 型）", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+		{
+			name:       "PUA weapon icon divider between two vehicle actors",
+			item:       HudItem{ID: 303, Msg: "AceKiller (Tiger II (H)) \ue012 PzGr 39/43  TargetAlly (T-34-85)", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "AceKiller",
+			wantKVeh:   "Tiger II (H)",
+			wantVictim: "TargetAlly",
+			wantVVeh:   "T-34-85",
+		},
+		{
+			name:       "icon/hud_msg_mp_dmg divider",
+			item:       HudItem{ID: 304, Msg: "PilotA (F-16C) icon/hud_msg_mp_dmg/aim9m VictimB (MiG-29)", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "PilotA",
+			wantKVeh:   "F-16C",
+			wantWeapon: "icon/hud_msg_mp_dmg/aim9m",
+			wantVictim: "VictimB",
+			wantVVeh:   "MiG-29",
+			wantKAir:   true,
+		},
+		{
+			name:       "Generalized CN passive kill",
+			item:       HudItem{ID: 305, Msg: "wczhendezhishila (四号坦克 H 型) 被 倔乡胡 (M7) 击毁", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+		{
+			name:       "CN 对...造成了致命伤害",
+			item:       HudItem{ID: 306, Msg: "倔乡胡 (M7) 对 wczhendezhishila (四号坦克 H 型) 造成了致命伤害", Enemy: false},
+			wantAction: ActionDamage,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+		{
+			name:       "CN 使...着火",
+			item:       HudItem{ID: 307, Msg: "倔乡胡 (M7) 使 wczhendezhishila (四号坦克 H 型) 着火", Enemy: false},
+			wantAction: ActionDamage,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+		{
+			name:       "CN 将...击毁",
+			item:       HudItem{ID: 308, Msg: "倔乡胡 (M7) 将 wczhendezhishila (四号坦克 H 型) 击毁", Enemy: false},
+			wantAction: ActionKill,
+			wantKiller: "倔乡胡",
+			wantKVeh:   "M7",
+			wantVictim: "wczhendezhishila",
+			wantVVeh:   "四号坦克 H 型",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := ParseHudDamage(tc.item, "Me", nil)
+			if ev.Action != tc.wantAction {
+				t.Fatalf("action=%s, want %s (raw=%q)", ev.Action, tc.wantAction, tc.item.Msg)
+			}
+			if ev.KillerName != tc.wantKiller {
+				t.Fatalf("killer=%q, want %q", ev.KillerName, tc.wantKiller)
+			}
+			if ev.KillerVehicle != tc.wantKVeh {
+				t.Fatalf("killerVeh=%q, want %q", ev.KillerVehicle, tc.wantKVeh)
+			}
+			if tc.wantWeapon != "" && ev.Weapon != tc.wantWeapon {
+				t.Fatalf("weapon=%q, want %q", ev.Weapon, tc.wantWeapon)
+			}
+			if ev.VictimName != tc.wantVictim {
+				t.Fatalf("victim=%q, want %q", ev.VictimName, tc.wantVictim)
+			}
+			if ev.VictimVehicle != tc.wantVVeh {
+				t.Fatalf("victimVeh=%q, want %q", ev.VictimVehicle, tc.wantVVeh)
+			}
+			if ev.KillerIsAir != tc.wantKAir {
+				t.Fatalf("killerIsAir=%v, want %v", ev.KillerIsAir, tc.wantKAir)
+			}
+		})
+	}
+}
+
+func TestTracker_ArrowChineseKill_ZeroPrior_AndDiagnosticsRecentLogs(t *testing.T) {
+	tr := NewTracker(nil)
+	mi := map[string]any{"valid": true, "map_min": []float64{-1024, -1024}, "map_max": []float64{1024, 1024}}
+	base := time.Unix(1700007000, 0)
+
+	ally1 := makeAlly(0.36, 0.54, "MediumTank")
+	stay := makeAlly(0.70, 0.70, "LightTank")
+
+	for i := 0; i < 4; i++ {
+		tr.Step(FrameInput{
+			Now:     base.Add(time.Duration(i*150) * time.Millisecond),
+			MatchID: "m_cn_arrow",
+			InMatch: true,
+			MapInfo: mi,
+			Objects: []map[string]any{ally1, stay},
+		})
+	}
+
+	// ally1 disappears for 3 frames -> arrow-separated CN hudmsg arrives with Enemy:false and HudKills:0
+	for i := 0; i < 3; i++ {
+		var dmg []HudItem
+		if i == 2 {
+			dmg = []HudItem{
+				{ID: 501, Msg: "倔乡胡 (M7) -> M61 -> wczhendezhishila (四号坦克 H 型)", Enemy: false},
+				{ID: 502, Msg: "无关系统提示文本", Enemy: false},
+			}
+		}
+		tr.Step(FrameInput{
+			Now:       base.Add(time.Duration(600+i*150) * time.Millisecond),
+			MatchID:   "m_cn_arrow",
+			InMatch:   true,
+			MapInfo:   mi,
+			Objects:   []map[string]any{stay},
+			HudDamage: dmg,
+		})
+	}
+
+	snap := tr.Snapshot(base.Add(1200 * time.Millisecond))
+	if len(snap.Enemies) != 1 {
+		t.Fatalf("expected 1 enemy, got %d (%+v)", len(snap.Enemies), snap.Enemies)
+	}
+	e := snap.Enemies[0]
+	if e.Name != "倔乡胡" || e.CurrentVehicle != "M7" || len(e.KillChain) != 1 {
+		t.Fatalf("unexpected enemy record: %+v", e)
+	}
+	if e.KillChain[0].X != 0.36 || e.KillChain[0].Y != 0.54 || e.KillChain[0].VictimVehicle != "四号坦克 H 型" {
+		t.Fatalf("unexpected kill chain node: %+v", e.KillChain[0])
+	}
+
+	diag := tr.Diagnostics()
+	if diag.RawDmgReceived != 2 || diag.ParsedEvents != 1 || diag.AnchoredKillsCount != 1 {
+		t.Fatalf("unexpected diag counts: %+v", diag)
+	}
+	if len(diag.RecentLogs) != 2 {
+		t.Fatalf("expected 2 recentLogs, got %d", len(diag.RecentLogs))
+	}
+	if diag.RecentLogs[0].FactionStatus != string(EventEnemyKillAlly) || diag.RecentLogs[0].CoordStatus != "anchored_high" || diag.RecentLogs[0].Weapon != "M61" {
+		t.Fatalf("unexpected resolved log entry: %+v", diag.RecentLogs[0])
+	}
+	if diag.RecentLogs[1].FactionStatus != "unparsed" || diag.RecentLogs[1].CoordStatus != "na" {
+		t.Fatalf("unexpected unparsed log entry: %+v", diag.RecentLogs[1])
+	}
+}

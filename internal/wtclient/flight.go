@@ -26,6 +26,7 @@ type FlightConfig struct {
 	PullupMarginSec       float64 // -0.3 ~ 3.0 seconds
 	PhysicsMode           string  // "auto" | "rb" | "ab"
 	StructuralWarnEnabled bool    // high-G wing-rip & Vne structural overspeed protection
+	PullupCanopyDisabled  bool    // default false => canopy height enabled for pull-up warnings
 }
 
 // ClimbAdvice provides dynamic optimal climb angle guidance for fixed-wing takeoff/climb.
@@ -41,6 +42,7 @@ type ClimbAdvice struct {
 // for forward terrain-profile CFIT pull-up warning.
 type FlightTerrainContext struct {
 	QueryElevation          func(worldX, worldZ float64) (float64, bool)
+	QueryCanopyHeight       func(worldX, worldZ float64) (float64, bool)
 	MapInfo                 map[string]any
 	Objects                 []map[string]any
 	NearestFriendlyAirfield *NearestAirfieldInfo
@@ -48,16 +50,47 @@ type FlightTerrainContext struct {
 	Config                  FlightConfig
 }
 
+type fuelSample struct {
+	at     time.Time
+	fuelKg float64
+}
+
+type tempSample struct {
+	at        time.Time
+	maxExcess float64
+}
+
 // FlightTracker maintains stateful flight telemetry calculations across frames
-// (fuel burn EWMA, continuous overheat duration, and CAS/Air safety warnings).
+// (airborne gate, fuel burn window/EMA, schmitt-hysteresis overheat, and CAS/Air safety warnings).
 type FlightTracker struct {
 	lastMatchID         string
 	lastVehicleKey      string
+	lastSubMode         VehicleSubMode
+	spawnedAt           time.Time
+	hasSpawnAlt         bool
+	spawnAltM           float64
+	spawnedInAir        bool
+	hasSpawnFuel        bool
+	spawnFuelKg         float64
+	airborneArmed       bool
+	airborneQualSince   time.Time
+	stallCondSince      time.Time
+	stallActive         bool
 	lastFuelKg          float64
 	lastFuelAt          time.Time
 	fuelBurnKgps        float64
 	fuelSamples         int
+	fuelWindow          []fuelSample
+	fuelBurnValid       bool
+	lastFuelEmaAt       time.Time
+	fuelAlertTier       int
+	fuelAlertAnnouncedTier int
+	fuelAlertSeq        int
+	tempWindow          []tempSample
 	overheatSince       time.Time
+	overheatLatched     bool
+	overheatLastAnnouncedExcess float64
+	overheatAlertSeq    int
 	climbPositiveStreak int
 	smoothRecClimbDeg   float64
 	hasSmoothRecClimb   bool
@@ -73,14 +106,30 @@ func NewFlightTracker() *FlightTracker {
 	return &FlightTracker{}
 }
 
-func (ft *FlightTracker) Reset() {
-	ft.lastMatchID = ""
-	ft.lastVehicleKey = ""
+func (ft *FlightTracker) resetSortie() {
+	ft.spawnedAt = time.Time{}
+	ft.hasSpawnAlt = false
+	ft.spawnAltM = 0
+	ft.spawnedInAir = false
+	ft.hasSpawnFuel = false
+	ft.spawnFuelKg = 0
+	ft.airborneArmed = false
+	ft.airborneQualSince = time.Time{}
+	ft.stallCondSince = time.Time{}
+	ft.stallActive = false
 	ft.lastFuelKg = 0
 	ft.lastFuelAt = time.Time{}
 	ft.fuelBurnKgps = 0
 	ft.fuelSamples = 0
+	ft.fuelWindow = nil
+	ft.fuelBurnValid = false
+	ft.lastFuelEmaAt = time.Time{}
+	ft.fuelAlertTier = 0
+	ft.fuelAlertAnnouncedTier = 0
+	ft.tempWindow = nil
 	ft.overheatSince = time.Time{}
+	ft.overheatLatched = false
+	ft.overheatLastAnnouncedExcess = 0
 	ft.climbPositiveStreak = 0
 	ft.smoothRecClimbDeg = 0
 	ft.hasSmoothRecClimb = false
@@ -90,6 +139,13 @@ func (ft *FlightTracker) Reset() {
 	ft.prevGLoad = 0
 	ft.hasPrevG = false
 	ft.prevGAt = time.Time{}
+}
+
+func (ft *FlightTracker) Reset() {
+	ft.lastMatchID = ""
+	ft.lastVehicleKey = ""
+	ft.lastSubMode = ""
+	ft.resetSortie()
 }
 
 func wrapDeg360(deg float64) float64 {
@@ -249,11 +305,31 @@ func (ft *FlightTracker) EnrichTelemetry(tel, indicators, st map[string]any, sub
 	ft.EnrichTelemetryWithContext(tel, indicators, st, subMode, matchID, now, nil)
 }
 
-func isGearExtended(indicators, st map[string]any) bool {
-	if v, ok := firstFloatFromKeys(st, []string{"gear, %"}); ok && v > 5.0 {
-		return true
+func extractGearPct(indicators, st map[string]any) (float64, bool) {
+	if v, ok := firstFloatFromKeys(st, []string{"gear, %"}); ok {
+		if v < 0 {
+			v = 0
+		} else if v > 100 {
+			v = 100
+		}
+		return v, true
 	}
-	if v, ok := firstFloatFromKeys(indicators, []string{"gears", "gear_l", "gear_r", "gear_c"}); ok && v > 0.05 {
+	if v, ok := firstFloatFromKeys(indicators, []string{"gears", "gear_l", "gear_r", "gear_c"}); ok {
+		if v <= 1.5 {
+			v *= 100.0
+		}
+		if v < 0 {
+			v = 0
+		} else if v > 100 {
+			v = 100
+		}
+		return v, true
+	}
+	return 0, false
+}
+
+func isGearExtended(indicators, st map[string]any) bool {
+	if v, ok := extractGearPct(indicators, st); ok && v > 5.0 {
 		return true
 	}
 	return false
@@ -284,21 +360,34 @@ func isPullupSilenced(tel, indicators, st map[string]any, effSpdKmh, climbMps fl
 }
 
 type terrainPullupResult struct {
-	Triggered       bool
-	Caution         bool
-	Level           string // "none" | "caution" | "critical"
-	Reason          string // "" | "terrain_ridge" | "ground_dive"
-	AudioSuppressed bool
-	GroundElevM     float64
-	TerrainAglM     float64
-	HasGround       bool
-	ImpactSec       int
-	TTISec          float64
-	TPulloutSec     float64
-	DeltaEM         float64
-	MinClearM       float64
-	AheadMaxM       float64
-	SafeMarginM     float64
+	Triggered            bool
+	Caution              bool
+	Level                string // "none" | "caution" | "critical"
+	Reason               string // "" | "terrain_ridge" | "ground_dive"
+	AudioSuppressed      bool
+	GroundElevM          float64
+	CanopyHeightM        float64
+	AheadCanopyMaxM      float64
+	EffectiveGroundElevM float64
+	TerrainAglM          float64
+	HasGround            bool
+	ImpactSec            int
+	TTISec               float64
+	TPulloutSec          float64
+	DeltaEM              float64
+	MinClearM            float64
+	AheadMaxM            float64
+	SafeMarginM          float64
+}
+
+func queryPullupCanopy(ctx *FlightTerrainContext, wx, wz float64) float64 {
+	if ctx == nil || ctx.Config.PullupCanopyDisabled || ctx.QueryCanopyHeight == nil {
+		return 0
+	}
+	if c, ok := ctx.QueryCanopyHeight(wx, wz); ok && c > 0 && !math.IsNaN(c) && !math.IsInf(c, 0) {
+		return c
+	}
+	return 0
 }
 
 func resolveFlightMarginSec(cfg FlightConfig) (mode string, margin float64) {
@@ -515,11 +604,16 @@ func evaluateForwardTerrainPullup(tel map[string]any, altM, effSpdKmh, climbMps 
 	if !okWorld {
 		return res
 	}
-	ground0, okG0 := ctx.QueryElevation(wx0, wz0)
+	bare0, okG0 := ctx.QueryElevation(wx0, wz0)
 	if !okG0 {
 		return res
 	}
-	res.GroundElevM = math.Round(ground0*10) / 10
+	canopy0 := queryPullupCanopy(ctx, wx0, wz0)
+	ground0 := bare0 + canopy0
+	res.GroundElevM = math.Round(bare0*10) / 10
+	res.CanopyHeightM = math.Round(canopy0*10) / 10
+	res.AheadCanopyMaxM = res.CanopyHeightM
+	res.EffectiveGroundElevM = math.Round(ground0*10) / 10
 	res.TerrainAglM = math.Round((altM-ground0)*10) / 10
 	res.HasGround = true
 
@@ -593,15 +687,21 @@ func evaluateForwardTerrainPullup(tel map[string]any, altM, effSpdKmh, climbMps 
 	hitTTI := 0.0
 	hitElev := ground0
 
+	aheadCanopyMax := canopy0
 	for step := 1; step <= int(maxLookaheadS/dtStep); step++ {
 		ft := float64(step) * dtStep
 		wx := wx0 + dirX*horizMps*ft
 		wz := wz0 + dirZ*horizMps*ft
 		predAlt := altM + vy*ft
-		gElev, ok := ctx.QueryElevation(wx, wz)
+		bareElev, ok := ctx.QueryElevation(wx, wz)
 		if !ok {
 			continue
 		}
+		cElev := queryPullupCanopy(ctx, wx, wz)
+		if ft <= 3.5 && cElev > aheadCanopyMax {
+			aheadCanopyMax = cElev
+		}
+		gElev := bareElev + cElev
 		if gElev > aheadMax {
 			aheadMax = gElev
 		}
@@ -629,6 +729,7 @@ func evaluateForwardTerrainPullup(tel map[string]any, altM, effSpdKmh, climbMps 
 		prevElev = gElev
 	}
 
+	res.AheadCanopyMaxM = math.Round(aheadCanopyMax*10) / 10
 	if !math.IsInf(minClear, 1) {
 		res.MinClearM = math.Round(minClear*10) / 10
 	}
@@ -820,6 +921,34 @@ func (ft *FlightTracker) computeClimbAdvice(tel map[string]any, subMode VehicleS
 	}
 }
 
+func resolveThermalRedlines(spec *offlinedata.AircraftSpec) (waterRed, oilRed, engRed float64) {
+	waterRed = 142.0
+	oilRed = 118.0
+	engRed = 900.0
+	if spec != nil {
+		if spec.WaterRedlineC > 0 {
+			waterRed = spec.WaterRedlineC
+		}
+		if spec.OilRedlineC > 0 {
+			oilRed = spec.OilRedlineC
+		}
+		if spec.EngineRedlineC > 0 {
+			engRed = spec.EngineRedlineC
+		}
+	}
+	return waterRed, oilRed, engRed
+}
+
+func resolveTakeoffSafeIasKmh(spec *offlinedata.AircraftSpec, uavKind UAVKind) float64 {
+	if uavKind == UAVKindStrike {
+		return resolveEffectiveStallSpeedKmh(spec, uavKind) * 1.25
+	}
+	if spec != nil && spec.StallSpeedKmh >= 30.0 {
+		return math.Max(105.0, spec.StallSpeedKmh*1.25)
+	}
+	return 180.0
+}
+
 // EnrichTelemetryWithContext augments base telemetry with Air/Heli CAS flight metrics
 // and optional 1s-5s forward terrain-profile CFIT pull-up warning.
 func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[string]any, subMode VehicleSubMode, matchID string, now time.Time, terrainCtx *FlightTerrainContext) {
@@ -839,25 +968,27 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		ft.Reset()
 		ft.lastMatchID = matchID
 		ft.lastVehicleKey = vehKey
+		ft.lastSubMode = subMode
 	} else if vehKey != "" && ft.lastVehicleKey != "" && vehKey != ft.lastVehicleKey {
-		// Vehicle switched mid-match: reset per-aircraft burn/overheat accumulators
-		ft.lastFuelKg = 0
-		ft.lastFuelAt = time.Time{}
-		ft.fuelBurnKgps = 0
-		ft.fuelSamples = 0
-		ft.overheatSince = time.Time{}
-		ft.climbPositiveStreak = 0
-		ft.smoothRecClimbDeg = 0
-		ft.hasSmoothRecClimb = false
-		ft.abDetected = false
-		ft.abNyStreak = 0
-		ft.ridgeHitStreak = 0
-		ft.prevGLoad = 0
-		ft.hasPrevG = false
-		ft.prevGAt = time.Time{}
+		ft.resetSortie()
 		ft.lastVehicleKey = vehKey
-	} else if vehKey != "" && ft.lastVehicleKey == "" {
-		ft.lastVehicleKey = vehKey
+		ft.lastSubMode = subMode
+	} else if ft.lastSubMode != "" && ft.lastSubMode != subMode && (subMode == SubModeAir || subMode == SubModeHeli) {
+		ft.resetSortie()
+		if vehKey != "" {
+			ft.lastVehicleKey = vehKey
+		}
+		ft.lastSubMode = subMode
+	} else {
+		if vehKey != "" && ft.lastVehicleKey == "" {
+			ft.lastVehicleKey = vehKey
+		}
+		if ft.lastSubMode == "" {
+			ft.lastSubMode = subMode
+		}
+	}
+	if ft.spawnedAt.IsZero() {
+		ft.spawnedAt = now
 	}
 
 	// 1. Radio altitude, AoA, G-load, WEP / afterburner
@@ -906,107 +1037,7 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 	tel["wep_active"] = wepActive
 	tel["afterburner"] = wepActive
 
-	// 2. Fuel burn rate & remaining time estimation
-	var fuelRemSec any
-	var fuelBurnKgps any
-	fuelLow, _ := tel["fuel_low"].(bool)
-
-	if curFuel, ok := toFloat(tel["fuel_kg"]); ok && curFuel >= 0 {
-		if !ft.lastFuelAt.IsZero() {
-			dt := now.Sub(ft.lastFuelAt).Seconds()
-			if curFuel > ft.lastFuelKg+1.0 {
-				// Refueled / respawned with fuller tank
-				ft.fuelBurnKgps = 0
-				ft.fuelSamples = 0
-				ft.lastFuelKg = curFuel
-				ft.lastFuelAt = now
-			} else if dt >= 0.5 && dt <= 30.0 {
-				delta := ft.lastFuelKg - curFuel
-				if delta > 0.01 {
-					instRate := delta / dt
-					if ft.fuelSamples == 0 || ft.fuelBurnKgps <= 0 {
-						ft.fuelBurnKgps = instRate
-					} else {
-						ft.fuelBurnKgps = 0.65*ft.fuelBurnKgps + 0.35*instRate
-					}
-					ft.fuelSamples++
-					ft.lastFuelKg = curFuel
-					ft.lastFuelAt = now
-				} else if dt >= 5.0 {
-					// Advance timestamp slowly if fuel unchanged
-					ft.lastFuelKg = curFuel
-					ft.lastFuelAt = now
-				}
-			} else if dt > 30.0 {
-				ft.lastFuelKg = curFuel
-				ft.lastFuelAt = now
-			}
-		} else {
-			ft.lastFuelKg = curFuel
-			ft.lastFuelAt = now
-		}
-
-		if ft.fuelBurnKgps > 0.005 {
-			burnRounded := math.Round(ft.fuelBurnKgps*100) / 100
-			fuelBurnKgps = burnRounded
-			rem := int(math.Round(curFuel / ft.fuelBurnKgps))
-			if rem < 0 {
-				rem = 0
-			} else if rem > 36000 {
-				rem = 36000
-			}
-			fuelRemSec = rem
-			if rem <= 180 {
-				fuelLow = true
-			}
-		}
-	}
-
-	tel["fuel_rem_sec"] = fuelRemSec
-	tel["fuel_burn_kgps"] = fuelBurnKgps
-	tel["fuel_low"] = fuelLow
-
-	// 3. Overheat duration & severity level
-	overheat, _ := tel["engine_overheat"].(bool)
-	overheatSec := 0
-	if overheat {
-		if ft.overheatSince.IsZero() {
-			ft.overheatSince = now
-		}
-		overheatSec = int(math.Round(now.Sub(ft.overheatSince).Seconds()))
-		if overheatSec < 0 {
-			overheatSec = 0
-		}
-	} else {
-		ft.overheatSince = time.Time{}
-	}
-
-	waterVal, hasWater := toFloat(tel["water_temp_c"])
-	oilVal, hasOil := toFloat(tel["oil_temp_c"])
-	engVal, hasEng := toFloat(tel["engine_temp_c"])
-
-	overheatLevel := "none"
-	if (overheat && overheatSec >= 8) ||
-		(hasWater && waterVal >= 115.0) ||
-		(hasOil && oilVal >= 118.0) ||
-		(hasEng && !hasWater && engVal >= 900.0) {
-		overheatLevel = "critical"
-	} else if overheat ||
-		(hasWater && waterVal >= 102.0) ||
-		(hasOil && oilVal >= 104.0) ||
-		(hasEng && !hasWater && engVal >= 820.0) {
-		overheatLevel = "warn"
-	}
-
-	tel["overheat_sec"] = overheatSec
-	tel["overheat_level"] = overheatLevel
-
-	// 4. Flight safety risks (Air / Heli only; recon UAVs are strictly silenced)
-	stallRisk := false
-	overspeedRisk := false
-	highGRisk := false
-	pullupRisk := false
-
+	// 2. Resolve AircraftSpec, FlightConfig, UAV kind, base kinematics, terrain ground, gear & effective physics mode
 	var acSpec *offlinedata.AircraftSpec
 	var flightCfg FlightConfig
 	if terrainCtx != nil {
@@ -1035,9 +1066,425 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 	}
 
 	isFlight := subMode == SubModeAir || subMode == SubModeHeli
+
+	baroAlt, hasBaroAlt := toFloat(tel["altitude_m"])
+	effAlt := 0.0
+	hasAlt := false
+	if hasRadioAlt && radioAltVal >= 0 {
+		effAlt = radioAltVal
+		hasAlt = true
+	} else if hasBaroAlt {
+		effAlt = baroAlt
+		hasAlt = true
+	}
+
+	effSpd := 0.0
+	hasSpd := false
+	if iasV, ok := toFloat(tel["ias_kmh"]); ok {
+		effSpd = iasV
+		hasSpd = true
+	} else if spdV, ok := toFloat(tel["speed_kmh"]); ok {
+		effSpd = spdV
+		hasSpd = true
+	}
+
+	climbMps, hasClimb := toFloat(tel["climb_mps"])
+	if isFlight && uavKind != UAVKindRecon && hasClimb && climbMps > 2.5 {
+		ft.climbPositiveStreak++
+	} else if !isFlight || uavKind == UAVKindRecon || !hasClimb || climbMps <= 2.5 {
+		ft.climbPositiveStreak = 0
+	}
+	machVal, hasMach := toFloat(tel["mach"])
+	pitchDeg, hasPitch := toFloat(tel["pitch_deg"])
+	throttlePct, hasThrottle := toFloat(tel["throttle_pct"])
+	if !hasThrottle && st != nil {
+		if v, ok := firstFloatFromKeys(st, []string{"throttle 1, %", "throttle, %"}); ok {
+			throttlePct = v
+			hasThrottle = true
+		}
+	}
+	if !hasThrottle && indicators != nil {
+		if v, ok := toFloat(indicators["throttle"]); ok {
+			if v <= 1.5 {
+				v *= 100.0
+			}
+			throttlePct = v
+			hasThrottle = true
+		}
+	}
+
+	gearPct, hasGear := extractGearPct(indicators, st)
+	hasRetractableGear := true
+	if acSpec != nil && acSpec.HasRetractGear != nil && !*acSpec.HasRetractGear {
+		hasRetractableGear = false
+	}
+
+	// Detect Arcade (AB) high-G physics automatically from /state Ny peaks
+	gNow, hasGNow := toFloat(gLoad)
+	refPullG := computeRefPulloutG(acSpec)
+	if hasGNow && isFlight && uavKind != UAVKindRecon {
+		if math.Abs(gNow) > refPullG*1.15 {
+			ft.abNyStreak++
+			if ft.abNyStreak >= 2 || math.Abs(gNow) > refPullG*1.35 {
+				ft.abDetected = true
+			}
+		} else {
+			ft.abNyStreak = 0
+		}
+	}
+	effPhysicsMode := resolveEffectivePhysicsMode(flightCfg, ft.abDetected)
+	tel["physics_mode_effective"] = effPhysicsMode
+
+	// Query local 2D terrain elevation at player position (if available) for true AGL gating
+	var terrainGroundElev float64
+	var hasTerrainGround bool
+	if terrainCtx != nil && terrainCtx.QueryElevation != nil && terrainCtx.MapInfo != nil {
+		if _, playerOnMap, px, py := findPlayerObj(terrainCtx.Objects); playerOnMap {
+			if wx0, wz0, okWorld := offlinedata.NormalizedToWorld(px, py, terrainCtx.MapInfo); okWorld {
+				if g0, okG0 := terrainCtx.QueryElevation(wx0, wz0); okG0 {
+					terrainGroundElev = g0
+					hasTerrainGround = true
+				}
+			}
+		}
+	}
+
+	// 3. Airborne Gate & Approach Protection (strictly prohibit baro H,m as direct AGL)
+	var gateAglM float64
+	hasGateAgl := false
+	takeoffSafeIas := resolveTakeoffSafeIasKmh(acSpec, uavKind)
+	gearExtended := hasRetractableGear && hasGear && gearPct > 10.0
+
+	if hasTerrainGround && hasBaroAlt {
+		gateAglM = math.Max(0.0, baroAlt-terrainGroundElev)
+		hasGateAgl = true
+	} else if hasRadioAlt && radioAltVal >= 0 {
+		gateAglM = radioAltVal
+		hasGateAgl = true
+	} else if hasBaroAlt {
+		if !ft.hasSpawnAlt {
+			ft.spawnAltM = baroAlt
+			ft.hasSpawnAlt = true
+			if !gearExtended && hasSpd && effSpd >= takeoffSafeIas && baroAlt >= 300.0 {
+				ft.spawnedInAir = true
+			}
+		}
+		if ft.spawnedInAir {
+			gateAglM = math.Max(baroAlt-ft.spawnAltM, 100.0)
+		} else {
+			gateAglM = math.Max(0.0, baroAlt-ft.spawnAltM)
+		}
+		hasGateAgl = true
+	}
+
+	if isFlight && uavKind != UAVKindRecon {
+		gearRetracted := !hasRetractableGear || !hasGear || gearPct <= 10.0
+		qualifiesAirborne := false
+		if subMode == SubModeAir {
+			qualifiesAirborne = hasGateAgl && gateAglM >= 45.0 && hasSpd && effSpd >= takeoffSafeIas && gearRetracted
+		} else if subMode == SubModeHeli {
+			qualifiesAirborne = hasGateAgl && gateAglM >= 45.0
+		}
+
+		if !ft.airborneArmed {
+			if qualifiesAirborne {
+				if ft.airborneQualSince.IsZero() {
+					ft.airborneQualSince = now
+				} else if now.Sub(ft.airborneQualSince) >= 2*time.Second {
+					ft.airborneArmed = true
+				}
+			} else {
+				ft.airborneQualSince = time.Time{}
+			}
+		} else {
+			// Reset airborne gate only after touching down and rolling slow on runway
+			onGroundSlow := hasRetractableGear && hasGear && gearPct >= 50.0 && hasGateAgl && gateAglM < 15.0 && hasSpd && effSpd < 60.0
+			if onGroundSlow {
+				ft.airborneArmed = false
+				ft.airborneQualSince = time.Time{}
+			}
+		}
+	} else {
+		ft.airborneArmed = false
+		ft.airborneQualSince = time.Time{}
+	}
+
+	approachProtected := isFlight && uavKind != UAVKindRecon &&
+		hasRetractableGear && hasGear && gearPct >= 50.0 &&
+		hasGateAgl && gateAglM < 80.0
+
+	tel["airborne_armed"] = ft.airborneArmed
+	tel["approach_protected"] = approachProtected
+	if hasGateAgl {
+		tel["gate_agl_m"] = math.Round(gateAglM*10) / 10
+	}
+
+	// 4. Fuel burn sliding window (20~35s) + EMA + actual consumption + tiered single-shot alerts
+	var fuelRemSec any
+	var fuelBurnKgps any
+	fuelLow := false
+
+	if curFuel, ok := toFloat(tel["fuel_kg"]); ok && curFuel >= 0 {
+		if !ft.hasSpawnFuel {
+			ft.spawnFuelKg = curFuel
+			ft.hasSpawnFuel = true
+		}
+
+		if !ft.lastFuelAt.IsZero() && curFuel > ft.lastFuelKg+1.0 {
+			// Refueled or respawned with fuller tank
+			ft.fuelBurnKgps = 0
+			ft.fuelSamples = 0
+			ft.fuelWindow = nil
+			ft.fuelBurnValid = false
+			ft.lastFuelEmaAt = time.Time{}
+			ft.fuelAlertTier = 0
+			ft.fuelAlertAnnouncedTier = 0
+			ft.spawnFuelKg = curFuel
+			ft.hasSpawnFuel = true
+			ft.spawnedAt = now
+			if curFuel > ft.lastFuelKg+5.0 || !ft.airborneArmed || (hasGateAgl && gateAglM < 45.0) || (hasSpd && effSpd < 120.0) {
+				ft.airborneArmed = false
+				ft.airborneQualSince = time.Time{}
+				ft.hasSpawnAlt = false
+				ft.spawnedInAir = false
+			}
+		}
+
+		if len(ft.fuelWindow) == 0 || now.Sub(ft.fuelWindow[len(ft.fuelWindow)-1].at) >= 1*time.Second || math.Abs(ft.fuelWindow[len(ft.fuelWindow)-1].fuelKg-curFuel) >= 0.5 {
+			ft.fuelWindow = append(ft.fuelWindow, fuelSample{at: now, fuelKg: curFuel})
+		}
+		cutoffFuel := now.Add(-45 * time.Second)
+		trimIdx := 0
+		for trimIdx < len(ft.fuelWindow) && ft.fuelWindow[trimIdx].at.Before(cutoffFuel) {
+			trimIdx++
+		}
+		if trimIdx > 0 && trimIdx < len(ft.fuelWindow) {
+			ft.fuelWindow = append([]fuelSample(nil), ft.fuelWindow[trimIdx:]...)
+		} else if trimIdx >= len(ft.fuelWindow) {
+			ft.fuelWindow = ft.fuelWindow[:0]
+		}
+
+		// Find earliest window reference in [20s, 35s] ago (preferring ~25-30s span)
+		var winRef *fuelSample
+		for i := range ft.fuelWindow {
+			span := now.Sub(ft.fuelWindow[i].at).Seconds()
+			if span >= 20.0 && span <= 35.0 {
+				winRef = &ft.fuelWindow[i]
+				break
+			}
+		}
+		if winRef == nil && len(ft.fuelWindow) >= 2 {
+			// Fallback to oldest sample if >= 20s old and <= 45s
+			span := now.Sub(ft.fuelWindow[0].at).Seconds()
+			if span >= 20.0 {
+				winRef = &ft.fuelWindow[0]
+			}
+		}
+
+		if winRef != nil {
+			span := now.Sub(winRef.at).Seconds()
+			burned := winRef.fuelKg - curFuel
+			if span >= 20.0 && burned > 0.05 {
+				winRate := burned / span
+				if !ft.fuelBurnValid || ft.fuelBurnKgps <= 0 {
+					ft.fuelBurnKgps = winRate
+					ft.fuelBurnValid = true
+					ft.lastFuelEmaAt = now
+				} else if ft.lastFuelEmaAt.IsZero() || now.Sub(ft.lastFuelEmaAt) >= 1*time.Second {
+					ft.fuelBurnKgps = 0.85*ft.fuelBurnKgps + 0.15*winRate
+					ft.lastFuelEmaAt = now
+				}
+				ft.fuelSamples++
+			}
+		} else if len(ft.fuelWindow) >= 2 {
+			// Warm-up (<20s) display-only estimate if at least 10s elapsed and >= 1.0kg burned
+			oldest := ft.fuelWindow[0]
+			span := now.Sub(oldest.at).Seconds()
+			burned := oldest.fuelKg - curFuel
+			if span >= 10.0 && burned >= 1.0 {
+				ft.fuelBurnKgps = burned / span
+				ft.fuelSamples++
+			}
+		}
+
+		ft.lastFuelKg = curFuel
+		ft.lastFuelAt = now
+
+		if ft.fuelBurnKgps > 0.005 {
+			burnRounded := math.Round(ft.fuelBurnKgps*100) / 100
+			fuelBurnKgps = burnRounded
+			rem := int(math.Round(curFuel / ft.fuelBurnKgps))
+			if rem < 0 {
+				rem = 0
+			} else if rem > 36000 {
+				rem = 36000
+			}
+			fuelRemSec = rem
+
+			minBurnedKg := math.Max(3.0, math.Min(15.0, ft.spawnFuelKg*0.05))
+			hasSubstantialBurn := ft.hasSpawnFuel && (ft.spawnFuelKg-curFuel) >= minBurnedKg
+			fuelEligible := isFlight &&
+				uavKind != UAVKindRecon &&
+				ft.airborneArmed &&
+				!approachProtected &&
+				now.Sub(ft.spawnedAt) >= 45*time.Second &&
+				(ft.fuelBurnValid || (curFuel <= 0.1 && hasSubstantialBurn)) &&
+				hasSubstantialBurn
+
+			if fuelEligible {
+				if rem >= 300 {
+					ft.fuelAlertTier = 0
+				} else if rem < 120 {
+					ft.fuelAlertTier = 2
+				} else if rem < 240 {
+					if ft.fuelAlertTier < 1 {
+						ft.fuelAlertTier = 1
+					}
+				}
+				if ft.fuelAlertTier > ft.fuelAlertAnnouncedTier {
+					ft.fuelAlertAnnouncedTier = ft.fuelAlertTier
+					ft.fuelAlertSeq++
+				}
+				fuelLow = ft.fuelAlertTier >= 1
+			} else {
+				fuelLow = false
+			}
+		}
+	}
+
+	tel["fuel_rem_sec"] = fuelRemSec
+	tel["fuel_burn_kgps"] = fuelBurnKgps
+	tel["fuel_low"] = fuelLow
+	tel["fuel_low_tier"] = ft.fuelAlertTier
+	tel["fuel_alert_seq"] = ft.fuelAlertSeq
+
+	// 5. Overheat state machine: [AB] exempt + offline .blk redlines + cooling suppression + schmitt hysteresis
+	waterVal, hasWater := toFloat(tel["water_temp_c"])
+	oilVal, hasOil := toFloat(tel["oil_temp_c"])
+	engVal, hasEng := toFloat(tel["engine_temp_c"])
+
+	overheat := false
+	overheatSec := 0
+	overheatLevel := "none"
+
+	if !isFlight || uavKind == UAVKindRecon || effPhysicsMode == "ab" {
+		ft.overheatLatched = false
+		ft.overheatSince = time.Time{}
+		ft.overheatLastAnnouncedExcess = 0
+		ft.tempWindow = nil
+	} else {
+		waterRed, oilRed, engRed := resolveThermalRedlines(acSpec)
+		maxExcess := math.Inf(-1)
+		hasTemp := false
+		if hasWater {
+			ex := waterVal - waterRed
+			if !hasTemp || ex > maxExcess {
+				maxExcess = ex
+				hasTemp = true
+			}
+		}
+		if hasOil {
+			ex := oilVal - oilRed
+			if !hasTemp || ex > maxExcess {
+				maxExcess = ex
+				hasTemp = true
+			}
+		}
+		if hasEng && (!hasWater || (acSpec != nil && acSpec.EngineRedlineC > 0)) {
+			ex := engVal - engRed
+			if !hasTemp || ex > maxExcess {
+				maxExcess = ex
+				hasTemp = true
+			}
+		}
+
+		if hasTemp {
+			tempFalling := false
+			if len(ft.tempWindow) > 0 {
+				prev := ft.tempWindow[len(ft.tempWindow)-1]
+				var ref *tempSample
+				for i := len(ft.tempWindow) - 1; i >= 0; i-- {
+					if now.Sub(ft.tempWindow[i].at) >= 1*time.Second {
+						ref = &ft.tempWindow[i]
+						break
+					}
+				}
+				if ref != nil && maxExcess <= ref.maxExcess-0.5 && maxExcess <= prev.maxExcess+0.1 {
+					tempFalling = true
+				}
+			}
+
+			ft.tempWindow = append(ft.tempWindow, tempSample{at: now, maxExcess: maxExcess})
+			cutoffTemp := now.Add(-6 * time.Second)
+			tTrim := 0
+			for tTrim < len(ft.tempWindow) && ft.tempWindow[tTrim].at.Before(cutoffTemp) {
+				tTrim++
+			}
+			if tTrim > 0 && tTrim < len(ft.tempWindow) {
+				ft.tempWindow = append([]tempSample(nil), ft.tempWindow[tTrim:]...)
+			} else if tTrim >= len(ft.tempWindow) {
+				ft.tempWindow = ft.tempWindow[:0]
+			}
+
+			coolingSuppressed := hasThrottle && throttlePct <= 40.0 && tempFalling
+
+			if !ft.overheatLatched {
+				if maxExcess >= 0.0 && !coolingSuppressed {
+					ft.overheatLatched = true
+					ft.overheatSince = now
+					ft.overheatLastAnnouncedExcess = maxExcess
+					ft.overheatAlertSeq++
+				}
+			} else {
+				if maxExcess <= -10.0 {
+					ft.overheatLatched = false
+					ft.overheatSince = time.Time{}
+					ft.overheatLastAnnouncedExcess = 0
+				} else if maxExcess >= ft.overheatLastAnnouncedExcess+8.0 && !coolingSuppressed {
+					ft.overheatLastAnnouncedExcess = maxExcess
+					ft.overheatAlertSeq++
+				}
+			}
+
+			if ft.overheatLatched {
+				overheat = true
+				if ft.overheatSince.IsZero() {
+					ft.overheatSince = now
+				}
+				overheatSec = int(math.Round(now.Sub(ft.overheatSince).Seconds()))
+				if overheatSec < 0 {
+					overheatSec = 0
+				}
+				if overheatSec >= 8 || maxExcess >= 8.0 {
+					overheatLevel = "critical"
+				} else {
+					overheatLevel = "warn"
+				}
+			}
+		} else {
+			ft.overheatLatched = false
+			ft.overheatSince = time.Time{}
+			ft.overheatLastAnnouncedExcess = 0
+		}
+	}
+
+	tel["engine_overheat"] = overheat
+	tel["overheat_latched"] = ft.overheatLatched
+	tel["overheat_sec"] = overheatSec
+	tel["overheat_level"] = overheatLevel
+	tel["overheat_alert_seq"] = ft.overheatAlertSeq
+
+	// 6. Flight safety risks (Air / Heli only; recon UAVs are strictly silenced)
+	stallRisk := false
+	overspeedRisk := false
+	highGRisk := false
+	pullupRisk := false
+
 	if uavKind == UAVKindRecon {
 		ft.ridgeHitStreak = 0
 		ft.hasSmoothRecClimb = false
+		ft.stallCondSince = time.Time{}
+		ft.stallActive = false
 		tel["pullup_reason"] = ""
 		tel["pullup_caution"] = false
 		tel["pullup_level"] = "none"
@@ -1045,71 +1492,11 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		tel["pullup_voice_muted"] = true
 		tel["climb_advice"] = nil
 	} else if isFlight {
-		effAlt := 0.0
-		hasAlt := false
-		if hasRadioAlt && radioAltVal >= 0 {
-			effAlt = radioAltVal
-			hasAlt = true
-		} else if altV, ok := toFloat(tel["altitude_m"]); ok {
-			effAlt = altV
-			hasAlt = true
-		}
-
-		effSpd := 0.0
-		hasSpd := false
-		if iasV, ok := toFloat(tel["ias_kmh"]); ok {
-			effSpd = iasV
-			hasSpd = true
-		} else if spdV, ok := toFloat(tel["speed_kmh"]); ok {
-			effSpd = spdV
-			hasSpd = true
-		}
-
-		climbMps, hasClimb := toFloat(tel["climb_mps"])
-		if hasClimb && climbMps > 2.5 {
-			ft.climbPositiveStreak++
-		} else {
-			ft.climbPositiveStreak = 0
-		}
-		machVal, hasMach := toFloat(tel["mach"])
-		pitchDeg, hasPitch := toFloat(tel["pitch_deg"])
-		throttlePct, hasThrottle := toFloat(tel["throttle_pct"])
-		if !hasThrottle && st != nil {
-			if v, ok := firstFloatFromKeys(st, []string{"throttle 1, %", "throttle, %"}); ok {
-				throttlePct = v
-				hasThrottle = true
-			}
-		}
-		if !hasThrottle && indicators != nil {
-			if v, ok := toFloat(indicators["throttle"]); ok {
-				if v <= 1.5 {
-					v *= 100.0
-				}
-				throttlePct = v
-				hasThrottle = true
-			}
-		}
 		pullupReason := ""
 		pullupCaution := false
 		pullupLevel := "none"
 		flightMode, tMargin := resolveFlightMarginSec(flightCfg)
 		pullupVoiceMuted := flightMode == "visual_only"
-
-		// Detect Arcade (AB) high-G physics automatically from /state Ny peaks
-		gNow, hasGNow := toFloat(gLoad)
-		refPullG := computeRefPulloutG(acSpec)
-		if hasGNow {
-			if math.Abs(gNow) > refPullG*1.15 {
-				ft.abNyStreak++
-				if ft.abNyStreak >= 2 || math.Abs(gNow) > refPullG*1.35 {
-					ft.abDetected = true
-				}
-			} else {
-				ft.abNyStreak = 0
-			}
-		}
-		effPhysicsMode := resolveEffectivePhysicsMode(flightCfg, ft.abDetected)
-		tel["physics_mode_effective"] = effPhysicsMode
 
 		var gDot float64
 		if hasGNow {
@@ -1125,16 +1512,46 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		}
 
 		if subMode == SubModeAir {
-			stallRisk = evaluateStallRisk(
-				uavKind,
-				hasAlt, effAlt,
-				hasSpd, effSpd,
-				hasAoA, aoaVal,
-				hasClimb, climbMps,
-				hasPitch, pitchDeg,
-				hasThrottle, throttlePct,
-				acSpec,
-			)
+			// Stall warning: strictly gated by airborneArmed + AGL >= 45m + gear retracted + !approachProtected + 0.6s debounce + hysteresis
+			stallGateOK := ft.airborneArmed && !approachProtected && hasGateAgl && gateAglM >= 45.0 && (!hasRetractableGear || !hasGear || gearPct <= 10.0)
+			if !stallGateOK {
+				ft.stallCondSince = time.Time{}
+				ft.stallActive = false
+				stallRisk = false
+			} else {
+				rawStall := evaluateStallRisk(
+					uavKind,
+					hasGateAgl, gateAglM,
+					hasSpd, effSpd,
+					hasAoA, aoaVal,
+					hasClimb, climbMps,
+					hasPitch, pitchDeg,
+					hasThrottle, throttlePct,
+					acSpec,
+				)
+				if !ft.stallActive {
+					if rawStall {
+						if ft.stallCondSince.IsZero() {
+							ft.stallCondSince = now
+						} else if now.Sub(ft.stallCondSince) >= 600*time.Millisecond {
+							ft.stallActive = true
+						}
+					} else {
+						ft.stallCondSince = time.Time{}
+					}
+				} else {
+					stallKmh := resolveEffectiveStallSpeedKmh(acSpec, uavKind)
+					recoverSpd := stallKmh*1.35 + 10.0
+					if uavKind == UAVKindStrike {
+						recoverSpd = stallKmh*1.22 + 10.0
+					}
+					if !rawStall && hasSpd && effSpd >= recoverSpd && (!hasAoA || aoaVal < 11.0) {
+						ft.stallActive = false
+						ft.stallCondSince = time.Time{}
+					}
+				}
+				stallRisk = ft.stallActive
+			}
 
 			// High-G wing-rip & Vne structural overspeed protection (independent from bombing overspeed)
 			gPosRed, gNegRed, vneKmh, mne := estimateStructuralLimits(acSpec, effPhysicsMode)
@@ -1167,7 +1584,6 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 			}
 
 			silenced := isPullupSilenced(tel, indicators, st, effSpd, climbMps, terrainCtx)
-			baroAlt, hasBaroAlt := toFloat(tel["altitude_m"])
 
 			// Resolve ground elevation and true AGL (radio altimeter > baro - terrain_3c > baro fallback)
 			trueAgl := 0.0
@@ -1185,6 +1601,8 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 				if tr.HasGround {
 					tel["ground_elev_m"] = tr.GroundElevM
 					tel["terrain_elev_m"] = tr.GroundElevM
+					tel["canopy_height_m"] = tr.CanopyHeightM
+					tel["effective_ground_elev_m"] = tr.EffectiveGroundElevM
 					tel["terrain_agl_m"] = tr.TerrainAglM
 					tel["terrain_ahead_max_m"] = tr.AheadMaxM
 					tel["pullup_safe_margin_m"] = tr.SafeMarginM
@@ -1196,6 +1614,7 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 					}
 				}
 			}
+			tel["pullup_canopy_active"] = terrainCtx != nil && !terrainCtx.Config.PullupCanopyDisabled && terrainCtx.QueryCanopyHeight != nil
 			if !hasTrueAgl && hasAlt {
 				trueAgl = effAlt
 				hasTrueAgl = true
@@ -1226,7 +1645,19 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 						tasMps = t / 3.6
 					}
 					if hasTrueAgl && hasClimb {
-						envLvl, hReq, tti, tPull := evaluateChinesePulloutEnvelope(trueAgl, tasMps, climbMps, rollAbs, tMargin, acSpec, effPhysicsMode)
+						// Pull-up AGL incorporates forest canopy height (never used by CCIP/CCRP bombing).
+						pullupAgl := trueAgl
+						if aglSource == "terrain_3c" {
+							if tr.AheadCanopyMaxM > tr.CanopyHeightM {
+								pullupAgl = math.Max(0.0, trueAgl-(tr.AheadCanopyMaxM-tr.CanopyHeightM))
+							}
+						} else {
+							diveCanopy := math.Max(tr.CanopyHeightM, tr.AheadCanopyMaxM)
+							if diveCanopy > 0 {
+								pullupAgl = math.Max(0.0, trueAgl-diveCanopy)
+							}
+						}
+						envLvl, hReq, tti, tPull := evaluateChinesePulloutEnvelope(pullupAgl, tasMps, climbMps, rollAbs, tMargin, acSpec, effPhysicsMode)
 						if hReq > 0 {
 							tel["pullup_h_req_m"] = math.Round(hReq*10) / 10
 						}
@@ -1283,6 +1714,8 @@ func (ft *FlightTracker) EnrichTelemetryWithContext(tel, indicators, st map[stri
 		tel["pullup_audio_suppressed"] = false
 		tel["pullup_voice_muted"] = pullupVoiceMuted
 	} else {
+		ft.stallCondSince = time.Time{}
+		ft.stallActive = false
 		tel["climb_advice"] = nil
 	}
 

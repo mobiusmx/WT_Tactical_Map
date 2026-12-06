@@ -280,14 +280,16 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 				hDist = c.hamming
 			}
 			return &TerrainMatch{
-				LevelID:     c.entry.LevelID,
-				NameZh:      c.entry.NameZh,
-				NameEn:      c.entry.NameEn,
-				MatchMethod: method,
-				HammingDist: hDist,
-				MinHM:       c.entry.MinHM,
-				MaxHM:       c.entry.MaxHM,
-				WaterLevelM: c.entry.WaterLevelM,
+				LevelID:         c.entry.LevelID,
+				NameZh:          c.entry.NameZh,
+				NameEn:          c.entry.NameEn,
+				MatchMethod:     method,
+				HammingDist:     hDist,
+				CanopyMaxM:      c.entry.CanopyMaxM,
+				CanopyForestPct: c.entry.CanopyForestPct,
+				MinHM:           c.entry.MinHM,
+				MaxHM:           c.entry.MaxHM,
+				WaterLevelM:     c.entry.WaterLevelM,
 			}
 		}
 	} else if len(coordCands) > 1 {
@@ -306,14 +308,16 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 			if bestIdx >= 0 && coordCands[bestIdx].hamming <= 18 {
 				c := coordCands[bestIdx]
 				return &TerrainMatch{
-					LevelID:     c.entry.LevelID,
-					NameZh:      c.entry.NameZh,
-					NameEn:      c.entry.NameEn,
-					MatchMethod: "coord+dhash",
-					HammingDist: c.hamming,
-					MinHM:       c.entry.MinHM,
-					MaxHM:       c.entry.MaxHM,
-					WaterLevelM: c.entry.WaterLevelM,
+					LevelID:         c.entry.LevelID,
+					NameZh:          c.entry.NameZh,
+					NameEn:          c.entry.NameEn,
+					MatchMethod:     "coord+dhash",
+					HammingDist:     c.hamming,
+					CanopyMaxM:      c.entry.CanopyMaxM,
+					CanopyForestPct: c.entry.CanopyForestPct,
+					MinHM:           c.entry.MinHM,
+					MaxHM:           c.entry.MaxHM,
+					WaterLevelM:     c.entry.WaterLevelM,
 				}
 			}
 		}
@@ -333,14 +337,16 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 		if bestCount == 1 && bestScore >= 13 && bestIdx >= 0 {
 			c := coordCands[bestIdx]
 			return &TerrainMatch{
-				LevelID:     c.entry.LevelID,
-				NameZh:      c.entry.NameZh,
-				NameEn:      c.entry.NameEn,
-				MatchMethod: "coord_unique",
-				HammingDist: -1,
-				MinHM:       c.entry.MinHM,
-				MaxHM:       c.entry.MaxHM,
-				WaterLevelM: c.entry.WaterLevelM,
+				LevelID:         c.entry.LevelID,
+				NameZh:          c.entry.NameZh,
+				NameEn:          c.entry.NameEn,
+				MatchMethod:     "coord_unique",
+				HammingDist:     -1,
+				CanopyMaxM:      c.entry.CanopyMaxM,
+				CanopyForestPct: c.entry.CanopyForestPct,
+				MinHM:           c.entry.MinHM,
+				MaxHM:           c.entry.MaxHM,
+				WaterLevelM:     c.entry.WaterLevelM,
 			}
 		}
 	}
@@ -363,14 +369,16 @@ func (s *Store) MatchTerrainMap(mapInfo map[string]any, imgBytes []byte) *Terrai
 		if bestIdx >= 0 && bestDist <= 8 && (secondDist-bestDist >= 3 || secondDist == 999) {
 			m := snap.terrainMaps[bestIdx]
 			return &TerrainMatch{
-				LevelID:     m.LevelID,
-				NameZh:      m.NameZh,
-				NameEn:      m.NameEn,
-				MatchMethod: "dhash_only",
-				HammingDist: bestDist,
-				MinHM:       m.MinHM,
-				MaxHM:       m.MaxHM,
-				WaterLevelM: m.WaterLevelM,
+				LevelID:         m.LevelID,
+				NameZh:          m.NameZh,
+				NameEn:          m.NameEn,
+				MatchMethod:     "dhash_only",
+				HammingDist:     bestDist,
+				CanopyMaxM:      m.CanopyMaxM,
+				CanopyForestPct: m.CanopyForestPct,
+				MinHM:           m.MinHM,
+				MaxHM:           m.MaxHM,
+				WaterLevelM:     m.WaterLevelM,
 			}
 		}
 	}
@@ -458,7 +466,7 @@ func (s *Store) SetActiveTerrainGrid(meta TerrainMapEntry, data []uint16) bool {
 	return true
 }
 
-// UnloadTerrain releases the active heightmap grid from memory.
+// UnloadTerrain releases the active heightmap and canopy grids from memory.
 func (s *Store) UnloadTerrain() {
 	if s == nil {
 		return
@@ -466,6 +474,7 @@ func (s *Store) UnloadTerrain() {
 	s.terrainMu.Lock()
 	s.activeTerrain = nil
 	s.terrainMu.Unlock()
+	s.UnloadCanopy()
 }
 
 // HasActiveTerrain reports whether a heightmap grid is currently loaded.

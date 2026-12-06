@@ -62,7 +62,11 @@ type activeAirSession struct {
 	lastSampleAt  time.Time
 	lastSampleX   float64
 	lastSampleY   float64
-	hasLastSample bool
+	hasLastSample     bool
+	lastSampleSubMode string
+	lastSelfDeaths    int
+	sawGround         bool
+	pendingBreak      bool
 
 	trackPoints []TrackPoint
 	events      []AirCombatEvent
@@ -200,14 +204,34 @@ func downsampleTrackPoints(pts []TrackPoint, maxN int) []TrackPoint {
 	}
 	out := make([]TrackPoint, 0, maxN)
 	step := float64(len(pts)-1) / float64(maxN-1)
+	prevIdx := -1
 	for i := 0; i < maxN-1; i++ {
 		idx := int(math.Round(float64(i) * step))
 		if idx >= len(pts) {
 			idx = len(pts) - 1
 		}
-		out = append(out, pts[idx])
+		pt := pts[idx]
+		if prevIdx >= 0 {
+			for k := prevIdx + 1; k <= idx; k++ {
+				if pts[k].SegmentBreak {
+					pt.SegmentBreak = true
+					break
+				}
+			}
+		}
+		out = append(out, pt)
+		prevIdx = idx
 	}
-	out = append(out, pts[len(pts)-1])
+	lastPt := pts[len(pts)-1]
+	if prevIdx >= 0 {
+		for k := prevIdx + 1; k < len(pts); k++ {
+			if pts[k].SegmentBreak {
+				lastPt.SegmentBreak = true
+				break
+			}
+		}
+	}
+	out = append(out, lastPt)
 	return out
 }
 
@@ -342,26 +366,73 @@ func (c *AirEventCollector) ConsumeFrame(frame map[string]any, now time.Time) {
 
 	tel, _ := frame["telemetry"].(map[string]any)
 	objs, _ := frame["objects"].([]any)
-	px, py, hasPlayer := findPlayerNormPos(objs)
+	playerObj, px, py, hasPlayer := findPlayerObjAndPos(objs)
 	altM, _ := toFloatAny(tel["altitude_m"])
+	iasKmh, _ := toFloatAny(tel["ias_kmh"])
+	speedKmh, _ := toFloatAny(tel["speed_kmh"])
+	isReconUAV := isReconUAVFrame(lc, tel, playerObj)
 
-	// 1. Sample base trajectory (ground / heli / air)
+	// 1. Sample base trajectory (ground / heli / air), excluding recon UAV excursions
 	if hasPlayer {
-		shouldSample := !sess.hasLastSample ||
-			now.Sub(sess.lastSampleAt).Seconds() >= trackSampleMinSec ||
-			math.Hypot(px-sess.lastSampleX, py-sess.lastSampleY) >= trackSampleMinDist
-		if shouldSample {
-			sess.trackPoints = append(sess.trackPoints, TrackPoint{
-				TSec:    tSec,
-				X:       round4(px),
-				Y:       round4(py),
-				AltM:    math.Round(altM),
-				SubMode: subMode,
-			})
-			sess.lastSampleAt = now
-			sess.lastSampleX = px
-			sess.lastSampleY = py
-			sess.hasLastSample = true
+		if isReconUAV {
+			sess.lastSelfDeaths = selfDeaths
+		} else {
+			dt := 0.0
+			dNorm := 0.0
+			if sess.hasLastSample {
+				dt = now.Sub(sess.lastSampleAt).Seconds()
+				dNorm = math.Hypot(px-sess.lastSampleX, py-sess.lastSampleY)
+			}
+			mapW, mapH := extractMapSizeMeters(frame, subMode)
+			dMeters := 0.0
+			if sess.hasLastSample {
+				dMeters = math.Hypot((px-sess.lastSampleX)*mapW, (py-sess.lastSampleY)*mapH)
+			}
+			dropUnmarkedDrone := false
+			segBreak := sess.pendingBreak
+			if sess.hasLastSample && sess.lastSampleSubMode == "ground" && subMode == "ground" &&
+				selfDeaths == sess.lastSelfDeaths && dt > 0 && dt <= 6.0 &&
+				(dNorm >= 0.12 || dMeters > math.Max(200.0, dt*50.0)) {
+				if altM >= 60 || iasKmh >= 80 || speedKmh >= 115 {
+					dropUnmarkedDrone = true
+					sess.pendingBreak = true
+				} else {
+					segBreak = true
+				}
+			}
+			if dropUnmarkedDrone {
+				sess.lastSelfDeaths = selfDeaths
+			} else {
+				if sess.hasLastSample {
+					if subMode != sess.lastSampleSubMode || selfDeaths > sess.lastSelfDeaths || (dt <= 6.0 && dNorm >= 0.12) {
+						segBreak = true
+					}
+				}
+				shouldSample := !sess.hasLastSample ||
+					segBreak ||
+					dt >= trackSampleMinSec ||
+					dNorm >= trackSampleMinDist
+				if shouldSample {
+					sess.trackPoints = append(sess.trackPoints, TrackPoint{
+						TSec:         tSec,
+						X:            round4(px),
+						Y:            round4(py),
+						AltM:         math.Round(altM),
+						SubMode:      subMode,
+						SegmentBreak: segBreak,
+					})
+					sess.lastSampleAt = now
+					sess.lastSampleX = px
+					sess.lastSampleY = py
+					sess.hasLastSample = true
+					sess.lastSampleSubMode = subMode
+					sess.lastSelfDeaths = selfDeaths
+					sess.pendingBreak = false
+					if subMode == "ground" {
+						sess.sawGround = true
+					}
+				}
+			}
 		}
 	}
 
@@ -899,6 +970,101 @@ func findPlayerNormPos(objs []any) (float64, float64, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+func findPlayerObjAndPos(objs []any) (map[string]any, float64, float64, bool) {
+	for _, raw := range objs {
+		o, ok := raw.(map[string]any)
+		if !ok || o == nil {
+			continue
+		}
+		if strAny(o["role"]) != "player" {
+			continue
+		}
+		x, okX := toFloatAny(o["x"])
+		y, okY := toFloatAny(o["y"])
+		if okX && okY && x >= 0 && x <= 1 && y >= 0 && y <= 1 {
+			return o, x, y, true
+		}
+		return o, 0, 0, false
+	}
+	return nil, 0, 0, false
+}
+
+func extractMapSizeMeters(frame map[string]any, subMode string) (float64, float64) {
+	defSize := 2048.0
+	if subMode == "air" || subMode == "heli" {
+		defSize = 32000.0
+	}
+	if frame != nil {
+		if mi, ok := frame["map_info"].(map[string]any); ok && mi != nil {
+			if bMin, ok0 := mi["map_min"].([]any); ok0 && len(bMin) >= 2 {
+				if bMax, ok1 := mi["map_max"].([]any); ok1 && len(bMax) >= 2 {
+					minX, _ := toFloatAny(bMin[0])
+					minY, _ := toFloatAny(bMin[1])
+					maxX, _ := toFloatAny(bMax[0])
+					maxY, _ := toFloatAny(bMax[1])
+					w := math.Abs(maxX - minX)
+					h := math.Abs(maxY - minY)
+					if w > 100 && h > 100 {
+						return w, h
+					}
+				}
+			}
+		}
+		if ph, ok := frame["physical_hint"].(map[string]any); ok && ph != nil {
+			w, okW := toFloatAny(ph["width_m"])
+			h, okH := toFloatAny(ph["height_m"])
+			if okW && w > 100 {
+				if !okH || h <= 100 {
+					h = w
+				}
+				return w, h
+			}
+		}
+	}
+	return defSize, defSize
+}
+
+func isReconUAVFrame(lc, tel, playerObj map[string]any) bool {
+	if boolAny(lc["is_recon_uav"]) || boolAny(tel["is_recon_uav"]) {
+		return true
+	}
+	if strings.EqualFold(strAny(lc["uav_kind"]), "recon_uav") || strings.EqualFold(strAny(tel["uav_kind"]), "recon_uav") {
+		return true
+	}
+	isStrike := boolAny(lc["is_strike_ucav"]) || boolAny(tel["is_strike_ucav"])
+	if (boolAny(lc["is_uav"]) || boolAny(tel["is_uav"])) && !isStrike {
+		return true
+	}
+	vehType := strings.ToLower(strAny(tel["vehicle_type"]))
+	if vehType == "dummy_plane" {
+		return true
+	}
+	var parts []string
+	if vehType != "" {
+		parts = append(parts, vehType)
+	}
+	if playerObj != nil {
+		if boolAny(playerObj["is_recon_uav"]) || (boolAny(playerObj["is_uav"]) && !boolAny(playerObj["is_strike_ucav"])) {
+			return true
+		}
+		for _, k := range []string{"type", "icon", "name", "shortName"} {
+			if s := strings.ToLower(strAny(playerObj[k])); s != "" {
+				parts = append(parts, s)
+			}
+		}
+	}
+	combined := strings.Join(parts, " ")
+	for _, kw := range []string{
+		"recon_micro", "micro_uav", "scout_uav", "recon_uav", "recon_drone",
+		"quadcopter", "orlan", "granat", "forpost",
+	} {
+		if strings.Contains(combined, kw) {
+			return true
+		}
+	}
+	return false
 }
 
 func round4(v float64) float64 {

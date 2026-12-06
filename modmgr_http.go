@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"wt-tactical-map/internal/modmgr"
+	"wt-tactical-map/internal/modmgr/gallery"
 )
 
 const maxModUploadBytes int64 = 512 << 20 // 512 MiB
@@ -42,6 +44,14 @@ func (s *serverCtx) writeModError(w http.ResponseWriter, r *http.Request, err er
 		"error_code": code,
 		"error":      err.Error(),
 	})
+}
+
+func stringField(m map[string]any, key string) string {
+	if m == nil {
+		return ""
+	}
+	v, _ := m[key].(string)
+	return strings.TrimSpace(v)
 }
 
 func readSmallJSONBody(r *http.Request) (map[string]any, error) {
@@ -167,6 +177,116 @@ func (s *serverCtx) handleModAndOfflineGET(w http.ResponseWriter, r *http.Reques
 
 	case "/api/offline/refresh/status":
 		writeJSON(w, r, http.StatusOK, s.modMgr.GetRefreshStatus())
+		return true
+
+	case "/api/mods/gallery/vehicles":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		limit := 60
+		if ls := strings.TrimSpace(r.URL.Query().Get("limit")); ls != "" {
+			if lv, err := strconv.Atoi(ls); err == nil && lv > 0 {
+				limit = lv
+			}
+		}
+		items := s.gallerySvc.SearchVehicles(q, limit)
+		if items == nil {
+			items = []gallery.VehicleEntry{}
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":       true,
+			"vehicles": items,
+		})
+		return true
+
+	case "/api/mods/gallery/keywords":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		raw := strings.TrimSpace(r.URL.Query().Get("vehicle"))
+		kw := s.gallerySvc.NormalizeKeywords(raw)
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":       true,
+			"keywords": kw,
+		})
+		return true
+
+	case "/api/mods/gallery/search":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		source := strings.TrimSpace(r.URL.Query().Get("source"))
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		vehicle := strings.TrimSpace(r.URL.Query().Get("vehicle"))
+		cat := strings.TrimSpace(r.URL.Query().Get("category"))
+		page := 1
+		if ps := strings.TrimSpace(r.URL.Query().Get("page")); ps != "" {
+			if pv, err := strconv.Atoi(ps); err == nil && pv > 0 {
+				page = pv
+			}
+		}
+		res := s.gallerySvc.SearchSource(r.Context(), source, q, vehicle, cat, page)
+		if len(res.Items) > 0 && s.modMgr != nil {
+			installedMap := s.modMgr.ListInstalledGalleryItems()
+			if len(installedMap) > 0 {
+				cloned := make([]gallery.GalleryItem, len(res.Items))
+				copy(cloned, res.Items)
+				for i := range cloned {
+					if rec, ok := installedMap[modmgr.GalleryItemKey(cloned[i].Source, cloned[i].ID)]; ok {
+						cloned[i].InstalledState = rec.State
+					}
+				}
+				res.Items = cloned
+			}
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":     res.Error == "",
+			"result": res,
+		})
+		return true
+
+	case "/api/mods/gallery/installed":
+		writeJSON(w, r, http.StatusOK, map[string]any{
+			"ok":        true,
+			"installed": s.modMgr.ListInstalledGalleryItems(),
+		})
+		return true
+
+	case "/api/mods/gallery/thumb":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		rawURL := r.URL.Query().Get("url")
+		source := r.URL.Query().Get("source")
+		data, ct, err := s.gallerySvc.FetchThumbnail(r.Context(), rawURL, source)
+		if err != nil {
+			status := http.StatusBadGateway
+			if errors.Is(err, gallery.ErrBlockedURL) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, r, status, map[string]string{"error": err.Error()})
+			return true
+		}
+		writeCachedBytes(w, r, http.StatusOK, ct, data, nil, makeStrongETag(data), "private, max-age=600", false)
+		return true
+
+	case "/api/mods/gallery/install/status":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		jobID := strings.TrimSpace(r.URL.Query().Get("job_id"))
+		job, ok := s.gallerySvc.GetInstallJob(jobID)
+		if !ok {
+			writeJSON(w, r, http.StatusNotFound, map[string]string{"error": "未找到安装任务"})
+			return true
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "job": job})
 		return true
 	}
 	return false
@@ -300,6 +420,37 @@ func (s *serverCtx) handleModAndOfflinePOST(w http.ResponseWriter, r *http.Reque
 			return true
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "name": name, "bank_count": banks})
+		return true
+
+	case "/api/mods/import-auto":
+		if err := r.ParseMultipartForm(32 << 20); err != nil {
+			writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "解析上传表单失败: " + err.Error()})
+			return true
+		}
+		vehicle := strings.TrimSpace(r.FormValue("vehicle"))
+		catHint := strings.TrimSpace(r.FormValue("category_hint"))
+		_, fh, err := r.FormFile("file")
+		if err != nil {
+			writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "缺少压缩包或瞄具文件 (file)"})
+			return true
+		}
+		tmpPath, err := s.saveMultipartToTemp(fh)
+		if err != nil {
+			writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return true
+		}
+		defer os.Remove(tmpPath)
+
+		res, err := s.modMgr.ImportArchiveAuto(tmpPath, modmgr.AutoImportOptions{
+			OrigFilename: fh.Filename,
+			VehicleHint:  vehicle,
+			CategoryHint: catHint,
+		})
+		if err != nil {
+			s.writeModError(w, r, err)
+			return true
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "result": res})
 		return true
 	}
 
@@ -442,6 +593,80 @@ func (s *serverCtx) handleModAndOfflinePOST(w http.ResponseWriter, r *http.Reque
 			return true
 		}
 		writeJSON(w, r, http.StatusAccepted, map[string]any{"ok": true, "status": st})
+		return true
+
+	case "/api/mods/gallery/install":
+		if s.gallerySvc == nil {
+			writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "画廊服务未初始化"})
+			return true
+		}
+		req := gallery.InstallRequest{
+			Source:      stringField(body, "source"),
+			ItemID:      stringField(body, "item_id"),
+			Title:       stringField(body, "title"),
+			Vehicle:     stringField(body, "vehicle"),
+			Category:    stringField(body, "category"),
+			PageURL:     stringField(body, "page_url"),
+			DownloadURL: stringField(body, "download_url"),
+			ThumbURL:    stringField(body, "thumb_url"),
+		}
+		if key := modmgr.GalleryItemKey(req.Source, req.ItemID); key != "" && s.modMgr != nil {
+			if rec, exists := s.modMgr.ListInstalledGalleryItems()[key]; exists {
+				writeJSON(w, r, http.StatusConflict, map[string]any{
+					"ok":              false,
+					"error_code":      "already_installed",
+					"installed_state": rec.State,
+					"error":           "该模组已在本地安装或暂存，无需重复下载",
+				})
+				return true
+			}
+		}
+		job, errJob := s.gallerySvc.StartInstallJob(req, func(archivePath, origFilename string, meta gallery.InstallMeta) (gallery.InstallResultSummary, error) {
+			res, errImp := s.modMgr.ImportArchiveAuto(archivePath, modmgr.AutoImportOptions{
+				OrigFilename:  origFilename,
+				VehicleHint:   meta.Vehicle,
+				CategoryHint:  meta.Category,
+				Source:        meta.Source,
+				SourceItemID:  meta.ItemID,
+				SourceTitle:   meta.Title,
+				SourcePageURL: meta.PageURL,
+				ThumbURL:      meta.ThumbURL,
+				PreviewData:   meta.PreviewData,
+				PreviewCT:     meta.PreviewCT,
+			})
+			if errImp != nil {
+				return gallery.InstallResultSummary{}, errImp
+			}
+			return gallery.InstallResultSummary{
+				Category:    res.Category,
+				Name:        res.Name,
+				Vehicle:     res.Vehicle,
+				FileCount:   res.FileCount,
+				StashedOnly: res.StashedOnly,
+				TargetPath:  res.TargetPath,
+				Message:     res.Message,
+			}, nil
+		})
+		if errJob != nil {
+			status := http.StatusBadRequest
+			if errors.Is(errJob, gallery.ErrBlockedURL) {
+				status = http.StatusForbidden
+			}
+			writeJSON(w, r, status, map[string]any{"ok": false, "error": errJob.Error()})
+			return true
+		}
+		writeJSON(w, r, http.StatusAccepted, map[string]any{"ok": true, "job": job})
+		return true
+
+	case "/api/mods/open-external":
+		rawURL := stringField(body, "url")
+		u, errVal := gallery.ValidateExternalOpenURL(rawURL)
+		if errVal != nil {
+			writeJSON(w, r, http.StatusForbidden, map[string]any{"ok": false, "error": errVal.Error()})
+			return true
+		}
+		openBrowser(u.String())
+		writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 		return true
 	}
 

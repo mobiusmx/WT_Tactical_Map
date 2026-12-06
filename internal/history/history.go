@@ -33,11 +33,12 @@ type ScoreBreakdown struct {
 }
 
 type TrackPoint struct {
-	TSec    int     `json:"t_sec"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	AltM    float64 `json:"alt_m,omitempty"`
-	SubMode string  `json:"sub_mode,omitempty"`
+	TSec         int     `json:"t_sec"`
+	X            float64 `json:"x"`
+	Y            float64 `json:"y"`
+	AltM         float64 `json:"alt_m,omitempty"`
+	SubMode      string  `json:"sub_mode,omitempty"`
+	SegmentBreak bool    `json:"segment_break,omitempty"`
 }
 
 type AirCombatEvent struct {
@@ -106,6 +107,9 @@ type MatchInput struct {
 	MaxSpeedKmh        int               `json:"max_speed_kmh"`
 	SelfDeaths         int               `json:"self_deaths"`
 	HudKills           int               `json:"hud_kills,omitempty"`
+	HudHitsTaken       int               `json:"hud_hits_taken,omitempty"`
+	HudHitsDealt       int               `json:"hud_hits_dealt,omitempty"`
+	PeakCapLead        int               `json:"peak_cap_lead,omitempty"`
 	HudDeaths          int               `json:"hud_deaths,omitempty"`
 	HudResult          string            `json:"hud_result,omitempty"`
 	SubModesUsed       []string          `json:"sub_modes_used,omitempty"`
@@ -157,6 +161,9 @@ type MatchRecord struct {
 	MaxSpeedKmh        int               `json:"max_speed_kmh"`
 	SelfDeaths         int               `json:"self_deaths"`
 	HudKills           int               `json:"hud_kills,omitempty"`
+	HudHitsTaken       int               `json:"hud_hits_taken,omitempty"`
+	HudHitsDealt       int               `json:"hud_hits_dealt,omitempty"`
+	PeakCapLead        int               `json:"peak_cap_lead,omitempty"`
 	HudDeaths          int               `json:"hud_deaths,omitempty"`
 	HudResult          string            `json:"hud_result,omitempty"`
 	SubModesUsed       []string          `json:"sub_modes_used,omitempty"`
@@ -1240,6 +1247,9 @@ func (s *Store) RecordMatch(in MatchInput) (MatchRecord, []MatchRecord, Summary,
 		MaxSpeedKmh:        in.MaxSpeedKmh,
 		SelfDeaths:         in.SelfDeaths,
 		HudKills:           in.HudKills,
+		HudHitsTaken:       in.HudHitsTaken,
+		HudHitsDealt:       in.HudHitsDealt,
+		PeakCapLead:        in.PeakCapLead,
 		HudDeaths:          in.HudDeaths,
 		HudResult:          strings.TrimSpace(in.HudResult),
 		SubModesUsed:       append([]string(nil), in.SubModesUsed...),

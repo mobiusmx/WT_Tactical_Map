@@ -3207,11 +3207,70 @@
     };
   }
 
+  function buildReplayTrackSegments(rawPoints) {
+    if (!Array.isArray(rawPoints) || rawPoints.length === 0) return [];
+    const valid = [];
+    for (const p of rawPoints) {
+      if (!p || typeof p.x !== "number" || typeof p.y !== "number" || !Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+        continue;
+      }
+      valid.push(p);
+    }
+    if (valid.length === 0) return [];
+
+    // Remove isolated single-point teleport spikes (e.g. legacy UAV camera glitches that bounce back)
+    const cleaned = [];
+    for (let i = 0; i < valid.length; i++) {
+      const cur = valid[i];
+      if (cleaned.length > 0 && i + 1 < valid.length) {
+        const prev = cleaned[cleaned.length - 1];
+        const next = valid[i + 1];
+        const dIn = Math.hypot(cur.x - prev.x, cur.y - prev.y);
+        const dRound = Math.hypot(next.x - prev.x, next.y - prev.y);
+        const dtSpan = Math.abs((Number(next.t_sec) || 0) - (Number(prev.t_sec) || 0));
+        if (dIn > 0.12 && dRound < 0.06 && dtSpan <= 12) {
+          continue;
+        }
+      }
+      cleaned.push(cur);
+    }
+    if (cleaned.length === 0) return [];
+
+    const segments = [];
+    let curSeg = {
+      subMode: cleaned[0].sub_mode || "ground",
+      points: [cleaned[0]],
+    };
+    for (let i = 1; i < cleaned.length; i++) {
+      const a = cleaned[i - 1];
+      const b = cleaned[i];
+      const modeA = a.sub_mode || "ground";
+      const modeB = b.sub_mode || "ground";
+      const distNorm = Math.hypot(b.x - a.x, b.y - a.y);
+      const dtSec = Math.abs((Number(b.t_sec) || 0) - (Number(a.t_sec) || 0));
+      const explicitBreak = Boolean(b.segment_break || b.segmentBreak);
+      const modeSwitch = modeA !== modeB;
+      const abnormalJump =
+        (distNorm > 0.12 && (dtSec <= 8 || (modeA === "ground" && modeB === "ground" && dtSec <= 15))) ||
+        (distNorm > 0.08 && dtSec <= 2);
+
+      if (explicitBreak || modeSwitch || abnormalJump) {
+        segments.push(curSeg);
+        curSeg = { subMode: modeB, points: [b] };
+      } else {
+        curSeg.points.push(b);
+      }
+    }
+    segments.push(curSeg);
+    return segments;
+  }
+
   global.WTTacticalEngine = {
     sampleCurve,
     isDroneVehicle,
     isKinematicDroneFlight,
     classifyGroundStep,
+    buildReplayTrackSegments,
     isAirUnit,
     isBomberUnit,
     detectAirBattle,

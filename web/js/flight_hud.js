@@ -91,7 +91,7 @@
       this.lastTargetKey = "";
       this.prevPitchDeg = null;
       this.prevClimbMps = null;
-      this.firedStages = { m15: false, m10: false, m05: false, drop: false };
+      this.firedStages = { c3: false, c2: false, c1: false, drop: false };
       this._lastSnapshot = {
         state: "IDLE",
         displayTRel: null,
@@ -102,10 +102,9 @@
     }
 
     _rearmForCountdown(tRel) {
-      this.firedStages.drop = false;
-      if (tRel > 0.55) this.firedStages.m05 = false;
-      if (tRel > 1.05) this.firedStages.m10 = false;
-      if (tRel > 1.55) this.firedStages.m15 = false;
+      if (typeof tRel === "number" && tRel > 4.2) {
+        this.firedStages = { c3: false, c2: false, c1: false, drop: false };
+      }
     }
 
     update(bg, tel, nowMs) {
@@ -141,7 +140,11 @@
         : null;
       if (rawTRel === null) {
         this.smoothTRel = null;
-        this.state = typeof bg.dist_to_release_m === "number" && bg.dist_to_release_m < 0 ? "OVERSHOOT" : "IDLE";
+        const offAxis =
+          typeof bg.heading_error_deg === "number" &&
+          Number.isFinite(bg.heading_error_deg) &&
+          Math.abs(bg.heading_error_deg) >= 85;
+        this.state = !offAxis && typeof bg.dist_to_release_m === "number" && bg.dist_to_release_m < 0 ? "OVERSHOOT" : "IDLE";
         this._lastSnapshot = {
           state: this.state,
           displayTRel: null,
@@ -152,7 +155,7 @@
         return this._lastSnapshot;
       }
 
-      if (this.smoothTRel === null || rawTRel > 2.2) {
+      if (this.smoothTRel === null || rawTRel > 3.8) {
         this.smoothTRel = rawTRel;
       } else {
         const pred = this.smoothTRel - dtSec;
@@ -196,7 +199,6 @@
           this.smoothTRel = recapT;
           if (recapT <= 0.22 && aligned) {
             this.state = "GREEN";
-            this.firedStages.drop = false;
           } else {
             this.state = "APPROACHING";
             this._rearmForCountdown(recapT);
@@ -204,32 +206,35 @@
         }
       }
 
-      // Single-shot metronome cue selection synchronized with 3-state hysteresis
+      // Single-shot 4-beat countdown latch: 3s -> 2s -> 1s -> 0s (drop)
       let cueStage = "";
       const effT = this.smoothTRel;
-      if (effT > 2.2) {
-        this.firedStages = { m15: false, m10: false, m05: false, drop: false };
-      } else if (this.state === "GREEN" && aligned) {
-        if (!this.firedStages.drop) {
-          cueStage = "drop";
-          this.firedStages.drop = true;
-          this.firedStages.m05 = true;
-          this.firedStages.m10 = true;
-          this.firedStages.m15 = true;
-        }
-      } else if (this.state === "APPROACHING" && aligned) {
-        if (effT > 0.22 && effT <= 0.65 && !this.firedStages.m05) {
-          cueStage = "m05";
-          this.firedStages.m05 = true;
-          this.firedStages.m10 = true;
-          this.firedStages.m15 = true;
-        } else if (effT > 0.65 && effT <= 1.15 && !this.firedStages.m10) {
-          cueStage = "m10";
-          this.firedStages.m10 = true;
-          this.firedStages.m15 = true;
-        } else if (effT > 1.15 && effT <= 1.68 && !this.firedStages.m15) {
-          cueStage = "m15";
-          this.firedStages.m15 = true;
+      if (effT > 4.2) {
+        this.firedStages = { c3: false, c2: false, c1: false, drop: false };
+      } else if (aligned) {
+        if (effT <= 0.05 && effT >= -0.45) {
+          if (!this.firedStages.drop) {
+            cueStage = "drop";
+            this.firedStages = { c3: true, c2: true, c1: true, drop: true };
+          }
+        } else if (effT > 0.05 && effT <= 1.0) {
+          if (!this.firedStages.c1) {
+            cueStage = "c1";
+            this.firedStages.c3 = true;
+            this.firedStages.c2 = true;
+            this.firedStages.c1 = true;
+          }
+        } else if (effT > 1.0 && effT <= 2.0) {
+          if (!this.firedStages.c2) {
+            cueStage = "c2";
+            this.firedStages.c3 = true;
+            this.firedStages.c2 = true;
+          }
+        } else if (effT > 2.0 && effT <= 3.0) {
+          if (!this.firedStages.c3) {
+            cueStage = "c3";
+            this.firedStages.c3 = true;
+          }
         }
       }
 
@@ -513,9 +518,9 @@
           const e = bg.heading_error_deg;
           const latZone = bg.lateral_zone || (Math.abs(e) <= 1.2 ? "green" : Math.abs(e) <= 3.0 ? "yellow" : "red");
           const latM = typeof bg.lateral_err_m === "number" ? Math.round(bg.lateral_err_m) : null;
-          const latStr = latM !== null ? ` (偏${latM}m)` : "";
+          const latStr = latM !== null ? ` (偏${fmtDist(latM)})` : "";
           if (latZone === "green") {
-            errHtml = `<span class="fhud-bomb-err is-aligned">✓ ${Math.abs(e).toFixed(1)}°${latM !== null ? ` (${latM}m)` : ""}</span>`;
+            errHtml = `<span class="fhud-bomb-err is-aligned">✓ ${Math.abs(e).toFixed(1)}°${latM !== null ? ` (${fmtDist(latM)})` : ""}</span>`;
           } else {
             const arrow = e < 0 ? "←" : "→";
             const zCls = latZone === "red" ? "is-red" : "is-yellow";
@@ -557,9 +562,19 @@
           if (tr >= 0 && tr <= 3.5) bombCls += " is-soon";
           tRelHtml = `<span class="fhud-bomb-trel">T${tr >= 0 ? "-" : "+"}${Math.abs(tr).toFixed(1)}s</span>`;
         } else if (typeof bg.dist_to_release_m === "number") {
-          tRelHtml = bg.dist_to_release_m < 0
-            ? '<span class="fhud-bomb-trel">已超投弹圈</span>'
-            : `<span class="fhud-bomb-trel">距投弹 ${fmtDist(bg.dist_to_release_m)}</span>`;
+          const offAxis =
+            typeof bg.heading_error_deg === "number" &&
+            Number.isFinite(bg.heading_error_deg) &&
+            Math.abs(bg.heading_error_deg) >= 85;
+          if (offAxis) {
+            tRelHtml = bg.dist_to_release_m >= 0
+              ? `<span class="fhud-bomb-trel">转向对准 · 距投弹 ${fmtDist(bg.dist_to_release_m)}</span>`
+              : '<span class="fhud-bomb-trel">转向对准</span>';
+          } else {
+            tRelHtml = bg.dist_to_release_m < 0
+              ? '<span class="fhud-bomb-trel">已超投弹圈</span>'
+              : `<span class="fhud-bomb-trel">距投弹 ${fmtDist(bg.dist_to_release_m)}</span>`;
+          }
         }
 
         const attHintHtml = bg.attitude_unstable

@@ -168,12 +168,24 @@ func BuiltinAircraftEntries() []AircraftEntry {
 	}
 }
 
+// IsPlaceholderDisplayName reports whether an aircraft display name is empty or a placeholder token (e.g. "...", "dummy_plane").
+func IsPlaceholderDisplayName(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	switch low {
+	case "", ".", "..", "...", "…", "dummy_plane", "unknown", "unknown_fixed_wing", "none", "null":
+		return true
+	}
+	return false
+}
+
 // ResolveFallback computes Tier-3 default missile envelopes from speed/Mach/era.
 func ResolveFallback(rawModel string, iasKmh, tasKmh, mach float64) ResolvedAirEnvelope {
 	key := NormalizeModelKey(rawModel)
 	disp := strings.TrimSpace(rawModel)
-	if disp == "" {
-		disp = "未知固定翼"
+	if strings.EqualFold(key, "dummy_plane") {
+		disp = "机型同步中"
+	} else if IsPlaceholderDisplayName(disp) {
+		disp = "待识别机型"
 	}
 
 	modernHint := strings.Contains(key, "f_14") || strings.Contains(key, "f_15") ||

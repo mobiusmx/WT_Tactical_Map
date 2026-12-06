@@ -23,6 +23,8 @@ type LoadStats struct {
 	BombsPhysics     ModuleLoadStat `json:"bombs_physics"`
 	AircraftBombs    ModuleLoadStat `json:"aircraft_bombs"`
 	TerrainIndex     ModuleLoadStat `json:"terrain_index"`
+	CanopyIndex      ModuleLoadStat `json:"canopy_index"`
+	CanopyForestMaps int            `json:"canopy_forest_maps"`
 }
 
 // AircraftSpec mirrors an entry in data/aircraft_specs.json.
@@ -47,6 +49,11 @@ type AircraftSpec struct {
 	HasCountermeasures   bool     `json:"has_countermeasures"`
 	CountermeasuresCount int      `json:"countermeasures_count"`
 	BrRB                 float64  `json:"br_rb"`
+	EngineType           string   `json:"engine_type,omitempty"`
+	WaterRedlineC        float64  `json:"water_redline_c,omitempty"`
+	OilRedlineC          float64  `json:"oil_redline_c,omitempty"`
+	EngineRedlineC       float64  `json:"engine_redline_c,omitempty"`
+	HasRetractGear       *bool    `json:"retractable_gear,omitempty"`
 }
 
 // MissileMeta mirrors an entry in data/missiles_index.json.
@@ -179,22 +186,34 @@ type TerrainMapEntry struct {
 	MapCoord        [][]float64 `json:"mapCoord"`
 	GridSteps       []float64   `json:"gridSteps"`
 	GridZero        []float64   `json:"gridZero"`
-	MinimapDHash    string      `json:"minimap_dhash"`
-	TankMinimapHash string      `json:"tank_minimap_dhash"`
-	AirMinimapHash  string      `json:"air_minimap_dhash"`
+	MinimapDHash        string      `json:"minimap_dhash"`
+	TankMinimapHash     string      `json:"tank_minimap_dhash"`
+	AirMinimapHash      string      `json:"air_minimap_dhash"`
+	CanopyFile          string      `json:"canopy_file,omitempty"`
+	CanopyFileSizeBytes int64       `json:"canopy_file_size_bytes,omitempty"`
+	CanopyW             int         `json:"canopy_w,omitempty"`
+	CanopyH             int         `json:"canopy_h,omitempty"`
+	CanopyScaleM        float64     `json:"canopy_scale_m,omitempty"`
+	CanopyMaxM          float64     `json:"canopy_max_m,omitempty"`
+	CanopyMeanForestM   float64     `json:"canopy_mean_forest_m,omitempty"`
+	CanopyForestPct     float64     `json:"canopy_forest_pct,omitempty"`
+	CanopyStatus        string      `json:"canopy_status,omitempty"`
 }
 
 // TerrainMatch summarizes the matched offline terrain map for /api/state.
 type TerrainMatch struct {
-	LevelID     string  `json:"level_id"`
-	NameZh      string  `json:"name_zh"`
-	NameEn      string  `json:"name_en"`
-	MatchMethod string  `json:"match_method"` // "coord_unique" | "coord+dhash" | "dhash_only"
-	HammingDist int     `json:"hamming_dist"`
-	HmapLoaded  bool    `json:"hmap_loaded"`
-	MinHM       float64 `json:"min_h_m"`
-	MaxHM       float64 `json:"max_h_m"`
-	WaterLevelM float64 `json:"water_level_m"`
+	LevelID         string  `json:"level_id"`
+	NameZh          string  `json:"name_zh"`
+	NameEn          string  `json:"name_en"`
+	MatchMethod     string  `json:"match_method"` // "coord_unique" | "coord+dhash" | "dhash_only"
+	HammingDist     int     `json:"hamming_dist"`
+	HmapLoaded      bool    `json:"hmap_loaded"`
+	CanopyLoaded    bool    `json:"canopy_loaded"`
+	CanopyMaxM      float64 `json:"canopy_max_m"`
+	CanopyForestPct float64 `json:"canopy_forest_pct"`
+	MinHM           float64 `json:"min_h_m"`
+	MaxHM           float64 `json:"max_h_m"`
+	WaterLevelM     float64 `json:"water_level_m"`
 }
 
 var countryPrefixes = []string{

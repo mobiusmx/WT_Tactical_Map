@@ -224,6 +224,7 @@
       this.achievementToast = opts.achievementToast;
       this.uiStateSync = opts.uiStateSync || null;
       this.showToast = typeof opts.showToast === "function" ? opts.showToast : () => {};
+      this.onAirContextChange = typeof opts.onAirContextChange === "function" ? opts.onAirContextChange : null;
 
       const params = new URLSearchParams(window.location.search);
       this.isOverlayMode = params.get("mode") === "overlay";
@@ -263,6 +264,9 @@
       this._airManualBgOpacity = null;
       this._airManualSyncTimer = null;
       this._latestBombingGuidance = null;
+      this._manualAirMode = "auto";
+      this._activeMinimapAnchor = "bottom-right";
+      this._lastSyncedDockMode = null;
 
       this._cacheEls();
       this._ensureOverlayQuickBgToggleBtn();
@@ -318,6 +322,7 @@
         chkSidebarHideMapBg: document.getElementById("chkSidebarHideMapBg"),
         chkSidebarSeeThroughAlign: document.getElementById("chkSidebarSeeThroughAlign"),
         chkSidebarAutoRestoreAirBg: document.getElementById("chkSidebarAutoRestoreAirBg"),
+        chkSidebarAutoDockByMode: document.getElementById("chkSidebarAutoDockByMode"),
         sidebarOverlayAirRestoreHint: document.getElementById("sidebarOverlayAirRestoreHint"),
         rangeSidebarMapBgOpacity: document.getElementById("rangeSidebarMapBgOpacity"),
         lblSidebarMapBgOpacity: document.getElementById("lblSidebarMapBgOpacity"),
@@ -368,6 +373,7 @@
         inputMinimapX: document.getElementById("inputMinimapX"),
         rangeMinimapY: document.getElementById("rangeMinimapY"),
         inputMinimapY: document.getElementById("inputMinimapY"),
+        lblMinimapOffsetYTitle: document.getElementById("lblMinimapOffsetYTitle"),
         rangeMinimapOpacity: document.getElementById("rangeMinimapOpacity"),
         inputMinimapOpacity: document.getElementById("inputMinimapOpacity"),
         rangeOverlayTacticalOpacity: document.getElementById("rangeOverlayTacticalOpacity"),
@@ -377,6 +383,7 @@
         btnResetMapAlignment: document.getElementById("btnResetMapAlignment"),
         chkModalHideMapBg: document.getElementById("chkModalHideMapBg"),
         chkModalAutoRestoreAirBg: document.getElementById("chkModalAutoRestoreAirBg"),
+        chkModalAutoDockByMode: document.getElementById("chkModalAutoDockByMode"),
         chkAutoAlignOnMatchStart: document.getElementById("chkAutoAlignOnMatchStart"),
         chkOverlaySeeThroughAlign: document.getElementById("chkOverlaySeeThroughAlign"),
         chkOverlayDedupeNativeIcons: document.getElementById("chkOverlayDedupeNativeIcons"),
@@ -631,6 +638,20 @@
       };
       e.chkSidebarAutoRestoreAirBg?.addEventListener("change", () => onAutoRestoreAirBgChange(e.chkSidebarAutoRestoreAirBg.checked));
       e.chkModalAutoRestoreAirBg?.addEventListener("change", () => onAutoRestoreAirBgChange(e.chkModalAutoRestoreAirBg.checked));
+      const onAutoDockByModeChange = (checked) => {
+        if (e.chkSidebarAutoDockByMode) e.chkSidebarAutoDockByMode.checked = checked;
+        if (e.chkModalAutoDockByMode) e.chkModalAutoDockByMode.checked = checked;
+        if (this.overlayState?.config) {
+          this.overlayState.config.auto_dock_by_mode = checked;
+        }
+        this._debouncedPatchConfig({ auto_dock_by_mode: checked }, true);
+        if (checked) {
+          this._lastSyncedDockMode = null;
+          this._syncDockModeToBackend();
+        }
+      };
+      e.chkSidebarAutoDockByMode?.addEventListener("change", () => onAutoDockByModeChange(e.chkSidebarAutoDockByMode.checked));
+      e.chkModalAutoDockByMode?.addEventListener("change", () => onAutoDockByModeChange(e.chkModalAutoDockByMode.checked));
       e.btnOverlayLockNow?.addEventListener("click", async () => {
         if (this._manualCalibrating) {
           await this.finishManualCalibrate();
@@ -1049,11 +1070,11 @@
     _clampMinimapOffsets(rawX, rawY, mapSize) {
       const { vw, vh, maxMapSize } = this._getOverlayViewportBounds();
       const size = Math.max(160, Math.min(maxMapSize, Math.round(Number(mapSize) || 320)));
-      const maxX = Math.max(4, vw - size - 6);
-      const maxY = Math.max(4, vh - size - 6);
+      const maxX = Math.max(0, vw - size);
+      const maxY = Math.max(0, vh - size);
       return {
-        x: Math.max(4, Math.min(maxX, Math.round(Number(rawX) || 0))),
-        y: Math.max(4, Math.min(maxY, Math.round(Number(rawY) || 0))),
+        x: Math.max(0, Math.min(maxX, Math.round(Number(rawX) || 0))),
+        y: Math.max(0, Math.min(maxY, Math.round(Number(rawY) || 0))),
       };
     }
 
@@ -1245,16 +1266,17 @@
 
             const onMove = (mv) => {
               mv.stopPropagation();
+              const topRight = this._isTopRightAnchor();
               const mapSize = readCssPx("--ov-map-size", this.overlayState?.config?.minimap_size ?? 320);
               const clamped = this._clampMinimapOffsets(
                 baseX - (mv.clientX - startX),
-                baseY - (mv.clientY - startY),
+                topRight ? baseY + (mv.clientY - startY) : baseY - (mv.clientY - startY),
                 mapSize
               );
               curX = clamped.x;
               curY = clamped.y;
               // GPU-composited translation avoids layout reflow & transparent compositor ghosting during drag
-              stage.style.transform = `translate3d(${baseX - curX}px, ${baseY - curY}px, 0)`;
+              stage.style.transform = `translate3d(${baseX - curX}px, ${topRight ? curY - baseY : baseY - curY}px, 0)`;
             };
             const finishDrag = (up) => {
               if (up) up.stopPropagation();
@@ -1264,10 +1286,11 @@
               stage.style.transform = "";
               stage.classList.remove("ov-dragging");
               if (up) {
+                const topRight = this._isTopRightAnchor();
                 const mapSize = readCssPx("--ov-map-size", this.overlayState?.config?.minimap_size ?? 320);
                 const clamped = this._clampMinimapOffsets(
                   baseX - (up.clientX - startX),
-                  baseY - (up.clientY - startY),
+                  topRight ? baseY + (up.clientY - startY) : baseY - (up.clientY - startY),
                   mapSize
                 );
                 curX = clamped.x;
@@ -1346,6 +1369,7 @@
             const baseY = readCssPx("--ov-map-y", this.overlayState?.config?.minimap_offset_y ?? 18);
 
             const calc = (pt) => {
+              const topRight = this._isTopRightAnchor();
               const dx = pt.clientX - startX;
               const dy = pt.clientY - startY;
               const sx = dir.includes("e") ? dx : -dx;
@@ -1355,7 +1379,9 @@
               const ns = Math.max(160, Math.min(bounds.maxMapSize, Math.round(baseSize + deltaDrag)));
               const delta = ns - baseSize;
               const rawX = dir.includes("e") ? baseX - delta : baseX;
-              const rawY = dir.includes("s") ? baseY - delta : baseY;
+              const rawY = topRight
+                ? (dir.includes("n") ? baseY - delta : baseY)
+                : (dir.includes("s") ? baseY - delta : baseY);
               const clamped = this._clampMinimapOffsets(rawX, rawY, ns);
               return { ns, nx: clamped.x, ny: clamped.y };
             };
@@ -1632,9 +1658,10 @@
         const size = Math.max(160, Math.min(bounds.maxMapSize, Math.round((rawW + rawH) * 0.5)));
         const left = Math.min(p1.x, p2.x);
         const top = Math.min(p1.y, p2.y);
+        const topRight = this._isTopRightAnchor();
         const clamped = this._clampMinimapOffsets(
           bounds.vw - (left + size),
-          bounds.vh - (top + size),
+          topRight ? top : bounds.vh - (top + size),
           size
         );
 
@@ -1711,22 +1738,52 @@
     }
 
     async triggerAutoAlign() {
-      if (this._isAirOverlayContext) {
-        this.showToast("当前为空战/空中模式，无右下角原生小地图，无需贴合", true);
-        return;
-      }
-      this.showToast("正在截取目标屏并识别游戏原生小地图…");
-      const res = await this._postJSON("/api/overlay/auto_align", {});
+      const dockMode = this.getEffectiveDockMode();
+      this.showToast(
+        dockMode === "air"
+          ? "正在截取目标屏右上角并识别空战小地图…"
+          : "正在截取目标屏并识别游戏原生小地图…"
+      );
+      const res = await this._postJSON("/api/overlay/auto_align", { dock_mode: dockMode });
       if (!res.ok) {
-        this.showToast(res.error || "自动贴合失败", true);
+        const m = res.data?.match;
+        let msg = res.error || "自动贴合失败";
+        if (m && m.monitor_width > 0 && m.monitor_height > 0 && !msg.includes("目标屏")) {
+          const pct = Math.round((m.score || 0) * 100);
+          const thr = Math.round((m.threshold || 0.3) * 100);
+          const dpiPct = Math.round((m.monitor_scale || 1) * 100);
+          const cropPart = m.crop_detected && typeof m.crop_best_score === "number"
+            ? ` · 最高子窗 ${Math.round(m.crop_best_score * 100)}%`
+            : "";
+          msg = `${msg} [目标屏 ${m.monitor_width}×${m.monitor_height}@${dpiPct}% · 相关 ${pct}%/阈值 ${thr}%${cropPart}]`;
+        }
+        if (!msg.includes("两点框选")) {
+          msg += "，可改用「两点框选贴合」";
+        }
+        this.showToast(msg, true);
         if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
         return;
       }
       if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
+      if (this.isOverlayMode) {
+        this.mapCanvas?.resetOverlayView?.();
+      }
       const match = res.data?.match;
       const pct = match && typeof match.score === "number" ? Math.round(match.score * 100) : 0;
       const ms = match && typeof match.elapsed_ms === "number" ? match.elapsed_ms : 0;
-      this.showToast(`已自动贴合原生小地图，匹配度 ${pct}% (${ms}ms)`);
+      const dpr = Number(match?.monitor_scale) || Number(window.devicePixelRatio) || 1;
+      const logSz = match?.minimap_size || this.overlayState?.config?.minimap_size || 0;
+      const physW = match?.box_rect ? Math.max(0, (match.box_rect.Right || 0) - (match.box_rect.Left || 0)) : Math.round(logSz * dpr);
+      const dpiPct = Math.round(dpr * 100);
+      const cornerLabel = (match?.anchor || this.overlayState?.config?.minimap_anchor) === "top-right" ? "右上角" : "右下角";
+      const cropNote = match?.crop_detected && match?.crop_fraction > 0
+        ? ` · 局部视口 ${Math.round(match.crop_fraction * 100)}% (${(match.map_inner_scale || 1).toFixed(2)}x)`
+        : "";
+      if (logSz > 0) {
+        this.showToast(`已自动贴合${cornerLabel}原生小地图（${logSz}px / 物理 ${physW}px @ ${dpiPct}%${cropNote}），匹配度 ${pct}% (${ms}ms)`);
+      } else {
+        this.showToast(`已自动贴合${cornerLabel}原生小地图${cropNote}，匹配度 ${pct}% (${ms}ms)`);
+      }
     }
 
     resetMapAlignment() {
@@ -1767,7 +1824,7 @@
     _nudgeInnerScale(delta) {
       const cfg = this.overlayState?.config || {};
       const cur = typeof cfg.map_inner_scale === "number" && cfg.map_inner_scale > 0 ? cfg.map_inner_scale : 1.0;
-      const next = Math.max(0.75, Math.min(1.35, Math.round((cur + delta) * 1000) / 1000));
+      const next = Math.max(0.75, Math.min(4.0, Math.round((cur + delta) * 1000) / 1000));
       cfg.map_inner_scale = next;
       this.mapCanvas?.setOverlayAlignmentConfig?.({ mapInnerScale: next });
       this._syncAlignmentLabels(cfg);
@@ -1811,17 +1868,22 @@
       ev.stopPropagation();
 
       if (ev.shiftKey) {
-        const ix = Math.max(-600, Math.min(600, Math.round(((cfg.map_inner_offset_x || 0) + dx) * 10) / 10));
-        const iy = Math.max(-600, Math.min(600, Math.round(((cfg.map_inner_offset_y || 0) + dy) * 10) / 10));
+        const ix = Math.max(-3200, Math.min(3200, Math.round(((cfg.map_inner_offset_x || 0) + dx) * 10) / 10));
+        const iy = Math.max(-3200, Math.min(3200, Math.round(((cfg.map_inner_offset_y || 0) + dy) * 10) / 10));
         cfg.map_inner_offset_x = ix;
         cfg.map_inner_offset_y = iy;
         this.mapCanvas?.setOverlayAlignmentConfig?.({ mapInnerOffsetX: ix, mapInnerOffsetY: iy });
         this._syncAlignmentLabels(cfg);
         this._debouncedPatchConfig({ map_inner_offset_x: ix, map_inner_offset_y: iy }, false);
       } else {
-        // Nudge outer minimap right/bottom offsets (moving left increases right-offset; moving up increases bottom-offset)
+        // Nudge outer minimap right & bottom/top offsets
+        const topRight = this._isTopRightAnchor();
         const mapSize = typeof cfg.minimap_size === "number" ? cfg.minimap_size : 320;
-        const clamped = this._clampMinimapOffsets((cfg.minimap_offset_x ?? 18) - dx, (cfg.minimap_offset_y ?? 18) - dy, mapSize);
+        const clamped = this._clampMinimapOffsets(
+          (cfg.minimap_offset_x ?? 18) - dx,
+          topRight ? (cfg.minimap_offset_y ?? 18) + dy : (cfg.minimap_offset_y ?? 18) - dy,
+          mapSize
+        );
         cfg.minimap_offset_x = clamped.x;
         cfg.minimap_offset_y = clamped.y;
         document.documentElement.style.setProperty("--ov-map-x", `${clamped.x}px`);
@@ -2054,6 +2116,9 @@
       this._onDprChange = () => {
         this._watchDprChanges();
         requestAnimationFrame(() => this._reapplyOverlayViewportLayout());
+        if (this.isHostMode) {
+          this._doAction("refresh_monitors");
+        }
       };
       if (typeof mql.addEventListener === "function") {
         mql.addEventListener("change", this._onDprChange);
@@ -2511,6 +2576,11 @@
       if (live.overlay) {
         this.onOverlaySnapshot(live.overlay);
       }
+      if (airChanged) {
+        this._syncDockModeToBackend();
+        const effectiveAir = this.getEffectiveDockMode() === "air";
+        this.onAirContextChange?.(effectiveAir, { inMatch: this._liveActive, matchId: this._airLastMatchId });
+      }
       if (airChanged || !this.isOverlayMode) {
         this._applyEffectiveOverlayRendering();
       }
@@ -2526,6 +2596,7 @@
             live.in_match === false ||
             live.overlay_standby === true ||
             Boolean(live.lifecycle && live.lifecycle.overlay_hidden));
+        const wasStandby = document.documentElement.classList.contains("overlay-standby");
         document.documentElement.classList.toggle("overlay-standby", isStandby);
         this._syncCompassVisibility();
         this._reportMinimapRect(false);
@@ -2535,6 +2606,10 @@
         const minimapOff = cfg.minimap_enabled === false;
         const hiddenByStandby = isStandby && Boolean(cfg.minimap_hide_on_standby) && !ov?.interactive;
         this.mapCanvas?.setStandbyPaused?.(mapHidden || minimapOff || hiddenByStandby);
+        if (wasStandby && !isStandby) {
+          this.mapCanvas?.resize?.();
+          this.mapCanvas?.markDirty?.();
+        }
       }
     }
 
@@ -2562,8 +2637,15 @@
       }
       const prevBounds = prevCfg?.bounds || {};
       const nextBounds = ov.config?.bounds || {};
+      const prevMonKey = prevCfg?.active_monitor_profile || "";
+      const nextMonKey = ov.config?.active_monitor_profile || "";
+      const prevMon = (Array.isArray(this.overlayState?.monitors) ? this.overlayState.monitors : []).find((m) => m.profile_key === prevMonKey);
+      const nextMon = (Array.isArray(ov.monitors) ? ov.monitors : []).find((m) => m.profile_key === nextMonKey);
+      const dpiChanged =
+        (prevMon && nextMon && (prevMon.dpi !== nextMon.dpi || Math.abs((prevMon.scale_factor || 1) - (nextMon.scale_factor || 1)) > 0.01));
       const monitorMoved =
-        prevCfg?.active_monitor_profile !== ov.config?.active_monitor_profile ||
+        prevMonKey !== nextMonKey ||
+        Boolean(dpiChanged) ||
         prevBounds.x !== nextBounds.x ||
         prevBounds.y !== nextBounds.y ||
         prevBounds.width !== nextBounds.width ||
@@ -2572,6 +2654,8 @@
       this._lastOverlaySig = nextSig;
       this.overlayState = ov;
       const cfg = ov.config || {};
+      this._lastSyncedDockMode = cfg.active_dock_mode === "air" ? "air" : "ground";
+      this._applyDockAnchorUI(cfg.minimap_anchor === "top-right" ? "top-right" : "bottom-right");
       if ("air_manual_bg_opacity" in ov && !this._airManualSyncTimer) {
         const srvVal = ov.air_manual_bg_opacity;
         this._airManualBgOpacity =
@@ -2633,8 +2717,8 @@
         const mapSize = Math.min(Math.max(160, rawMapSize), bounds.maxMapSize);
         const rawMapX = typeof cfg.minimap_offset_x === "number" ? cfg.minimap_offset_x : 18;
         const rawMapY = typeof cfg.minimap_offset_y === "number" ? cfg.minimap_offset_y : 18;
-        const mapX = Math.min(Math.max(4, rawMapX), Math.max(4, vw - mapSize - 6));
-        const mapY = Math.min(Math.max(4, rawMapY), Math.max(4, vh - mapSize - 6));
+        const mapX = Math.min(Math.max(0, rawMapX), Math.max(0, vw - mapSize));
+        const mapY = Math.min(Math.max(0, rawMapY), Math.max(0, vh - mapSize));
         const mapBgOpacity = typeof cfg.overlay_map_bg_opacity === "number"
           ? cfg.overlay_map_bg_opacity
           : (typeof cfg.minimap_opacity === "number" ? cfg.minimap_opacity : 0.88);
@@ -2747,7 +2831,11 @@
       const ms = cfg.minimap_size ?? 320;
       if (e.rangeMinimapSize && document.activeElement !== e.rangeMinimapSize) e.rangeMinimapSize.value = String(ms);
       if (e.inputMinimapSize && document.activeElement !== e.inputMinimapSize) e.inputMinimapSize.value = String(ms);
-      if (e.lblOverlayMapSizeInline) e.lblOverlayMapSizeInline.textContent = `${ms}px`;
+      if (e.lblOverlayMapSizeInline) {
+        e.lblOverlayMapSizeInline.textContent = `${ms}px`;
+        const dpr = Number(window.devicePixelRatio) || 1;
+        e.lblOverlayMapSizeInline.title = `逻辑 ${ms}px · 物理 ${Math.round(ms * dpr)}px @ ${Math.round(dpr * 100)}%`;
+      }
 
       const mx = cfg.minimap_offset_x ?? 18;
       if (e.rangeMinimapX && document.activeElement !== e.rangeMinimapX) e.rangeMinimapX.value = String(mx);
@@ -2784,6 +2872,9 @@
       const autoRestoreAirBg = cfg.overlay_auto_restore_bg_in_air !== false;
       if (e.chkSidebarAutoRestoreAirBg) e.chkSidebarAutoRestoreAirBg.checked = autoRestoreAirBg;
       if (e.chkModalAutoRestoreAirBg) e.chkModalAutoRestoreAirBg.checked = autoRestoreAirBg;
+      const autoDockByMode = cfg.auto_dock_by_mode !== false;
+      if (e.chkSidebarAutoDockByMode) e.chkSidebarAutoDockByMode.checked = autoDockByMode;
+      if (e.chkModalAutoDockByMode) e.chkModalAutoDockByMode.checked = autoDockByMode;
       if (e.chkAutoAlignOnMatchStart) e.chkAutoAlignOnMatchStart.checked = cfg.auto_align_on_match_start !== false;
       const effParams = this.getEffectiveOverlayParams(true);
       this._syncAirRestoreHint(effParams);
@@ -2798,6 +2889,68 @@
       if (e.selAchPosition) e.selAchPosition.value = cfg.achievement_position || "top-center";
       if (e.chkFloatBtnEnabled) e.chkFloatBtnEnabled.checked = cfg.float_button_enabled !== false;
       this._syncMonitorSelectors(ov);
+    }
+
+    setAirFilterMode(mode) {
+      const next = mode === "on" || mode === "off" ? mode : "auto";
+      if (this._manualAirMode === next) return;
+      this._manualAirMode = next;
+      this._syncDockModeToBackend();
+    }
+
+    getEffectiveDockMode() {
+      if (this._manualAirMode === "on") return "air";
+      if (this._manualAirMode === "off") return "ground";
+      return this._isAirOverlayContext ? "air" : "ground";
+    }
+
+    _isTopRightAnchor() {
+      const a = this.overlayState?.config?.minimap_anchor;
+      if (a === "top-right") return true;
+      if (a === "bottom-right") return false;
+      return this._activeMinimapAnchor === "top-right";
+    }
+
+    _applyDockAnchorUI(anchor) {
+      const norm = anchor === "top-right" ? "top-right" : "bottom-right";
+      this._activeMinimapAnchor = norm;
+      if (this.isOverlayMode) {
+        document.documentElement.classList.toggle("overlay-dock-top-right", norm === "top-right");
+      }
+      if (this.els.lblMinimapOffsetYTitle) {
+        this.els.lblMinimapOffsetYTitle.textContent = norm === "top-right" ? "顶边距 Y" : "底边距 Y";
+      }
+    }
+
+    _syncDockModeToBackend() {
+      const cfg = this.overlayState?.config;
+      if (!cfg || cfg.auto_dock_by_mode === false) return;
+      const nextMode = this.getEffectiveDockMode();
+      const srvMode = cfg.active_dock_mode === "air" ? "air" : "ground";
+      if (nextMode === srvMode && this._lastSyncedDockMode === nextMode) return;
+      this._lastSyncedDockMode = nextMode;
+
+      // Apply local preview immediately from cached monitor profile slot to avoid visual flicker
+      const activeKey = this.overlayState?.active_monitor_key || cfg.active_monitor_profile || "";
+      const prof = activeKey && cfg.monitor_profiles ? cfg.monitor_profiles[activeKey] : null;
+      const slot = prof ? (nextMode === "air" ? prof.air_layout : prof.ground_layout) : null;
+      if (slot && typeof slot.minimap_size === "number") {
+        cfg.active_dock_mode = nextMode;
+        cfg.minimap_anchor = slot.anchor === "top-right" ? "top-right" : "bottom-right";
+        cfg.minimap_size = slot.minimap_size;
+        cfg.minimap_offset_x = slot.minimap_offset_x;
+        cfg.minimap_offset_y = slot.minimap_offset_y;
+        this._applyDockAnchorUI(cfg.minimap_anchor);
+        if (this.isOverlayMode) {
+          this._reapplyOverlayViewportLayout();
+        }
+      }
+
+      this._postJSON("/api/overlay/action", { action: "set_dock_mode", mode: nextMode }).then((res) => {
+        if (res.ok && res.data?.overlay) {
+          this.onOverlaySnapshot(res.data.overlay);
+        }
+      });
     }
 
     setUIStateSync(sync) {
@@ -2871,6 +3024,109 @@
     }
   }
 
+  class AirFollowController {
+    constructor(opts) {
+      const o = opts || {};
+      this.storage = o.storage || (typeof localStorage !== "undefined" ? localStorage : null);
+      this.storageKey = o.storageKey || "wt_ground_saved_follow_v1";
+      this.getFollow = typeof o.getFollow === "function" ? o.getFollow : () => false;
+      this.setFollowAndSync = typeof o.setFollowAndSync === "function" ? o.setFollowAndSync : () => {};
+      this.restoreGroundView = typeof o.restoreGroundView === "function" ? o.restoreGroundView : () => {};
+
+      this.inAirMode = false;
+      this.hasSavedGround = false;
+      this.savedGroundFollow = false;
+      this.userCanceledInAir = false;
+      this.lastMatchId = "";
+      this._loadPersisted();
+    }
+
+    _loadPersisted() {
+      if (!this.storage) return;
+      try {
+        const raw = this.storage.getItem(this.storageKey);
+        if (raw === "true" || raw === "false") {
+          this.hasSavedGround = true;
+          this.savedGroundFollow = raw === "true";
+        }
+      } catch (_err) {
+        /* ignore */
+      }
+    }
+
+    _savePersisted() {
+      if (!this.storage) return;
+      try {
+        if (this.hasSavedGround) {
+          this.storage.setItem(this.storageKey, this.savedGroundFollow ? "true" : "false");
+        } else {
+          this.storage.removeItem(this.storageKey);
+        }
+      } catch (_err) {
+        /* ignore */
+      }
+    }
+
+    onMatchIdChange(matchId) {
+      const m = String(matchId || "");
+      if (m && m !== this.lastMatchId) {
+        this.lastMatchId = m;
+        this.userCanceledInAir = false;
+      }
+    }
+
+    onModeTransition(nextIsAir) {
+      const air = Boolean(nextIsAir);
+      if (air) {
+        if (!this.inAirMode) {
+          if (!this.hasSavedGround) {
+            this.savedGroundFollow = Boolean(this.getFollow());
+            this.hasSavedGround = true;
+            this._savePersisted();
+          }
+          this.inAirMode = true;
+          this.userCanceledInAir = false;
+          if (!this.getFollow()) {
+            this.setFollowAndSync(true, { reason: "enter_air" });
+          }
+        }
+        return;
+      }
+
+      if (this.inAirMode) {
+        this.inAirMode = false;
+        this.userCanceledInAir = false;
+        if (this.hasSavedGround) {
+          const restoreVal = this.savedGroundFollow;
+          this.hasSavedGround = false;
+          this._savePersisted();
+          if (Boolean(this.getFollow()) !== restoreVal) {
+            this.setFollowAndSync(restoreVal, { reason: "return_ground" });
+          }
+          this.restoreGroundView(restoreVal);
+        }
+      }
+    }
+
+    onUserManualFollowChange(checked) {
+      if (this.inAirMode) {
+        if (!checked) {
+          this.userCanceledInAir = true;
+        }
+      } else if (this.hasSavedGround) {
+        this.hasSavedGround = false;
+        this._savePersisted();
+      }
+    }
+
+    onRemoteFollowChange(checked) {
+      if (this.inAirMode && !checked) {
+        this.userCanceledInAir = true;
+      }
+    }
+  }
+
+  WTOverlayController.AirFollowController = AirFollowController;
   WTOverlayController.detectAirOverlayContext = detectAirOverlayContext;
   global.WTOverlayController = WTOverlayController;
 })(window);

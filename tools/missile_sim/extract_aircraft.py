@@ -296,6 +296,69 @@ def _extract_fm_metrics(
     }
 
 
+def _extract_thermal_and_gear(fm_obj: dict[str, Any] | None) -> dict[str, Any]:
+    """Extract engine type, thermal redlines (water/oil/engine C) and retractable gear flag."""
+    if not isinstance(fm_obj, dict):
+        return {}
+
+    out: dict[str, Any] = {}
+    eng = fm_obj.get("EngineType0") if isinstance(fm_obj.get("EngineType0"), dict) else (
+        fm_obj.get("Engine0") if isinstance(fm_obj.get("Engine0"), dict) else {}
+    )
+    main = eng.get("Main") if isinstance(eng.get("Main"), dict) else {}
+    engine_type = str(main.get("Type") or "").strip().lower()
+    if engine_type:
+        out["engine_type"] = engine_type
+
+    temp = eng.get("Temperature") if isinstance(eng.get("Temperature"), dict) else (
+        fm_obj.get("Thermodynamics") if isinstance(fm_obj.get("Thermodynamics"), dict) else {}
+    )
+    if isinstance(temp, dict) and temp:
+        w_vals: list[float] = []
+        o_vals: list[float] = []
+        for k, v in temp.items():
+            if str(k).startswith("Load") and isinstance(v, dict):
+                wt = _f(v.get("WaterTemperature"), 0.0)
+                ot = _f(v.get("OilTemperature"), 0.0)
+                if wt > 0.0:
+                    w_vals.append(wt)
+                if ot > 0.0:
+                    o_vals.append(ot)
+
+        wmax = max(w_vals) if w_vals else 0.0
+        omax = max(o_vals) if o_vals else 0.0
+        wboil = _f(temp.get("WaterBoilingTemperature"), 0.0)
+        oboil = _f(temp.get("OilBoilingTemperature"), 0.0)
+
+        if engine_type in ("jet", "turboprop", "rocket"):
+            if wmax > 0.0:
+                out["engine_redline_c"] = round(wmax + 15.0, 1)
+        else:
+            wred = 0.0
+            if wmax > 0.0:
+                if wboil > wmax:
+                    wred = round(min(wboil - 5.0, max(wmax + 10.0, 0.5 * (wmax + wboil))), 1)
+                else:
+                    wred = round(wmax + 10.0, 1)
+            if wred > 0.0:
+                out["water_redline_c"] = wred
+                if engine_type == "radial" or wred >= 200.0:
+                    out["engine_redline_c"] = wred
+
+        if omax > 0.0:
+            ored = round(omax + 6.0, 1)
+            if oboil > omax and ored > oboil - 5.0:
+                ored = round(oboil - 5.0, 1)
+            if ored > 0.0:
+                out["oil_redline_c"] = ored
+
+    avail = fm_obj.get("AvailableControls")
+    if isinstance(avail, dict) and "hasGearControl" in avail:
+        out["retractable_gear"] = bool(avail["hasGearControl"])
+
+    return out
+
+
 def extract_aircraft_specs(
     aces: ReadOnlyVromfsArchive,
     char: ReadOnlyVromfsArchive | None,
@@ -394,6 +457,7 @@ def extract_aircraft_specs(
 
         fm_obj = fm_parsed.get(unit_to_fm.get(uid, ""))
         metrics = _extract_fm_metrics(fm_obj, uobj, category, role, tags)
+        thermal_gear = _extract_thermal_and_gear(fm_obj)
 
         norm_key = normalize_model_key(uid)
         aliases = [uid_low] if uid_low != norm_key else []
@@ -416,6 +480,7 @@ def extract_aircraft_specs(
             "name_en": en_name or uid,
             "name_zh": zh_name or en_name or uid,
             **metrics,
+            **thermal_gear,
             "has_rwr": has_rwr,
             "radar_max_range_km": radar_max_km,
             "has_countermeasures": has_cm,

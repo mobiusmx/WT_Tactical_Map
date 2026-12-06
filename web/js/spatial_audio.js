@@ -60,7 +60,13 @@
         activePriority: 0,
         activeReason: "",
       };
-      this._bombingCueState = { lastStage: "", lastAt: 0 };
+      this._bombingCueState = {
+        targetKey: "",
+        fired: { c3: false, c2: false, c1: false, drop: false },
+        lastStage: "",
+        lastAt: 0,
+      };
+      this._flightAlertSeqs = { overheat: 0, fuel: 0 };
 
       this._initCoordinator();
       this._initVoiceCache();
@@ -387,9 +393,25 @@
       this._pullupState.activeReason = "";
     }
 
+    resetFlightAlerts() {
+      this.resetPullupRisk();
+      this._flightAlertSeqs = { overheat: 0, fuel: 0 };
+    }
+
     resetBombingCue() {
+      this._bombingCueState.targetKey = "";
+      this._bombingCueState.fired = { c3: false, c2: false, c1: false, drop: false };
       this._bombingCueState.lastStage = "";
       this._bombingCueState.lastAt = 0;
+    }
+
+    getBombingCueState() {
+      return {
+        targetKey: this._bombingCueState.targetKey,
+        fired: { ...this._bombingCueState.fired },
+        lastStage: this._bombingCueState.lastStage,
+        lastAt: this._bombingCueState.lastAt,
+      };
     }
 
     updateBombingCue(bg, tel, ccrpState) {
@@ -434,67 +456,87 @@
         }
       }
 
-      let stage = "";
-      if (ccrpState && typeof ccrpState === "object") {
-        if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
-          return false;
-        }
-        stage = ccrpState.cueStage || "";
-        if (!stage) {
-          if (ccrpState.state === "IDLE" || (typeof ccrpState.displayTRel === "number" && ccrpState.displayTRel > 2.2)) {
-            this._bombingCueState.lastStage = "";
-          }
-          return false;
-        }
-        this._bombingCueState.lastStage = stage;
-        this._bombingCueState.lastAt = now;
-      } else {
-        const tRel = typeof bg.time_to_release_sec === "number" ? bg.time_to_release_sec : null;
-        if (tRel === null && !bg.in_release_window) {
-          return false;
-        }
-
-        // 1.5s equidistant metronome cadence: 1.5s Ta — 1.0s Ta — 0.5s Ta — 0.0s Di!
-        if (bg.in_release_window || (tRel !== null && tRel <= 0.22 && tRel >= -0.45)) {
-          if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
-            return false;
-          }
-          stage = "drop";
-        } else if (tRel !== null && tRel > 0.22 && tRel <= 0.65) {
-          stage = "m05";
-        } else if (tRel !== null && tRel > 0.65 && tRel <= 1.15) {
-          stage = "m10";
-        } else if (tRel !== null && tRel > 1.15 && tRel <= 1.68) {
-          stage = "m15";
-        } else if (tRel !== null && tRel > 2.5) {
-          this._bombingCueState.lastStage = "";
-          return false;
-        }
-
-        if (!stage || stage === this._bombingCueState.lastStage) {
-          return false;
-        }
-        if (now - this._bombingCueState.lastAt < 200) {
-          return false;
-        }
-
-        this._bombingCueState.lastStage = stage;
-        this._bombingCueState.lastAt = now;
+      if (bg.dive_too_steep || bg.lateral_zone === "red" || bg.release_blocked_reason === "lateral_off") {
+        return false;
       }
+
+      const tgtKey = `${bg.target_source}:${typeof bg.target_x === "number" ? bg.target_x.toFixed(3) : ""}:${typeof bg.target_y === "number" ? bg.target_y.toFixed(3) : ""}`;
+      if ((this._bombingCueState.targetKey && this._bombingCueState.targetKey !== tgtKey) || bg.drop_completed === true) {
+        this._bombingCueState.fired = { c3: false, c2: false, c1: false, drop: false };
+        this._bombingCueState.lastStage = "";
+      }
+      this._bombingCueState.targetKey = tgtKey;
+
+      let effTTR = null;
+      if (ccrpState && typeof ccrpState.displayTRel === "number" && Number.isFinite(ccrpState.displayTRel)) {
+        effTTR = ccrpState.displayTRel;
+      } else if (typeof bg.time_to_release_sec === "number" && Number.isFinite(bg.time_to_release_sec)) {
+        effTTR = bg.time_to_release_sec;
+      } else if (bg.in_release_window) {
+        effTTR = 0;
+      }
+      if (effTTR === null) {
+        return false;
+      }
+
+      if (effTTR > 4.2) {
+        this._bombingCueState.fired = { c3: false, c2: false, c1: false, drop: false };
+        this._bombingCueState.lastStage = "";
+        return false;
+      }
+
+      // Standard 4-beat single-shot latch: 3s -> 2s -> 1s -> 0s (drop)
+      let stage = "";
+      const fired = this._bombingCueState.fired;
+      if (effTTR <= 0.05 && effTTR >= -0.45) {
+        if (!fired.drop) {
+          stage = "drop";
+          fired.c3 = true;
+          fired.c2 = true;
+          fired.c1 = true;
+          fired.drop = true;
+        }
+      } else if (effTTR > 0.05 && effTTR <= 1.0) {
+        if (!fired.c1) {
+          stage = "c1";
+          fired.c3 = true;
+          fired.c2 = true;
+          fired.c1 = true;
+        }
+      } else if (effTTR > 1.0 && effTTR <= 2.0) {
+        if (!fired.c2) {
+          stage = "c2";
+          fired.c3 = true;
+          fired.c2 = true;
+        }
+      } else if (effTTR > 2.0 && effTTR <= 3.0) {
+        if (!fired.c3) {
+          stage = "c3";
+          fired.c3 = true;
+        }
+      }
+
+      if (!stage) {
+        return false;
+      }
+      this._bombingCueState.lastStage = stage;
+      this._bombingCueState.lastAt = now;
 
       if (stage === "drop") {
         return this._playToneBurst(
           [
-            { type: "sine", freq: 1560, offset: 0.0, duration: 0.07, gain: 0.34 },
-            { type: "sine", freq: 1960, offset: 0.075, duration: 0.12, gain: 0.36 },
+            { type: "sine", freq: 1680, offset: 0.0, duration: 0.28, gain: 0.36 },
+            { type: "triangle", freq: 2520, offset: 0.0, duration: 0.24, gain: 0.14 },
           ],
           0,
           false
         );
       }
-      const freq = stage === "m05" ? 1180 : stage === "m10" ? 1080 : 980;
+      const freq = stage === "c1" ? 1220 : stage === "c2" ? 980 : 780;
+      const dur = stage === "c1" ? 0.07 : 0.065;
+      const gain = stage === "c1" ? 0.3 : stage === "c2" ? 0.28 : 0.26;
       return this._playToneBurst(
-        [{ type: "sine", freq, offset: 0.0, duration: 0.055, gain: 0.24 }],
+        [{ type: "sine", freq, offset: 0.0, duration: dur, gain }],
         0,
         false
       );
@@ -725,7 +767,14 @@
       }
 
       if (kind === "flight_overheat") {
-        if (!this._canTrigger("flight_overheat", force)) return false;
+        if (!force && tel && tel.physics_mode_effective === "ab") return false;
+        const seq = typeof tel?.overheat_alert_seq === "number" ? tel.overheat_alert_seq : null;
+        if (!force && seq !== null) {
+          if (seq <= 0 || seq === this._flightAlertSeqs.overheat) return false;
+          this._flightAlertSeqs.overheat = seq;
+        } else if (!this._canTrigger("flight_overheat", force)) {
+          return false;
+        }
         const ok = this._playToneBurst(
           [
             { type: "sawtooth", freq: 1040, offset: 0, duration: 0.075, gain: 0.22 },
@@ -734,14 +783,20 @@
           afRel * 0.45,
           force
         );
-        if (ok && this.settings.voiceEnabled) {
-          this._speakBrief("发动机过热", false);
+        if (ok && (force || this.settings.voiceEnabled)) {
+          this._speakBrief("发动机过热", force, { bypassCooldown: seq !== null });
         }
         return ok;
       }
 
       if (kind === "flight_fuel") {
-        if (!this._canTrigger("flight_fuel", force)) return false;
+        const seq = typeof tel?.fuel_alert_seq === "number" ? tel.fuel_alert_seq : null;
+        if (!force && seq !== null) {
+          if (seq <= 0 || seq === this._flightAlertSeqs.fuel) return false;
+          this._flightAlertSeqs.fuel = seq;
+        } else if (!this._canTrigger("flight_fuel", force)) {
+          return false;
+        }
         const ok = this._playToneBurst(
           [
             { type: "sine", freq: 880, offset: 0, duration: 0.09, gain: 0.28 },
@@ -750,8 +805,9 @@
           afRel * 0.45,
           force
         );
-        if (ok && this.settings.voiceEnabled) {
-          this._speakBrief("油量偏低请返航", false);
+        if (ok && (force || this.settings.voiceEnabled)) {
+          const fuelMsg = tel && tel.fuel_low_tier >= 2 ? "油量紧急请立即返航" : "油量偏低请返航";
+          this._speakBrief(fuelMsg, force, { bypassCooldown: seq !== null });
         }
         return ok;
       }

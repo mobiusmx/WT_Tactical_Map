@@ -12,58 +12,51 @@ func TestFlightTrackerFuelBurnAndRefuelReset(t *testing.T) {
 	ft := NewFlightTracker()
 	t0 := time.Unix(1700000000, 0)
 
-	tel := emptyTelemetry()
-	tel["valid"] = true
-	tel["vehicle_type"] = "f_16c"
-	tel["fuel_kg"] = 2000.0
-	tel["fuel_max_kg"] = 3000.0
-	tel["fuel_pct"] = 66.7
-	tel["altitude_m"] = 2500.0
-	tel["ias_kmh"] = 650
-
-	ft.EnrichTelemetry(tel, nil, nil, SubModeAir, "m1", t0)
-	if tel["fuel_rem_sec"] != nil {
-		t.Fatalf("expected nil fuel_rem_sec on initial sample, got %v", tel["fuel_rem_sec"])
+	makeJetTel := func(fuelKg, maxKg float64) map[string]any {
+		tel := emptyTelemetry()
+		tel["valid"] = true
+		tel["vehicle_type"] = "f_16c"
+		tel["fuel_kg"] = fuelKg
+		tel["fuel_max_kg"] = maxKg
+		tel["fuel_pct"] = (fuelKg / maxKg) * 100.0
+		tel["altitude_m"] = 2500.0
+		tel["ias_kmh"] = 650.0
+		return tel
 	}
 
-	// 10s later burned 20kg => ~2 kg/s => 1980 / 2 = 990s
-	tel2 := emptyTelemetry()
-	tel2["valid"] = true
-	tel2["vehicle_type"] = "f_16c"
-	tel2["fuel_kg"] = 1980.0
-	tel2["fuel_max_kg"] = 3000.0
-	tel2["fuel_pct"] = 66.0
-	tel2["altitude_m"] = 2500.0
-	tel2["ias_kmh"] = 650
-	ft.EnrichTelemetry(tel2, nil, nil, SubModeAir, "m1", t0.Add(10*time.Second))
-
-	rem, ok := toInt(tel2["fuel_rem_sec"])
-	if !ok || rem < 950 || rem > 1030 {
-		t.Fatalf("expected fuel_rem_sec ~990, got %v", tel2["fuel_rem_sec"])
+	// Initial sample + airborne arming (>= 2s) + 25s sliding burn window + 45s spawn protection
+	ft.EnrichTelemetry(makeJetTel(2000.0, 3000.0), nil, map[string]any{"gear, %": 0.0}, SubModeAir, "m1", t0)
+	if tel0 := makeJetTel(2000.0, 3000.0); tel0["fuel_rem_sec"] != nil {
+		t.Fatalf("expected nil fuel_rem_sec on initial sample, got %v", tel0["fuel_rem_sec"])
 	}
 
-	// Low remaining fuel (< 180s) should trigger fuel_low even if pct > 15%
-	tel3 := emptyTelemetry()
-	tel3["valid"] = true
-	tel3["vehicle_type"] = "f_16c"
-	tel3["fuel_kg"] = 200.0
-	tel3["fuel_max_kg"] = 1000.0
-	tel3["fuel_pct"] = 20.0
-	ft.EnrichTelemetry(tel3, nil, nil, SubModeAir, "m1", t0.Add(20*time.Second))
-	if tel3["fuel_low"] != true {
-		t.Fatalf("expected fuel_low=true when remaining time <= 180s, rem=%v", tel3["fuel_rem_sec"])
+	// Burn 2 kg/s steadily over 50s -> fuel drops from 2000 -> 1900 kg, fuel_low must be false
+	for sec := 5; sec <= 50; sec += 5 {
+		tel := makeJetTel(2000.0-float64(sec)*2.0, 3000.0)
+		ft.EnrichTelemetry(tel, nil, map[string]any{"gear, %": 0.0}, SubModeAir, "m1", t0.Add(time.Duration(sec)*time.Second))
+		if sec == 30 {
+			rem, ok := toInt(tel["fuel_rem_sec"])
+			if !ok || rem < 900 || rem > 1050 {
+				t.Fatalf("expected fuel_rem_sec ~970 at 30s, got %v", tel["fuel_rem_sec"])
+			}
+		}
+		if tel["fuel_low"] != false {
+			t.Fatalf("at %ds with ~15+ min fuel, expected fuel_low=false", sec)
+		}
 	}
 
-	// Refuel (+1000kg) should reset burn estimate
-	tel4 := emptyTelemetry()
-	tel4["valid"] = true
-	tel4["vehicle_type"] = "f_16c"
-	tel4["fuel_kg"] = 1200.0
-	tel4["fuel_max_kg"] = 1000.0
-	tel4["fuel_pct"] = 100.0
-	ft.EnrichTelemetry(tel4, nil, nil, SubModeAir, "m1", t0.Add(25*time.Second))
-	if tel4["fuel_rem_sec"] != nil {
-		t.Fatalf("expected fuel_rem_sec reset to nil after refuel, got %v", tel4["fuel_rem_sec"])
+	// Low remaining fuel (<= 200kg at ~2 kg/s => ~100s < 240s) should trigger fuel_low even if pct > 15%
+	telLow := makeJetTel(200.0, 1000.0)
+	ft.EnrichTelemetry(telLow, nil, map[string]any{"gear, %": 0.0}, SubModeAir, "m1", t0.Add(52*time.Second))
+	if telLow["fuel_low"] != true {
+		t.Fatalf("expected fuel_low=true when remaining time < 240s, rem=%v", telLow["fuel_rem_sec"])
+	}
+
+	// Refuel (+1000kg) should reset burn estimate and clear fuel_low
+	tel4 := makeJetTel(1200.0, 1000.0)
+	ft.EnrichTelemetry(tel4, nil, map[string]any{"gear, %": 0.0}, SubModeAir, "m1", t0.Add(55*time.Second))
+	if tel4["fuel_rem_sec"] != nil || tel4["fuel_low"] != false {
+		t.Fatalf("expected fuel_rem_sec=nil and fuel_low=false after refuel, got rem=%v low=%v", tel4["fuel_rem_sec"], tel4["fuel_low"])
 	}
 }
 
@@ -74,20 +67,18 @@ func TestFlightTrackerOverheatDurationAndLevels(t *testing.T) {
 	tel := emptyTelemetry()
 	tel["valid"] = true
 	tel["vehicle_type"] = "bf_109"
-	tel["water_temp_c"] = 109.0
-	tel["engine_overheat"] = true
+	tel["water_temp_c"] = 143.0
 
 	ft.EnrichTelemetry(tel, nil, nil, SubModeAir, "m2", t0)
-	if tel["overheat_level"] != "warn" {
-		t.Fatalf("expected initial overheat_level=warn, got %v", tel["overheat_level"])
+	if tel["overheat_level"] != "warn" || tel["engine_overheat"] != true {
+		t.Fatalf("expected initial overheat_level=warn and engine_overheat=true, got level=%v oh=%v", tel["overheat_level"], tel["engine_overheat"])
 	}
 
 	// 9s later still overheating => critical
 	tel2 := emptyTelemetry()
 	tel2["valid"] = true
 	tel2["vehicle_type"] = "bf_109"
-	tel2["water_temp_c"] = 110.0
-	tel2["engine_overheat"] = true
+	tel2["water_temp_c"] = 144.0
 	ft.EnrichTelemetry(tel2, nil, nil, SubModeAir, "m2", t0.Add(9*time.Second))
 	if tel2["overheat_level"] != "critical" {
 		t.Fatalf("expected overheat_level=critical after 9s, got %v", tel2["overheat_level"])
@@ -96,15 +87,14 @@ func TestFlightTrackerOverheatDurationAndLevels(t *testing.T) {
 		t.Fatalf("expected overheat_sec=9, got %v", tel2["overheat_sec"])
 	}
 
-	// Cooled down
+	// Cooled down >= 10C below redline (142 - 10 = 132)
 	tel3 := emptyTelemetry()
 	tel3["valid"] = true
 	tel3["vehicle_type"] = "bf_109"
-	tel3["water_temp_c"] = 90.0
-	tel3["engine_overheat"] = false
+	tel3["water_temp_c"] = 120.0
 	ft.EnrichTelemetry(tel3, nil, nil, SubModeAir, "m2", t0.Add(15*time.Second))
-	if tel3["overheat_level"] != "none" || tel3["overheat_sec"] != 0 {
-		t.Fatalf("expected overheat cleared, got level=%v sec=%v", tel3["overheat_level"], tel3["overheat_sec"])
+	if tel3["overheat_level"] != "none" || tel3["overheat_sec"] != 0 || tel3["engine_overheat"] != false {
+		t.Fatalf("expected overheat cleared, got level=%v sec=%v oh=%v", tel3["overheat_level"], tel3["overheat_sec"], tel3["engine_overheat"])
 	}
 }
 
@@ -112,28 +102,42 @@ func TestFlightTrackerSafetyRisks(t *testing.T) {
 	ft := NewFlightTracker()
 	t0 := time.Unix(1700000200, 0)
 
-	// Runway roll (alt <= 35m): should NOT trigger stall
+	// Runway roll (AGL <= 35m, gear down): should NOT trigger stall
 	telRunway := emptyTelemetry()
 	telRunway["valid"] = true
 	telRunway["vehicle_type"] = "su_25"
 	telRunway["altitude_m"] = 20.0
 	telRunway["ias_kmh"] = 110
 	telRunway["climb_mps"] = 0.0
-	ft.EnrichTelemetry(telRunway, map[string]any{"radio_altitude": 10.0}, map[string]any{"AoA, deg": 16.0}, SubModeAir, "m3", t0)
+	ft.EnrichTelemetry(telRunway, map[string]any{"radio_altitude": 10.0}, map[string]any{"AoA, deg": 16.0, "gear, %": 100.0}, SubModeAir, "m3", t0)
 	if telRunway["stall_risk"] != false {
 		t.Fatalf("expected no stall_risk on runway roll")
 	}
 
-	// Airborne high AoA low speed => stall_risk
-	telStall := emptyTelemetry()
-	telStall["valid"] = true
-	telStall["vehicle_type"] = "su_25"
-	telStall["altitude_m"] = 400.0
-	telStall["ias_kmh"] = 210
-	telStall["climb_mps"] = -5.0
-	ft.EnrichTelemetry(telStall, map[string]any{"radio_altitude": 350.0}, map[string]any{"AoA, deg": 18.5}, SubModeAir, "m3", t0.Add(2*time.Second))
+	// Arm airborne gate (>= 2.0s with AGL >= 45m, IAS >= 180, gear <= 10%)
+	for _, dt := range []time.Duration{2 * time.Second, 4500 * time.Millisecond} {
+		telArm := emptyTelemetry()
+		telArm["valid"] = true
+		telArm["vehicle_type"] = "su_25"
+		telArm["altitude_m"] = 400.0
+		telArm["ias_kmh"] = 420.0
+		telArm["climb_mps"] = 5.0
+		ft.EnrichTelemetry(telArm, map[string]any{"radio_altitude": 350.0}, map[string]any{"AoA, deg": 4.0, "gear, %": 0.0}, SubModeAir, "m3", t0.Add(dt))
+	}
+
+	// Airborne high AoA low speed sustained >= 0.6s => stall_risk
+	var telStall map[string]any
+	for _, dt := range []time.Duration{5 * time.Second, 5700 * time.Millisecond} {
+		telStall = emptyTelemetry()
+		telStall["valid"] = true
+		telStall["vehicle_type"] = "su_25"
+		telStall["altitude_m"] = 400.0
+		telStall["ias_kmh"] = 210
+		telStall["climb_mps"] = -5.0
+		ft.EnrichTelemetry(telStall, map[string]any{"radio_altitude": 350.0}, map[string]any{"AoA, deg": 18.5, "gear, %": 0.0}, SubModeAir, "m3", t0.Add(dt))
+	}
 	if telStall["stall_risk"] != true {
-		t.Fatalf("expected stall_risk=true at high AoA & low speed")
+		t.Fatalf("expected stall_risk=true at high AoA & low speed after 0.6s debounce")
 	}
 
 	// Low altitude high sink rate => pullup_risk (105m AGL <= H_req ~110m)

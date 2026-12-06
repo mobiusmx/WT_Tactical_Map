@@ -51,13 +51,13 @@
       : 1.0;
     const baseTac = clamp(rawTac, 0.2, 1.0);
     const baseScale = typeof p.baseInnerScale === "number" && Number.isFinite(p.baseInnerScale) && p.baseInnerScale > 0
-      ? clamp(p.baseInnerScale, 0.75, 1.35)
+      ? clamp(p.baseInnerScale, 0.75, 4.0)
       : 1.0;
     const baseOffX = typeof p.baseInnerOffsetX === "number" && Number.isFinite(p.baseInnerOffsetX)
-      ? clamp(p.baseInnerOffsetX, -600, 600)
+      ? clamp(p.baseInnerOffsetX, -3200, 3200)
       : 0;
     const baseOffY = typeof p.baseInnerOffsetY === "number" && Number.isFinite(p.baseInnerOffsetY)
-      ? clamp(p.baseInnerOffsetY, -600, 600)
+      ? clamp(p.baseInnerOffsetY, -3200, 3200)
       : 0;
     const baseHasInnerCal =
       Math.abs(baseScale - 1.0) > 1e-4 ||
@@ -236,6 +236,10 @@
       this.airModeActive = false;
       this.subMode = "ground"; // "ground" | "heli" | "air"
       this.showAirEnvelopes = true;
+      this.showGroundRangeRings = true;
+      this.groundRangeRingsM = [300, 600, 1000];
+      this.groundRangeRingColors = ["#38bdf8", "#e2e8f0", "#fbbf24"];
+      this.groundRangeRingAlpha = 0.75;
       this.showNotchGuides = true;
       this.showAirThreatBand = true;
       this.airThreatBandWidthPct = 12;
@@ -1022,16 +1026,18 @@
       if (rawW <= 0 || rawH <= 0) {
         return;
       }
-      const w = Math.max(100, Math.floor(rawW));
-      const h = Math.max(100, Math.floor(rawH));
+      const w = Math.max(100, Math.round(rawW));
+      const h = Math.max(100, Math.round(rawH));
       const dpr = this._getEffectiveDpr();
+      const targetCanvasW = Math.max(100, Math.round(w * dpr));
+      const targetCanvasH = Math.max(100, Math.round(h * dpr));
       // Mobile URL-bar show/hide fires many resize events; skip no-op reallocations.
       if (
         w === this._width &&
         h === this._height &&
         dpr === this._dpr &&
-        this.canvas.width === Math.floor(w * dpr) &&
-        this.canvas.height === Math.floor(h * dpr)
+        this.canvas.width === targetCanvasW &&
+        this.canvas.height === targetCanvasH
       ) {
         return;
       }
@@ -1040,8 +1046,8 @@
       this._width = w;
       this._height = h;
       this._dpr = dpr;
-      this.canvas.width = Math.floor(w * dpr);
-      this.canvas.height = Math.floor(h * dpr);
+      this.canvas.width = targetCanvasW;
+      this.canvas.height = targetCanvasH;
       this.markDirty();
       if (this.overlayMode) {
         if (this._overlayManualZoom || this._overlayManualPan) {
@@ -1111,9 +1117,9 @@
     _getMapRect() {
       const { baseW, baseH } = this._getBaseSize();
       const eff = this.getEffectiveOverlayParams();
-      const innerScale = this.overlayMode ? clamp(Number(eff.effectiveInnerScale) || 1.0, 0.75, 1.35) : 1.0;
-      const innerOffX = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetX) || 0, -600, 600) : 0;
-      const innerOffY = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetY) || 0, -600, 600) : 0;
+      const innerScale = this.overlayMode ? clamp(Number(eff.effectiveInnerScale) || 1.0, 0.75, 2.5) : 1.0;
+      const innerOffX = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetX) || 0, -1600, 1600) : 0;
+      const innerOffY = this.overlayMode ? clamp(Number(eff.effectiveInnerOffsetY) || 0, -1600, 1600) : 0;
       const drawW = baseW * this.zoom * innerScale;
       const drawH = baseH * this.zoom * innerScale;
 
@@ -1757,6 +1763,72 @@
       this.markDirty();
     }
 
+    setShowGroundRangeRings(enabled) {
+      this.showGroundRangeRings = !!enabled;
+      this.markDirty();
+    }
+
+    setGroundRangeRings(rings) {
+      const defaults = [300, 600, 1000];
+      const list = Array.isArray(rings) ? rings : Array.from(arguments);
+      const next = defaults.map((def, idx) => {
+        const raw = list[idx];
+        if (raw === undefined || raw === null || raw === "") {
+          return def;
+        }
+        const n = Number(raw);
+        if (!Number.isFinite(n)) return def;
+        return clamp(Math.round(n), 0, 4000);
+      });
+      this.groundRangeRingsM = next;
+      this.markDirty();
+    }
+
+    _normalizeHexColor(raw, fallback) {
+      if (typeof raw !== "string") return fallback;
+      const s = raw.trim().toLowerCase();
+      if (/^#[0-9a-f]{6}$/.test(s)) return s;
+      if (/^#[0-9a-f]{3}$/.test(s)) {
+        return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`;
+      }
+      return fallback;
+    }
+
+    _hexToRgba(hex, alpha) {
+      const norm = this._normalizeHexColor(hex, "#38bdf8");
+      const r = parseInt(norm.slice(1, 3), 16);
+      const g = parseInt(norm.slice(3, 5), 16);
+      const b = parseInt(norm.slice(5, 7), 16);
+      const a = Math.round(clamp(Number(alpha) || 0, 0, 1) * 1000) / 1000;
+      return `rgba(${r}, ${g}, ${b}, ${a})`;
+    }
+
+    setGroundRangeRingColors(colors) {
+      const defaults = ["#38bdf8", "#e2e8f0", "#fbbf24"];
+      const list = Array.isArray(colors) ? colors : Array.from(arguments);
+      this.groundRangeRingColors = defaults.map((def, idx) => this._normalizeHexColor(list[idx], def));
+      this.markDirty();
+    }
+
+    setGroundRangeRingAlpha(alpha) {
+      const n = Number(alpha);
+      if (Number.isFinite(n)) {
+        this.groundRangeRingAlpha = Math.round(clamp(n, 0.15, 1.0) * 100) / 100;
+        this.markDirty();
+      }
+    }
+
+    getGroundRangeRingsConfig() {
+      return {
+        enabled: this.showGroundRangeRings,
+        rings: Array.isArray(this.groundRangeRingsM) ? [...this.groundRangeRingsM] : [300, 600, 1000],
+        colors: Array.isArray(this.groundRangeRingColors)
+          ? [...this.groundRangeRingColors]
+          : ["#38bdf8", "#e2e8f0", "#fbbf24"],
+        alpha: Number.isFinite(this.groundRangeRingAlpha) ? this.groundRangeRingAlpha : 0.75,
+      };
+    }
+
     setShowNotchGuides(enabled) {
       this.showNotchGuides = !!enabled;
       this.markDirty();
@@ -1908,16 +1980,27 @@
       if (typeof opts.lastNonZeroBgOpacity === "number" && Number.isFinite(opts.lastNonZeroBgOpacity) && opts.lastNonZeroBgOpacity >= 0.25) {
         this.overlayLastNonZeroBgOpacity = clamp(opts.lastNonZeroBgOpacity, 0.25, 1.0);
       }
+      let innerCalChanged = false;
       if (typeof opts.mapInnerScale === "number" && Number.isFinite(opts.mapInnerScale)) {
-        this.mapInnerScale = clamp(opts.mapInnerScale, 0.75, 1.35);
+        const nextScale = clamp(opts.mapInnerScale, 0.75, 4.0);
+        if (Math.abs(nextScale - this.mapInnerScale) > 1e-4) innerCalChanged = true;
+        this.mapInnerScale = nextScale;
       }
       if (typeof opts.mapInnerOffsetX === "number" && Number.isFinite(opts.mapInnerOffsetX)) {
-        this.mapInnerOffsetX = clamp(opts.mapInnerOffsetX, -600, 600);
+        const nextOffX = clamp(opts.mapInnerOffsetX, -3200, 3200);
+        if (Math.abs(nextOffX - this.mapInnerOffsetX) > 0.2) innerCalChanged = true;
+        this.mapInnerOffsetX = nextOffX;
       }
       if (typeof opts.mapInnerOffsetY === "number" && Number.isFinite(opts.mapInnerOffsetY)) {
-        this.mapInnerOffsetY = clamp(opts.mapInnerOffsetY, -600, 600);
+        const nextOffY = clamp(opts.mapInnerOffsetY, -3200, 3200);
+        if (Math.abs(nextOffY - this.mapInnerOffsetY) > 0.2) innerCalChanged = true;
+        this.mapInnerOffsetY = nextOffY;
       }
       if (this.overlayMode) {
+        if (innerCalChanged && !this.overlayManualCalibrating) {
+          this._overlayManualZoom = false;
+          this._overlayManualPan = false;
+        }
         const nextEff = this.getEffectiveOverlayParams();
         if (!this._overlayManualZoom && !this._overlayManualPan) {
           if (nextEff.airContextActive || this._hasInnerCalibration()) {
@@ -2709,7 +2792,9 @@
           ? `${mi.map_min[0]},${mi.map_min[1]},${mi.map_max[0]},${mi.map_max[1]}`
           : "";
       const tel = state.telemetry || {};
-      const telKey = `${tel.valid === false ? 0 : 1}|${tel.vehicle_type || ""}|${tel.army || ""}|${Math.round(Number(tel.speed_kmh) || 0)}`;
+      const telKey = `${tel.valid === false ? 0 : 1}|${tel.vehicle_type || ""}|${tel.army || ""}|${tel.is_uav ? 1 : 0}|${tel.is_recon_uav ? 1 : 0}|${Math.round(Number(tel.speed_kmh) || 0)}`;
+      const lc = state.lifecycle || {};
+      const lcKey = `${lc.sub_mode || state.sub_mode || ""}|${lc.player_life_state || ""}|${lc.is_uav ? 1 : 0}|${lc.is_recon_uav ? 1 : 0}`;
       const objs = Array.isArray(state.objects) ? state.objects : [];
       let objKey = String(objs.length);
       for (let i = 0; i < objs.length; i++) {
@@ -2721,7 +2806,7 @@
       const bgKey = bg
         ? `${bg.enabled ? 1 : 0},${bg.target_source || ""},${Math.round((bg.target_x || 0) * 1000)},${Math.round((bg.target_y || 0) * 1000)},${Math.round((bg.release_x || 0) * 1000)},${Math.round((bg.release_y || 0) * 1000)},${Math.round(bg.dist_to_target_m || 0)},${Math.round(bg.release_range_m || 0)}`
         : "";
-      return `${miKey}#${telKey}#${bgKey}#${objKey}`;
+      return `${miKey}#${telKey}#${lcKey}#${bgKey}#${objKey}`;
     }
 
     updateLiveState(state) {
@@ -3758,9 +3843,23 @@
     }
 
     _render(now) {
+      if (this.overlayMode) {
+        const parent = this.canvas.parentElement;
+        if (parent) {
+          const pw = parent.clientWidth > 0 ? Math.round(parent.clientWidth) : Math.round(parent.getBoundingClientRect().width || 0);
+          const ph = parent.clientHeight > 0 ? Math.round(parent.clientHeight) : Math.round(parent.getBoundingClientRect().height || 0);
+          const curDpr = this._getEffectiveDpr();
+          if ((pw >= 100 && pw !== this._width) || (ph >= 100 && ph !== this._height) || curDpr !== this._dpr) {
+            this.resize();
+            return;
+          }
+        }
+      }
       const ctx = this.ctx;
       ctx.save();
-      ctx.setTransform(this._dpr, 0, 0, this._dpr, 0, 0);
+      const sx = this._width > 0 ? this.canvas.width / this._width : this._dpr;
+      const sy = this._height > 0 ? this.canvas.height / this._height : this._dpr;
+      ctx.setTransform(sx, 0, 0, sy, 0, 0);
       ctx.clearRect(0, 0, this._width, this._height);
 
       const dt = this._lastFrameTs
@@ -3891,6 +3990,15 @@
         this._drawAirThreatBand(ctx, rect, now);
       }
 
+      // 3b-ground. Ground mode self-vehicle range rings (syncs main panel & overlay)
+      if (!this.airModeActive && this.showGroundRangeRings && !this._mapImgLoading) {
+        const playerObj = this.objects.find((o) => o.role === "player");
+        if (playerObj) {
+          const drawn = this._renderPlayer ? { ...playerObj, x: this._renderPlayer.x, y: this._renderPlayer.y } : playerObj;
+          this._drawGroundRangeRingsLayer(ctx, rect, drawn);
+        }
+      }
+
       // 3c. CAS Tactical Ground-Zone Overlay (Air/Heli CAS in ground RB)
       if (!this.airModeActive && (this.subMode === "air" || this.subMode === "heli") && !this._mapImgLoading) {
         this._drawCasOverlayEnhancements(ctx, rect, now);
@@ -3941,6 +4049,7 @@
       if (this.showEnemies) {
         for (const obj of this.objects) {
           if (obj.role === "enemy") {
+            if (obj.is_own_uav) continue;
             if (
               this.airModeActive &&
               global.WTTacticalEngine &&
@@ -3987,6 +4096,8 @@
           overlayMode: this.overlayMode,
           wallNowMs: wallNow,
           drawMockUnits: isMockStandby,
+          viewportW: this._width,
+          viewportH: this._height,
           mapToScreen: (nx, ny, r) => this.mapToScreen(nx, ny, r),
           withUpright: (c, x, y, fn) => this._withUpright(c, x, y, fn),
         });
@@ -4958,6 +5069,20 @@
       const isEnemy = obj.role === "spawn_enemy";
       const fill = isEnemy ? "rgba(239, 68, 68, 0.24)" : "rgba(59, 130, 246, 0.24)";
       const stroke = isEnemy ? "rgba(239, 68, 68, 0.82)" : "rgba(59, 130, 246, 0.82)";
+      const isOwnReconUav = !isEnemy && Boolean(obj.is_own_uav || obj.is_recon_uav);
+      if (isOwnReconUav) {
+        ctx.save();
+        ctx.fillStyle = color || "#facc15";
+        ctx.strokeStyle = "#090d12";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+
       const isAir = String(obj.type || "").includes("fighter") || String(obj.type || "").includes("bomber");
       const r = clamp(2.8 + (this.zoom - 1) * 1.0, 2.6, 5.2);
 
@@ -5173,6 +5298,20 @@
           ? Math.atan2(obj.dy, obj.dx)
           : -Math.PI / 2;
 
+      const isOwnReconUav = !isEnemy && Boolean(obj.is_own_uav || obj.is_recon_uav);
+      if (isOwnReconUav) {
+        ctx.save();
+        ctx.fillStyle = color || "#facc15";
+        ctx.strokeStyle = "#090d12";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+
       const isAir =
         String(obj.type || "").toLowerCase() === "aircraft" ||
         /fighter|bomber|assault|heli/i.test(String(obj.icon || ""));
@@ -5339,6 +5478,206 @@
       const outerM = (preset && Number(preset.outer_radius_m)) || 0;
       if (outerM <= 0) return 0;
       return Math.max((outerM / phys.w) * rect.w, (outerM / phys.h) * rect.h);
+    }
+
+    _formatRangeRingLabel(meters) {
+      if (!Number.isFinite(meters) || meters <= 0) return "";
+      if (meters >= 1000) {
+        if (meters % 1000 === 0) return `${meters / 1000}km`;
+        if (meters % 100 === 0) return `${(meters / 1000).toFixed(1)}km`;
+        return `${(meters / 1000).toFixed(2).replace(/0$/, "")}km`;
+      }
+      return `${Math.round(meters)}m`;
+    }
+
+    _shouldDrawGroundRangeRings(player) {
+      if (!this.showGroundRangeRings) return false;
+      const st = this._lastState;
+      if (!st || st.in_match === false) return false;
+      if (st.status && st.status !== "active") return false;
+      if (this.airModeActive) return false;
+
+      const lc = st.lifecycle || null;
+      const tel = st.telemetry || null;
+      const subMode = (lc && lc.sub_mode) || st.sub_mode || this.subMode || "ground";
+      if (subMode !== "ground") return false;
+      if (this._isPureAirMap()) return false;
+
+      if (this._droneControlActive || this._droneFlightActive) return false;
+      if (lc && (lc.is_uav || lc.is_recon_uav)) return false;
+      if (tel && (tel.is_uav || tel.is_recon_uav)) return false;
+      const engine = global.WTTacticalEngine;
+      if (engine && engine.isDroneVehicle && engine.isDroneVehicle(tel ? tel.vehicle_type : "", player)) {
+        return false;
+      }
+
+      if (!player || typeof player.x !== "number" || typeof player.y !== "number") return false;
+      if (!Number.isFinite(player.x) || !Number.isFinite(player.y)) return false;
+      if (player.x < 0 || player.x > 1 || player.y < 0 || player.y > 1) return false;
+
+      if (this._playerLifeState !== "alive") return false;
+      if (tel && tel.valid === false) return false;
+      if (tel && /air|heli|ship|boat|naval/i.test(String(tel.army || ""))) return false;
+      if (engine && engine.isAirUnit && engine.isAirUnit(player)) return false;
+      const pType = String(player.type || "").toLowerCase();
+      if (pType === "aircraft" || pType === "helicopter" || pType === "ship") return false;
+
+      return true;
+    }
+
+    computeGroundRangeRings(rect, player) {
+      let p = player;
+      if (!p) {
+        const rawPlayer = this.objects.find((o) => o && o.role === "player");
+        if (rawPlayer) {
+          p = this._renderPlayer ? { ...rawPlayer, x: this._renderPlayer.x, y: this._renderPlayer.y } : rawPlayer;
+        }
+      }
+      if (!this._shouldDrawGroundRangeRings(p)) return [];
+      const phys = this._getMapPhysicalMeters();
+      if (!phys) return [];
+      const r = rect || this._getMapRect();
+      if (!r || !(r.w > 0) || !(r.h > 0)) return [];
+
+      const pt = this.mapToScreen(p.x, p.y, r);
+      const rot = this._mapRotation || 0;
+      const cxV = (this._width || 0) / 2;
+      const cyV = (this._height || 0) / 2;
+      const cosR = Math.cos(rot);
+      const sinR = Math.sin(rot);
+      const toView = (x, y) => {
+        if (Math.abs(rot) <= 1e-6) return { x, y };
+        const dx = x - cxV;
+        const dy = y - cyV;
+        return { x: cxV + dx * cosR - dy * sinR, y: cyV + dx * sinR + dy * cosR };
+      };
+
+      const ptVis = toView(pt.x, pt.y);
+      const viewW = this._width || 0;
+      const viewH = this._height || 0;
+      let maxCornerDist = 0;
+      for (const [kx, ky] of [[0, 0], [viewW, 0], [0, viewH], [viewW, viewH]]) {
+        const d = Math.hypot(kx - ptVis.x, ky - ptVis.y);
+        if (d > maxCornerDist) maxCornerDist = d;
+      }
+
+      const topAngle = -Math.PI / 2 - rot;
+      const defaultColors = ["#38bdf8", "#e2e8f0", "#fbbf24"];
+      const dashes = [[4, 4], [5, 4], [6, 5]];
+      const alpha = clamp(Number(this.groundRangeRingAlpha) || 0.75, 0.15, 1.0);
+      const textAlpha = Math.min(1, Math.max(0.55, alpha + 0.18));
+      const colors = Array.isArray(this.groundRangeRingColors) ? this.groundRangeRingColors : defaultColors;
+      const styles = defaultColors.map((def, i) => {
+        const hex = this._normalizeHexColor(colors[i], def);
+        return {
+          color: hex,
+          alpha,
+          stroke: this._hexToRgba(hex, alpha),
+          text: this._hexToRgba(hex, textAlpha),
+          dash: dashes[i],
+        };
+      });
+
+      const list = Array.isArray(this.groundRangeRingsM) ? this.groundRangeRingsM : [300, 600, 1000];
+      const maxViewDim = Math.max(viewW, viewH, 1);
+      const acceptedLabels = [];
+      const out = [];
+
+      for (let idx = 0; idx < 3; idx++) {
+        const meters = Number(list[idx]) || 0;
+        if (!(meters > 0)) continue;
+        const rNormX = meters / phys.w;
+        const rNormY = meters / phys.h;
+        const rx = rNormX * r.w;
+        const ry = rNormY * r.h;
+        const minR = Math.min(rx, ry);
+        const maxR = Math.max(rx, ry);
+
+        if (minR < 2 || minR > maxCornerDist + 8) continue;
+        if (
+          ptVis.x + maxR < -4 ||
+          ptVis.x - maxR > viewW + 4 ||
+          ptVis.y + maxR < -4 ||
+          ptVis.y - maxR > viewH + 4
+        ) {
+          continue;
+        }
+
+        const labelX = pt.x + rx * Math.cos(topAngle);
+        const labelY = pt.y + ry * Math.sin(topAngle);
+        const vis = toView(labelX, labelY);
+
+        let showLabel =
+          minR >= 6 &&
+          maxR <= maxViewDim * 1.15 &&
+          vis.x >= 14 &&
+          vis.x <= viewW - 14 &&
+          vis.y >= 10 &&
+          vis.y <= viewH - 10;
+
+        if (showLabel) {
+          for (const prev of acceptedLabels) {
+            if (Math.abs(prev.visY - vis.y) < 10 && Math.abs(prev.visX - vis.x) < 36) {
+              showLabel = false;
+              break;
+            }
+          }
+        }
+        if (showLabel) {
+          acceptedLabels.push({ visX: vis.x, visY: vis.y });
+        }
+
+        out.push({
+          slot: idx,
+          meters,
+          rNormX,
+          rNormY,
+          cx: pt.x,
+          cy: pt.y,
+          rx,
+          ry,
+          label: this._formatRangeRingLabel(meters),
+          labelX,
+          labelY,
+          visX: vis.x,
+          visY: vis.y,
+          showLabel,
+          style: styles[idx] || styles[0],
+        });
+      }
+      return out;
+    }
+
+    _drawGroundRangeRingsLayer(ctx, rect, player) {
+      const rings = this.computeGroundRangeRings(rect, player);
+      if (!rings.length) return;
+
+      ctx.save();
+      ctx.lineWidth = 1.25;
+      for (const ring of rings) {
+        ctx.strokeStyle = ring.style.stroke;
+        ctx.setLineDash(ring.style.dash);
+        ctx.beginPath();
+        ctx.ellipse(ring.cx, ring.cy, ring.rx, ring.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      for (const ring of rings) {
+        if (!ring.showLabel || !ring.label) continue;
+        this._withUpright(ctx, ring.labelX, ring.labelY, (c, tx, ty) => {
+          c.font = "600 10px 'JetBrains Mono', 'Microsoft YaHei UI', sans-serif";
+          c.lineWidth = 2.6;
+          c.lineJoin = "round";
+          c.strokeStyle = "rgba(9, 13, 18, 0.88)";
+          c.fillStyle = ring.style.text;
+          c.textAlign = "center";
+          c.textBaseline = "bottom";
+          c.strokeText(ring.label, tx, ty - 2);
+          c.fillText(ring.label, tx, ty - 2);
+        });
+      }
+      ctx.restore();
     }
 
     _drawAirMissileEnvelopeLayer(ctx, rect, player) {

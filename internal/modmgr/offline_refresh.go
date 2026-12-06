@@ -46,7 +46,7 @@ func (m *Manager) GetOfflineOverview() OfflineOverview {
 	}
 
 	var statsLoadCount struct {
-		aircraft, missiles, acMissiles, bombs, acBombs, terrain int
+		aircraft, missiles, acMissiles, bombs, acBombs, terrain, canopy int
 	}
 	if m.offlineStore != nil {
 		st := m.offlineStore.Stats()
@@ -56,6 +56,7 @@ func (m *Manager) GetOfflineOverview() OfflineOverview {
 		statsLoadCount.bombs = st.BombsPhysics.Count
 		statsLoadCount.acBombs = st.AircraftBombs.Count
 		statsLoadCount.terrain = st.TerrainIndex.Count
+		statsLoadCount.canopy = st.CanopyIndex.Count
 	}
 
 	inspectAsset := func(key, label, relFile string, fallbackCount int) OfflineAssetInfo {
@@ -76,15 +77,17 @@ func (m *Manager) GetOfflineOverview() OfflineOverview {
 
 		if raw, errRead := os.ReadFile(full); errRead == nil {
 			var doc struct {
-				WTVersion     string         `json:"wt_version"`
-				TotalAircraft int            `json:"total_aircraft"`
-				TotalMissiles int            `json:"total_missiles"`
-				TotalBombs    int            `json:"total_bombs"`
-				TotalExported int            `json:"total_exported"`
-				Aircraft      map[string]any `json:"aircraft"`
-				Bombs         map[string]any `json:"bombs"`
-				Missiles      []any          `json:"missiles"`
-				Maps          []any          `json:"maps"`
+				WTVersion       string         `json:"wt_version"`
+				TotalAircraft   int            `json:"total_aircraft"`
+				TotalMissiles   int            `json:"total_missiles"`
+				TotalBombs      int            `json:"total_bombs"`
+				TotalExported   int            `json:"total_exported"`
+				CanopyOKCount   int            `json:"canopy_ok_count"`
+				TotalCanopyGz   int64          `json:"total_canopy_gz_bytes"`
+				Aircraft        map[string]any `json:"aircraft"`
+				Bombs           map[string]any `json:"bombs"`
+				Missiles        []any          `json:"missiles"`
+				Maps            []any          `json:"maps"`
 			}
 			if json.Unmarshal(raw, &doc) == nil {
 				info.WTVersion = strings.TrimSpace(doc.WTVersion)
@@ -113,6 +116,14 @@ func (m *Manager) GetOfflineOverview() OfflineOverview {
 					} else if len(doc.Maps) > 0 {
 						info.Count = len(doc.Maps)
 					}
+				case "canopy_index":
+					if doc.CanopyOKCount > 0 {
+						info.Count = doc.CanopyOKCount
+					}
+					if doc.TotalCanopyGz > 0 {
+						info.SizeBytes = doc.TotalCanopyGz
+					}
+					info.Exists = info.Count > 0
 				}
 			}
 		}
@@ -126,6 +137,7 @@ func (m *Manager) GetOfflineOverview() OfflineOverview {
 		inspectAsset("bombs_physics", "炸弹/航弹物理参数", "bombs_physics.json", statsLoadCount.bombs),
 		inspectAsset("aircraft_bombs", "载机-炸弹合法挂载映射", "aircraft_bombs_map.json", statsLoadCount.acBombs),
 		inspectAsset("terrain_index", "2D 地形高程网格索引", "terrain/terrain_index.json", statsLoadCount.terrain),
+		inspectAsset("canopy_index", "2D 森林树冠高度网格 (仅拉起告警)", "terrain/terrain_index.json", statsLoadCount.canopy),
 	}
 
 	dataWTVer := ""
@@ -307,8 +319,8 @@ func (m *Manager) executeRefreshJob(wtDir, scope string, started time.Time, runn
 	summary := "热重载完成"
 	if m.offlineStore != nil {
 		st := m.offlineStore.Stats()
-		summary = fmt.Sprintf("载机=%d · 导弹=%d · 炸弹=%d · 地形=%d",
-			st.AircraftSpecs.Count, st.MissilesIndex.Count, st.BombsPhysics.Count, st.TerrainIndex.Count)
+		summary = fmt.Sprintf("载机=%d · 导弹=%d · 炸弹=%d · 地形=%d · 树冠=%d/%d",
+			st.AircraftSpecs.Count, st.MissilesIndex.Count, st.BombsPhysics.Count, st.TerrainIndex.Count, st.CanopyIndex.Count, st.TerrainIndex.Count)
 	}
 
 	m.refreshMu.Lock()

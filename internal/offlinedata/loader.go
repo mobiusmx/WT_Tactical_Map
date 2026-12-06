@@ -19,6 +19,21 @@ type activeTerrainGrid struct {
 	data []uint16
 }
 
+type activeCanopyGrid struct {
+	levelID     string
+	worldMinX   float64
+	worldMinZ   float64
+	worldMaxX   float64
+	worldMaxZ   float64
+	waterLevelM float64
+	w           int
+	h           int
+	scaleM      float64
+	maxM        float64
+	forestPct   float64
+	data        []uint8
+}
+
 type storeSnapshot struct {
 	stats LoadStats
 
@@ -53,6 +68,7 @@ type Store struct {
 
 	terrainMu     sync.RWMutex
 	activeTerrain *activeTerrainGrid
+	activeCanopy  atomic.Pointer[activeCanopyGrid]
 }
 
 // NewStore loads all offline JSON indexes from <baseDir>/data/.
@@ -72,7 +88,7 @@ func NewStore(baseDir string) *Store {
 	s.snap.Store(snap)
 
 	fmt.Printf(
-		"[离线资产底座] 加载完成 (%dms): 载机=%d (%dms) | 导弹=%d (%dms) | 载机导弹=%d (%dms) | 炸弹=%d (%dms) | 载机炸弹=%d (%dms) | 地形=%d (%dms)\n",
+		"[离线资产底座] 加载完成 (%dms): 载机=%d (%dms) | 导弹=%d (%dms) | 载机导弹=%d (%dms) | 炸弹=%d (%dms) | 载机炸弹=%d (%dms) | 地形=%d (%dms) | 树冠=%d/%d (有林区=%d)\n",
 		snap.stats.TotalLoadMs,
 		snap.stats.AircraftSpecs.Count, snap.stats.AircraftSpecs.LoadMs,
 		snap.stats.MissilesIndex.Count, snap.stats.MissilesIndex.LoadMs,
@@ -80,6 +96,7 @@ func NewStore(baseDir string) *Store {
 		snap.stats.BombsPhysics.Count, snap.stats.BombsPhysics.LoadMs,
 		snap.stats.AircraftBombs.Count, snap.stats.AircraftBombs.LoadMs,
 		snap.stats.TerrainIndex.Count, snap.stats.TerrainIndex.LoadMs,
+		snap.stats.CanopyIndex.Count, snap.stats.TerrainIndex.Count, snap.stats.CanopyForestMaps,
 	)
 	return s
 }
@@ -135,15 +152,18 @@ func (s *Store) Reload() LoadStats {
 	s.terrainMu.Lock()
 	s.activeTerrain = nil
 	s.terrainMu.Unlock()
+	s.activeCanopy.Store(nil)
 
 	fmt.Printf(
-		"[离线资产底座] 热重载完成 (%dms): 载机=%d | 导弹=%d | 载机导弹=%d | 炸弹=%d | 载机炸弹=%d | 地形=%d\n",
+		"[离线资产底座] 热重载完成 (%dms): 载机=%d | 导弹=%d | 载机导弹=%d | 炸弹=%d | 载机炸弹=%d | 地形=%d | 树冠=%d/%d\n",
 		newSnap.stats.TotalLoadMs,
 		newSnap.stats.AircraftSpecs.Count,
 		newSnap.stats.MissilesIndex.Count,
 		newSnap.stats.AircraftMissiles.Count,
 		newSnap.stats.BombsPhysics.Count,
 		newSnap.stats.AircraftBombs.Count,
+		newSnap.stats.TerrainIndex.Count,
+		newSnap.stats.CanopyIndex.Count,
 		newSnap.stats.TerrainIndex.Count,
 	)
 	return newSnap.stats
@@ -375,23 +395,40 @@ func (s *storeSnapshot) loadTerrainIndex(dataDir string) {
 	}
 
 	maps := make([]TerrainMapEntry, 0, len(payload.Maps))
+	canopyOK := 0
+	canopyForest := 0
 	for _, m := range payload.Maps {
 		m.LevelID = strings.ToLower(cleanText(m.LevelID))
 		m.NameZh = cleanText(m.NameZh)
 		m.NameEn = cleanText(m.NameEn)
 		m.File = cleanText(m.File)
+		m.CanopyFile = cleanText(m.CanopyFile)
+		m.CanopyStatus = strings.ToLower(cleanText(m.CanopyStatus))
 		if m.LevelID == "" {
 			continue
+		}
+		if m.CanopyFile != "" && m.CanopyW > 1 && m.CanopyH > 1 && m.CanopyStatus != "fallback_zero" {
+			canopyOK++
+			if m.CanopyMaxM > 0 {
+				canopyForest++
+			}
 		}
 		s.terrainByID[m.LevelID] = m
 		maps = append(maps, m)
 	}
 	s.terrainMaps = maps
+	ms := time.Since(t0).Milliseconds()
 	s.stats.TerrainIndex = ModuleLoadStat{
 		Loaded: true,
 		Count:  len(maps),
-		LoadMs: time.Since(t0).Milliseconds(),
+		LoadMs: ms,
 	}
+	s.stats.CanopyIndex = ModuleLoadStat{
+		Loaded: canopyOK > 0,
+		Count:  canopyOK,
+		LoadMs: ms,
+	}
+	s.stats.CanopyForestMaps = canopyForest
 }
 
 func (s *storeSnapshot) loadBombsPhysics(dataDir string) {

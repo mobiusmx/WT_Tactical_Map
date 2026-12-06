@@ -201,5 +201,51 @@ class TestTerrainExtract(unittest.TestCase):
             self.assertEqual(best["level_id"], m["level_id"])
 
 
+class CanopyExtractionTests(unittest.TestCase):
+    def test_classify_vegetation_asset(self) -> None:
+        from terrain_extract.canopy_parser import classify_vegetation_asset
+
+        self.assertEqual(classify_vegetation_asset("tree_pine_large_a"), ("conifer", 22.0))
+        self.assertEqual(classify_vegetation_asset("tree_spruce_lush_d"), ("conifer", 22.0))
+        self.assertEqual(classify_vegetation_asset("liveoak_03_rendinst"), ("broadleaf", 15.0))
+        self.assertEqual(classify_vegetation_asset("pcf_palm_i"), ("palm", 13.0))
+        self.assertEqual(classify_vegetation_asset("haloxylon_bush_c"), ("bush", 3.5))
+        # Non-tree props, stumps, branches, rocks, buildings MUST be 0m
+        for non_tree in (
+            "karelia_stone_small_a",
+            "tree_burnt_stump_a",
+            "birch_branch_dry_c",
+            "ussr_village_house_b",
+            "africa_cliff_a",
+            "wood_fence_a",
+        ):
+            self.assertEqual(classify_vegetation_asset(non_tree), ("", 0.0), non_tree)
+
+    def test_hier_bitmap_sampling_with_sweep_exclusion(self) -> None:
+        import struct
+        from terrain_extract.canopy_parser import _sample_hier_bitmap_grid
+
+        # Build minimal RoHugeHierBitMap2d<4, 3>: 1x1 L1 block (128x128 bits), L1[0]=1 (all ones)
+        bm_all_ones = struct.pack("<4I", 1, 1, 16, 0) + struct.pack("<I", 1)
+        cov = _sample_hier_bitmap_grid(
+            bm_all_ones,
+            0.0, 0.0, 1000.0, 1000.0,
+            0.0, 0.0, 1000.0, 1000.0,
+            8, 8,
+        )
+        self.assertAlmostEqual(float(cov.min()), 1.0, places=4)
+        self.assertAlmostEqual(float(cov.max()), 1.0, places=4)
+
+        # Build 1x1 L1 block where L1[0]=0 (all zeros)
+        bm_all_zero = struct.pack("<4I", 1, 1, 16, 0) + struct.pack("<I", 0)
+        cov0 = _sample_hier_bitmap_grid(
+            bm_all_zero,
+            0.0, 0.0, 1000.0, 1000.0,
+            0.0, 0.0, 1000.0, 1000.0,
+            8, 8,
+        )
+        self.assertEqual(float(cov0.max()), 0.0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,28 +36,31 @@ func TestApplyFuelAndTempTelemetry(t *testing.T) {
 	}
 	applyFuelAndTempTelemetry(tel, nil, st)
 
-	if tel["fuel_low"] != true {
-		t.Fatalf("expected fuel_low=true at 12%%, got %v (pct=%v)", tel["fuel_low"], tel["fuel_pct"])
+	if tel["fuel_low"] != false {
+		t.Fatalf("expected applyFuelAndTempTelemetry not to pre-set fuel_low by ratio alone, got %v (pct=%v)", tel["fuel_low"], tel["fuel_pct"])
 	}
 	if tel["fuel_pct"] != 12.0 {
 		t.Fatalf("expected fuel_pct=12.0, got %v", tel["fuel_pct"])
 	}
-	if tel["engine_overheat"] != true {
-		t.Fatalf("expected engine_overheat=true at water temp 109.5, got %v", tel["engine_overheat"])
+	if tel["water_temp_c"] != 109.5 {
+		t.Fatalf("expected water_temp_c=109.5, got %v", tel["water_temp_c"])
+	}
+	if tel["engine_overheat"] != false {
+		t.Fatalf("expected applyFuelAndTempTelemetry not to hardcode engine_overheat at 109.5C, got %v", tel["engine_overheat"])
 	}
 
-	// Jet engine without water temp: 870 C should trigger overheat
+	// Jet engine without water temp: raw extraction preserves engine_temp_c=870.0
 	tel2 := emptyTelemetry()
 	st2 := map[string]any{
-		"Mfuel, kg":       800.0,
-		"Mfuel0, kg":      1000.0,
+		"Mfuel, kg":        800.0,
+		"Mfuel0, kg":       1000.0,
 		"engine temp 1, C": 870.0,
 	}
 	applyFuelAndTempTelemetry(tel2, nil, st2)
 	if tel2["fuel_low"] != false {
 		t.Fatalf("expected fuel_low=false at 80%%")
 	}
-	if tel2["engine_overheat"] != true {
-		t.Fatalf("expected engine_overheat=true for jet engine temp 870C")
+	if tel2["engine_temp_c"] != 870.0 {
+		t.Fatalf("expected engine_temp_c=870.0, got %v", tel2["engine_temp_c"])
 	}
 }

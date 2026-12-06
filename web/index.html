@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#1e2229">
-  <meta name="description" content="战雷战术面板 v2.1 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
-  <title>战雷战术面板 v2.1</title>
-  <link rel="stylesheet" href="css/style.css?v=20261205p4">
+  <meta name="description" content="战雷战术面板 v3.0 — 面向战争雷霆陆战历史模式的 Go 单文件实时战术副屏、走线绘制与对局复盘工具。">
+  <title>战雷战术面板 v3.0</title>
+  <link rel="stylesheet" href="css/style.css?v=20261206s2">
 </head>
 <body>
   <div id="appRoot" class="app-shell">
@@ -265,7 +265,7 @@
     <aside id="sidebar" class="sidebar">
       <div class="sidebar-header">
         <div class="brand-title" id="sidebarBrandTitle">
-          <span class="brand-accent" id="brandAccentText">战雷</span> 战术面板 <span class="brand-ver">v2.1</span>
+          <span class="brand-accent" id="brandAccentText">战雷</span> 战术面板 <span class="brand-ver">v3.0</span>
         </div>
         <div class="header-actions">
           <span id="pollRateBadge" class="badge badge-cyan">8 Hz</span>
@@ -276,226 +276,235 @@
       </div>
 
       <div class="sidebar-scroll">
-        <!-- 1. 视角与全屏控制 -->
-        <section class="panel-card">
-          <div class="panel-title">视角与双屏</div>
-          <div class="btn-grid-2">
-            <button id="btnFullscreen" class="btn btn-secondary">全屏展示 (F)</button>
-            <button id="btnResetView" class="btn btn-secondary">复位视角 (R)</button>
-          </div>
-          <div class="toggle-row spaced-top">
-            <label class="switch-label" for="chkFollowPlayer">
-              <input type="checkbox" id="chkFollowPlayer">
-              <span>自动居中跟随玩家</span>
-            </label>
-            <button id="btnClearWaypoint" class="btn-mini" disabled>清除路标 (C)</button>
-          </div>
-          <div class="toggle-row">
-            <label class="switch-label" for="chkHeadingUp">
-              <input type="checkbox" id="chkHeadingUp">
-              <span>车头朝上 (N)</span>
-            </label>
-            <span id="headingUpHint" class="badge badge-muted">正北 ↑</span>
-          </div>
-          <div class="kimi-fold-box" id="kimiFoldBox">
-            <button type="button" id="btnToggleKimiFold" class="kimi-fold-header" aria-expanded="false">
-              <span class="kimi-fold-title">
-                <span id="kimiFoldChevron" class="fold-chevron">▸</span>
-                <span>外观与风格</span>
-              </span>
-              <span id="kimiFoldStatusBadge" class="badge badge-muted">默认战术</span>
-            </button>
-            <div id="kimiFoldBody" class="kimi-fold-body hidden">
-              <div class="theme-seg" id="themeSeg">
-                <button type="button" class="theme-btn active" data-theme="default">默认战术</button>
-                <button type="button" class="theme-btn" data-theme="kimi">开启基米模式</button>
-              </div>
-              <div class="kimi-feature-hint">开启后启用“基米战术面板”抬头、猫猫头双耳图标与内置老吴猫音效。</div>
-
-              <div class="custom-media-section">
-                <div class="custom-media-row">
-                  <span class="custom-media-label">背景图片</span>
-                  <div class="custom-media-actions">
-                    <button id="btnUploadCustomBg" class="btn-mini" type="button">+ 上传</button>
-                    <button id="btnResetCustomBg" class="btn-mini" type="button" disabled>恢复默认</button>
-                  </div>
-                  <input id="inputCustomBg" type="file" accept="image/*" multiple class="hidden">
-                </div>
-                <div id="customBgList" class="media-item-list"></div>
-                <div id="customBgControls" class="custom-bg-controls hidden">
-                  <span class="alert-range-label">透明</span>
-                  <input type="range" id="rangeCustomBgOpacity" min="10" max="85" step="5" value="32" class="range-input">
-                  <span id="lblCustomBgOpacity" class="alert-range-val">32%</span>
-                  <button id="btnToggleCustomBgFit" class="btn-mini" type="button" title="切换背景图片铺满裁剪 / 完整居中">铺满</button>
-                </div>
-              </div>
-
-              <div class="custom-media-section">
-                <div class="custom-media-row">
-                  <span class="custom-media-label">警告提示音</span>
-                  <div class="custom-media-actions">
-                    <button id="btnUploadCustomAudio" class="btn-mini" type="button">+ 上传</button>
-                    <button id="btnResetCustomAudio" class="btn-mini" type="button" disabled>恢复默认</button>
-                  </div>
-                  <input id="inputCustomAudio" type="file" accept="audio/*" multiple class="hidden">
-                </div>
-                <div id="customAudioList" class="media-item-list"></div>
-              </div>
-            </div>
-          </div>
-          <div class="btn-grid-2 spaced-top">
-            <button id="btnOpenHistory" class="btn btn-primary" type="button"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 13h12M4 10V7m4 3V4m4 6V6"/></svg><span>评分与走势</span></button>
-            <button id="btnSettleMatch" class="btn btn-secondary" type="button" title="手动结算当前对局并生成打分">结算本局</button>
-          </div>
-          <button id="btnOpenAiHubSidebar" class="btn btn-secondary full-width spaced-top ai-hub-entry-btn" type="button" title="配置文本复盘与多模态识图 OpenAI 兼容模型中心">
-            <span id="aiHubStatusDot" class="ai-hub-dot off"></span>
-            <span>AI 模型中心（文本 / 识图 API Hub）</span>
+        <!-- 1. 桌面透明悬浮窗（高频常驻 · 默认展开，含卡内二级折叠微调） -->
+        <section id="overlayControlCard" class="panel-card sidebar-group" data-group-id="overlay" data-default-open="true">
+          <button type="button" class="sidebar-group-header" aria-expanded="true">
+            <span class="sidebar-group-title">桌面透明悬浮窗</span>
+            <span class="sidebar-group-right">
+              <span id="overlayStatusBadge" class="badge badge-muted">未启动</span>
+              <span class="sidebar-group-chevron" aria-hidden="true">▾</span>
+            </span>
           </button>
-          <button id="btnOpenModCenterSidebar" class="btn btn-secondary full-width spaced-top mod-center-entry-btn" type="button" title="管理 UserSkins 涂装、UserSights 瞄具、sound/mod 音效包与离线 .blk 数据刷新">
-            <span id="modCenterStatusDot" class="ai-hub-dot off"></span>
-            <span>Mod 与离线数据管理</span>
-          </button>
-          <div id="sidebarLanBox" class="sidebar-lan-box hidden">
-            <div class="sidebar-lan-head">
-              <span class="sidebar-lan-title">手机 / 热点访问地址</span>
-              <div class="sidebar-lan-ops">
-                <button id="btnSidebarSwitchLan" class="btn-mini hidden" type="button" title="切换其他网卡地址">切换</button>
-                <button id="btnSidebarLanQr" class="btn-mini" type="button" title="显示手机扫码二维码">二维码</button>
-                <button id="btnSidebarLanOthers" class="btn-mini hidden" type="button" title="查看其他检测到的网卡地址">其他</button>
-                <button id="btnSidebarRefreshLan" class="btn-mini" type="button" title="刷新热点/USB共享地址">刷新</button>
-              </div>
+          <div class="sidebar-group-body">
+            <div id="sidebarOverlayFullscreenHint" class="overlay-warn-mini hidden">
+              检测到游戏为独占全屏，建议切为「无边框窗口模式」以免遮挡悬浮窗。
             </div>
-            <button id="btnSidebarCopyLan" class="standby-lan-link sidebar-lan-copy" type="button" title="点击复制手机访问地址"></button>
-            <div id="sidebarLanQrPanel" class="sidebar-lan-qr hidden">
-              <div id="sidebarLanQrTarget" class="netinfo-qr-target"></div>
-              <span class="netinfo-qr-hint">手机扫码打开</span>
-            </div>
-            <div id="sidebarLanOthersList" class="sidebar-lan-others hidden"></div>
-          </div>
-        </section>
-
-        <!-- 1b. V3.0 桌面透明穿透悬浮窗控制 -->
-        <section id="overlayControlCard" class="panel-card">
-          <div class="panel-title">
-            <span>桌面透明悬浮窗 (V3.0)</span>
-            <span id="overlayStatusBadge" class="badge badge-muted">未启动</span>
-          </div>
-          <div id="sidebarOverlayFullscreenHint" class="overlay-warn-mini hidden">
-            检测到游戏为独占全屏，建议切为「无边框窗口模式」以免遮挡悬浮窗。
-          </div>
-          <div class="btn-grid-2">
-            <button id="btnToggleDesktopOverlay" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
-            <button id="btnOpenOverlaySettings" class="btn btn-secondary" type="button">热键与 HUD 设置</button>
-          </div>
-          <div class="overlay-monitor-field spaced-top">
-            <div class="overlay-monitor-head">
-              <label class="overlay-monitor-label" for="selSidebarOverlayMonitor">悬浮窗目标显示器</label>
-              <span id="lblSidebarOverlayMonitorHint" class="overlay-monitor-hint">自动跟随战雷</span>
-            </div>
-            <select id="selSidebarOverlayMonitor" class="select-input">
-              <option value="auto_game">自动跟随战雷窗口（默认）</option>
-            </select>
-          </div>
-          <div class="btn-grid-2 spaced-top">
-            <button id="btnSidebarAutoAlign" class="btn btn-secondary" type="button" title="视觉识别游戏原生小地图并一键自动贴合">一键自动贴合</button>
-            <button id="btnSidebarTwoPointAlign" class="btn btn-secondary" type="button" title="在游戏屏依次点击原生小地图左上角和右下角顶点，100% 精准贴合">两点框选贴合</button>
-          </div>
-          <div class="btn-grid-2 spaced-top">
-            <label class="switch-label compact" for="chkSidebarHideMapBg" title="开启后仅隐藏悬浮窗底图（0%），关闭时恢复原底图透明度">
-              <input type="checkbox" id="chkSidebarHideMapBg">
-              <span>隐藏悬浮窗底图</span>
-            </label>
-            <label class="switch-label compact" for="chkSidebarSeeThroughAlign" title="底图 0% 透底 + 隐藏重复点位，只叠加预测敌情与路线">
-              <input type="checkbox" id="chkSidebarSeeThroughAlign">
-              <span>透底贴合</span>
-            </label>
-          </div>
-          <label class="switch-label compact spaced-top" for="chkSidebarAutoRestoreAirBg" title="空战及驾驶飞机/直升机/无人机时无游戏原生小地图，自动临时恢复底图、完整图标与无裁切缩放，切回地面自动还原">
-            <input type="checkbox" id="chkSidebarAutoRestoreAirBg" checked>
-            <span>空战/空中自动恢复底图</span>
-          </label>
-          <div id="sidebarOverlayAirRestoreHint" class="overlay-info-mini hidden">
-            空中模式：已自动恢复底图，切回地面自动还原透底
-          </div>
-          <div class="sidebar-ov-sliders spaced-top">
-            <div class="sidebar-ov-slider-row">
-              <span class="sidebar-ov-slider-label">底图透明</span>
-              <input id="rangeSidebarMapBgOpacity" type="range" min="0" max="100" step="1" value="88" class="range-input">
-              <span id="lblSidebarMapBgOpacity" class="ov-inline-val">88%</span>
-            </div>
-            <div class="sidebar-ov-slider-row">
-              <span class="sidebar-ov-slider-label">战术透明</span>
-              <input id="rangeSidebarTacticalOpacity" type="range" min="20" max="100" step="1" value="100" class="range-input">
-              <span id="lblSidebarTacticalOpacity" class="ov-inline-val">100%</span>
-            </div>
-          </div>
-          <label class="switch-label compact spaced-top" for="chkSidebarDedupeNativeIcons" title="悬浮窗隐藏与游戏原生小地图重复的 A/B/C 点和普通友军图标">
-            <input type="checkbox" id="chkSidebarDedupeNativeIcons">
-            <span>贴合去重（隐藏原生已有 A/B/C 与友军）</span>
-          </label>
-          <button id="btnOpenWebOverlay" class="btn btn-secondary full-width spaced-top" type="button" title="在独立浏览器标签页打开纯净叠加视图 (?mode=overlay)">
-            打开网页纯净叠加视图
-          </button>
-        </section>
-
-        <!-- 2. 地图识别与绑定 -->
-        <section class="panel-card">
-          <div class="panel-title">
-            <span>地图识别与切换</span>
-            <span id="sidebarMatchState" class="badge badge-muted">待机</span>
-          </div>
-          <div class="meta-line" id="mapMetaInfo">底图指纹: -- | 物理尺寸: --</div>
-          <div class="control-row">
-            <select id="mapSelect" class="select-input"></select>
-          </div>
-          <div class="btn-grid-2 spaced-top">
-            <button id="btnBindCurrentMap" class="btn btn-primary" disabled>绑定当前地图</button>
-            <button id="btnToggleNewMap" class="btn btn-secondary">+ 新建地图</button>
-          </div>
-          <div id="newMapForm" class="inline-form hidden">
-            <input type="text" id="inputNewMapName" class="text-input" placeholder="地图显示名称（如：喀尔巴阡山）">
-            <input type="text" id="inputNewMapId" class="text-input" placeholder="英文ID（可选，自动生成）">
             <div class="btn-grid-2">
-              <button id="btnConfirmNewMap" class="btn btn-primary">创建并绑定</button>
-              <button id="btnCancelNewMap" class="btn btn-secondary">取消</button>
+              <button id="btnToggleDesktopOverlay" class="btn btn-primary" type="button">启动桌面悬浮窗</button>
+              <button id="btnOpenOverlaySettings" class="btn btn-secondary" type="button">热键与 HUD 设置</button>
+            </div>
+            <div class="btn-grid-2 spaced-top">
+              <button id="btnSidebarAutoAlign" class="btn btn-secondary" type="button" title="视觉识别游戏原生小地图并一键自动贴合">一键自动贴合</button>
+              <button id="btnSidebarTwoPointAlign" class="btn btn-secondary" type="button" title="在游戏屏依次点击原生小地图左上角和右下角顶点，100% 精准贴合">两点框选贴合</button>
+            </div>
+            <div id="overlayFineTuneFold" class="sidebar-subfold is-collapsed" data-group-id="overlay_finetune" data-default-open="false">
+              <button type="button" class="sidebar-subfold-header" aria-expanded="false">
+                <span class="sidebar-subfold-title">
+                  <span class="sidebar-subfold-chevron" aria-hidden="true">▸</span>
+                  <span>显示器、透明度与贴合微调</span>
+                </span>
+              </button>
+              <div class="sidebar-subfold-body hidden">
+                <div class="overlay-monitor-field">
+                  <div class="overlay-monitor-head">
+                    <label class="overlay-monitor-label" for="selSidebarOverlayMonitor">悬浮窗目标显示器</label>
+                    <span id="lblSidebarOverlayMonitorHint" class="overlay-monitor-hint">自动跟随战雷</span>
+                  </div>
+                  <select id="selSidebarOverlayMonitor" class="select-input">
+                    <option value="auto_game">自动跟随战雷窗口（默认）</option>
+                  </select>
+                </div>
+                <div class="btn-grid-2 spaced-top">
+                  <label class="switch-label compact" for="chkSidebarHideMapBg" title="开启后仅隐藏悬浮窗底图（0%），关闭时恢复原底图透明度">
+                    <input type="checkbox" id="chkSidebarHideMapBg">
+                    <span>隐藏悬浮窗底图</span>
+                  </label>
+                  <label class="switch-label compact" for="chkSidebarSeeThroughAlign" title="底图 0% 透底 + 隐藏重复点位，只叠加预测敌情与路线">
+                    <input type="checkbox" id="chkSidebarSeeThroughAlign">
+                    <span>透底贴合</span>
+                  </label>
+                </div>
+                <label class="switch-label compact spaced-top" for="chkSidebarAutoRestoreAirBg" title="空战及驾驶飞机/直升机/无人机时无游戏原生小地图，自动临时恢复底图、完整图标与无裁切缩放，切回地面自动还原">
+                  <input type="checkbox" id="chkSidebarAutoRestoreAirBg" checked>
+                  <span>空战/空中自动恢复底图</span>
+                </label>
+                <label class="switch-label compact spaced-top" for="chkSidebarAutoDockByMode" title="开启后空战/空中自动停靠右上角，陆战/海战自动停靠右下角，并分别独立记忆位置、尺寸与贴合校准">
+                  <input type="checkbox" id="chkSidebarAutoDockByMode" checked>
+                  <span>空战右上 / 陆战右下自动切位</span>
+                </label>
+                <div id="sidebarOverlayAirRestoreHint" class="overlay-info-mini hidden">
+                  空中模式：已自动恢复底图，切回地面自动还原透底
+                </div>
+                <div class="sidebar-ov-sliders spaced-top">
+                  <div class="sidebar-ov-slider-row">
+                    <span class="sidebar-ov-slider-label">底图透明</span>
+                    <input id="rangeSidebarMapBgOpacity" type="range" min="0" max="100" step="1" value="88" class="range-input">
+                    <span id="lblSidebarMapBgOpacity" class="ov-inline-val">88%</span>
+                  </div>
+                  <div class="sidebar-ov-slider-row">
+                    <span class="sidebar-ov-slider-label">战术透明</span>
+                    <input id="rangeSidebarTacticalOpacity" type="range" min="20" max="100" step="1" value="100" class="range-input">
+                    <span id="lblSidebarTacticalOpacity" class="ov-inline-val">100%</span>
+                  </div>
+                </div>
+                <label class="switch-label compact spaced-top" for="chkSidebarDedupeNativeIcons" title="悬浮窗隐藏与游戏原生小地图重复的 A/B/C 点和普通友军图标">
+                  <input type="checkbox" id="chkSidebarDedupeNativeIcons">
+                  <span>贴合去重（隐藏原生已有 A/B/C 与友军）</span>
+                </label>
+                <button id="btnOpenWebOverlay" class="btn btn-secondary full-width spaced-top" type="button" title="在独立浏览器标签页打开纯净叠加视图 (?mode=overlay)">
+                  打开网页纯净叠加视图
+                </button>
+              </div>
             </div>
           </div>
         </section>
 
-        <!-- 3. 实时战局目标开关 -->
-        <section class="panel-card">
-          <div class="panel-title">实时单位图层</div>
-          <div class="checkbox-grid">
-            <label class="switch-label"><input type="checkbox" id="chkShowAllies" checked><span>存活队友</span></label>
-            <label class="switch-label"><input type="checkbox" id="chkShowEnemies" checked><span>点亮敌军</span></label>
-            <label class="switch-label"><input type="checkbox" id="chkShowCaps" checked><span>占领点 (A/B/C)</span></label>
-            <label class="switch-label"><input type="checkbox" id="chkShowSpawns" checked><span>出生点</span></label>
-            <label class="switch-label"><input type="checkbox" id="chkShowTrail" checked><span>玩家行进尾迹</span></label>
-            <label class="switch-label"><input type="checkbox" id="chkShowFrontline" checked><span>动态交战前线</span></label>
+        <!-- 2. 视角操控与对局复盘（高频常驻 · 默认展开） -->
+        <section class="panel-card sidebar-group" data-group-id="view_replay" data-default-open="true">
+          <button type="button" class="sidebar-group-header" aria-expanded="true">
+            <span class="sidebar-group-title">视角操控与对局复盘</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▾</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body">
+            <div class="btn-grid-2">
+              <button id="btnFullscreen" class="btn btn-secondary">全屏展示 (F)</button>
+              <button id="btnResetView" class="btn btn-secondary">复位视角 (R)</button>
+            </div>
+            <div class="toggle-row spaced-top">
+              <label class="switch-label" for="chkFollowPlayer">
+                <input type="checkbox" id="chkFollowPlayer">
+                <span>自动居中跟随玩家</span>
+              </label>
+              <button id="btnClearWaypoint" class="btn-mini" disabled>清除路标 (C)</button>
+            </div>
+            <div class="toggle-row">
+              <label class="switch-label" for="chkHeadingUp">
+                <input type="checkbox" id="chkHeadingUp">
+                <span>车头朝上 (N)</span>
+              </label>
+              <span id="headingUpHint" class="badge badge-muted">正北 ↑</span>
+            </div>
+            <div class="btn-grid-2 spaced-top">
+              <button id="btnOpenHistory" class="btn btn-primary" type="button"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 13h12M4 10V7m4 3V4m4 6V6"/></svg><span>评分与走势</span></button>
+              <button id="btnSettleMatch" class="btn btn-secondary" type="button" title="手动结算当前对局并生成打分">结算本局</button>
+            </div>
           </div>
-          <div class="strategy-block">
-            <div class="strategy-header">
-              <span>动态路线推荐</span>
-              <span id="strategyStatusBadge" class="badge badge-muted">关闭</span>
+        </section>
+
+        <!-- 3. 战局核心控制（高频常驻 · 默认展开） -->
+        <section class="panel-card sidebar-group" data-group-id="battle_core" data-default-open="true">
+          <button type="button" class="sidebar-group-header" aria-expanded="true">
+            <span class="sidebar-group-title">战局核心控制</span>
+            <span class="sidebar-group-right">
+              <span class="badge badge-muted sidebar-group-summary" data-mirror-badge="airModeStatusBadge">自动 · 陆战</span>
+              <span class="sidebar-group-chevron" aria-hidden="true">▾</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body">
+            <div class="strategy-block">
+              <div class="strategy-header">
+                <span>动态路线推荐</span>
+                <span id="strategyStatusBadge" class="badge badge-muted">关闭</span>
+              </div>
+              <div class="strategy-seg" id="strategySeg">
+                <button type="button" class="strategy-btn active" data-tier="off">关</button>
+                <button type="button" class="strategy-btn" data-tier="conservative">保守</button>
+                <button type="button" class="strategy-btn" data-tier="balanced">平衡</button>
+                <button type="button" class="strategy-btn" data-tier="aggressive">激进</button>
+              </div>
             </div>
-            <div class="strategy-seg" id="strategySeg">
-              <button type="button" class="strategy-btn active" data-tier="off">关</button>
-              <button type="button" class="strategy-btn" data-tier="conservative">保守</button>
-              <button type="button" class="strategy-btn" data-tier="balanced">平衡</button>
-              <button type="button" class="strategy-btn" data-tier="aggressive">激进</button>
+            <div class="strategy-block">
+              <div class="strategy-header">
+                <span>空战模式（忽略地面单位）</span>
+                <span id="airModeStatusBadge" class="badge badge-muted">自动 · 陆战</span>
+              </div>
+              <div class="air-mode-seg" id="airModeSeg">
+                <button type="button" class="strategy-btn active" data-air-mode="auto">自动</button>
+                <button type="button" class="strategy-btn" data-air-mode="on">强制开启</button>
+                <button type="button" class="strategy-btn" data-air-mode="off">关闭</button>
+              </div>
+              <div id="sidebarBombBox" class="sidebar-bomb-box">
+                <div class="sidebar-bomb-head">
+                  <span class="alert-range-label">当前炸弹</span>
+                  <span id="lblSidebarBombModel" class="badge badge-muted">未驾驶战机</span>
+                  <button id="btnSidebarConfigBombs" class="btn-mini" type="button" title="在「空战机型与挂载数据管理」中按机型配置铁炸弹">配置挂载</button>
+                </div>
+                <div id="sidebarBombChips" class="sidebar-bomb-chips"></div>
+                <div id="lblSidebarBombSpec" class="alert-range-hint bomb-spec-summary">未驾驶战机 · 点「配置挂载」按机型配置</div>
+              </div>
+              <div class="air-loadout-entry-row">
+                <button id="btnOpenAirLoadoutModal" class="btn-mini btn-accent" type="button">空战机型与挂载数据管理</button>
+                <span id="airLoadoutCurrentBadge" class="badge badge-muted">未在固定翼空战</span>
+              </div>
+            </div>
+
+            <div id="groundRangeRingsBox" class="ground-range-rings-box">
+              <div class="toggle-row">
+                <label class="switch-label compact" for="chkShowGroundRangeRings" title="陆战模式下以玩家坦克为中心绘制 3 档米制测距圆环（空战/无人机/阵亡自动隐藏）">
+                  <input type="checkbox" id="chkShowGroundRangeRings" checked>
+                  <span>陆战自车测距环</span>
+                </label>
+                <button id="btnResetGroundRangeRings" class="btn-mini" type="button" title="重置为默认 300m / 600m / 1000m 及默认配色与透明度">重置 300/600/1000</button>
+              </div>
+              <div id="groundRangeRingsInputs" class="range-rings-inputs">
+                <label class="range-ring-field" title="第 1 环半径（米，0 表示隐藏该环）">
+                  <input id="colorGroundRangeRing1" type="color" value="#38bdf8" class="range-ring-color" aria-label="测距环1颜色" title="选择第 1 环颜色">
+                  <input id="numGroundRangeRing1" type="number" min="0" max="4000" step="50" value="300" class="range-ring-num" aria-label="测距环1半径(米)">
+                  <span class="range-ring-unit">m</span>
+                </label>
+                <label class="range-ring-field" title="第 2 环半径（米，0 表示隐藏该环）">
+                  <input id="colorGroundRangeRing2" type="color" value="#e2e8f0" class="range-ring-color" aria-label="测距环2颜色" title="选择第 2 环颜色">
+                  <input id="numGroundRangeRing2" type="number" min="0" max="4000" step="50" value="600" class="range-ring-num" aria-label="测距环2半径(米)">
+                  <span class="range-ring-unit">m</span>
+                </label>
+                <label class="range-ring-field" title="第 3 环半径（米，0 表示隐藏该环）">
+                  <input id="colorGroundRangeRing3" type="color" value="#fbbf24" class="range-ring-color" aria-label="测距环3颜色" title="选择第 3 环颜色">
+                  <input id="numGroundRangeRing3" type="number" min="0" max="4000" step="50" value="1000" class="range-ring-num" aria-label="测距环3半径(米)">
+                  <span class="range-ring-unit">m</span>
+                </label>
+              </div>
+              <div id="groundRangeRingsAlphaRow" class="range-rings-alpha-row">
+                <span class="range-ring-alpha-label">透明度</span>
+                <input id="rangeGroundRangeRingAlpha" type="range" min="0.15" max="1" step="0.05" value="0.75" class="range-input range-ring-alpha-slider" aria-label="测距环透明度">
+                <span id="lblGroundRangeRingAlpha" class="alert-range-val range-ring-alpha-val">75%</span>
+              </div>
+              <div class="alert-range-hint">单位：米（0~4000，步进 50；填 0 隐藏单圈）</div>
+            </div>
+
+            <!-- [SLICE-3E: INTEL TRACKER] 战报态势追踪总开关与敌方动态花名册 -->
+            <div id="intelRosterCard" class="intel-roster-box">
+              <div class="intel-roster-header">
+                <span class="intel-roster-title">敌方动态态势</span>
+                <div class="intel-roster-badges">
+                  <span id="intelAirAlertBadge" class="badge badge-warn hidden">✈ 空情活跃</span>
+                  <span id="intelCountBadge" class="badge badge-muted intel-count-trigger" role="button" tabindex="0" title="点击查看已捕获战报明细与解析状态">待命中</span>
+                </div>
+              </div>
+              <div class="toggle-row">
+                <label class="switch-label compact" for="chkIntelTrackerEnabled">
+                  <input type="checkbox" id="chkIntelTrackerEnabled" checked>
+                  <span>战报态势追踪（击杀链标点）</span>
+                </label>
+                <button id="btnIntelMockDemo" class="btn-mini btn-accent" type="button" title="无需启动游戏，分步演练击杀链与空情提醒">运行战报追踪演示</button>
+              </div>
+              <div id="intelMockBanner" class="intel-mock-banner hidden"></div>
+              <div id="intelRosterList" class="intel-roster-list"></div>
             </div>
           </div>
-          <div class="strategy-block">
-            <div class="strategy-header">
-              <span>空战模式（忽略地面单位）</span>
-              <span id="airModeStatusBadge" class="badge badge-muted">自动 · 陆战</span>
-            </div>
-            <div class="air-mode-seg" id="airModeSeg">
-              <button type="button" class="strategy-btn active" data-air-mode="auto">自动</button>
-              <button type="button" class="strategy-btn" data-air-mode="on">强制开启</button>
-              <button type="button" class="strategy-btn" data-air-mode="off">关闭</button>
-            </div>
-            <div class="checkbox-grid spatial-checks spaced-top">
+        </section>
+
+        <!-- 4. 空战辅助与投弹细调（低频配置 · 默认折叠） -->
+        <section class="panel-card sidebar-group is-collapsed" data-group-id="air_assist" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">空战辅助与投弹细调</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body hidden">
+            <div class="checkbox-grid spatial-checks">
               <label class="switch-label compact" for="chkShowAirEnvelopes">
                 <input type="checkbox" id="chkShowAirEnvelopes" checked>
                 <span>导弹包线环</span>
@@ -524,6 +533,10 @@
                 <input type="checkbox" id="chkStructuralWarn" checked>
                 <span>过载/极速保护</span>
               </label>
+              <label class="switch-label compact" for="chkPullupCanopy" title="飞机低空拉起告警计入离线森林树冠高度（CCIP/CCRP 投弹仍严格使用纯裸地高程）">
+                <input type="checkbox" id="chkPullupCanopy" checked>
+                <span>拉起计入森林树高</span>
+              </label>
             </div>
             <div class="air-band-controls">
               <div class="alert-range-row">
@@ -547,22 +560,14 @@
                 <input type="range" id="rangePullupMargin" min="-0.3" max="3.0" step="0.1" value="1.1" class="range-input">
                 <span id="lblPullupMargin" class="alert-range-val">1.1s</span>
               </div>
-              <div id="sidebarBombBox" class="sidebar-bomb-box">
-                <div class="sidebar-bomb-head">
-                  <span class="alert-range-label">当前炸弹</span>
-                  <span id="lblSidebarBombModel" class="badge badge-muted">未驾驶战机</span>
-                  <button id="btnSidebarConfigBombs" class="btn-mini" type="button" title="在「空战机型与挂载数据管理」中按机型配置铁炸弹">配置挂载</button>
-                </div>
-                <div id="sidebarBombChips" class="sidebar-bomb-chips"></div>
-                <div id="lblSidebarBombSpec" class="alert-range-hint bomb-spec-summary">未驾驶战机 · 点下方「空战机型与挂载数据管理」按机型配置</div>
-              </div>
+              <div id="lblPullupCanopyCoverage" class="alert-range-hint">树冠网格：检测中…（仅用于拉起告警，投弹仍用裸地高程）</div>
               <div class="alert-range-row">
                 <span class="alert-range-label">投弹提前量 (ms)</span>
-                <input type="range" id="rangeBombLeadMs" min="0" max="500" step="10" value="180" class="range-input">
-                <input type="number" id="numBombLeadMs" min="0" max="500" step="10" value="180" class="bomb-lead-num" aria-label="投弹提前量 (ms)">
-                <span id="lblBombLeadMs" class="alert-range-val">180ms</span>
+                <input type="range" id="rangeBombLeadMs" min="0" max="800" step="10" value="280" class="range-input">
+                <input type="number" id="numBombLeadMs" min="0" max="800" step="10" value="280" class="bomb-lead-num" aria-label="投弹提前量 (ms)">
+                <span id="lblBombLeadMs" class="alert-range-val">280ms</span>
               </div>
-              <div class="alert-range-hint">含链路与按键/挂架反应总提前量；落点偏远/过头调大，偏近调小（默认 180ms）</div>
+              <div class="alert-range-hint">含8111采样+提示+按键脱钩总提前量；真实落点偏超前/过头调大，偏短调小（默认 280ms，范围 0~800ms）</div>
               <div class="alert-range-row alert-row-wrap">
                 <span class="alert-range-label">引信/按键</span>
                 <select id="selBombFuzeDelay" class="select-input select-compact" title="炸弹定时引信延迟（叠加到落弹倒计时）">
@@ -600,232 +605,360 @@
               </div>
               <div class="meta-line air-band-hotkey-hint">快捷键：Shift+[ / ] 偏移 · Shift+- / = 宽度 · Shift+\ 归中</div>
             </div>
-            <div class="air-loadout-entry-row">
-              <button id="btnOpenAirLoadoutModal" class="btn-mini btn-accent" type="button">空战机型与挂载数据管理</button>
-              <span id="airLoadoutCurrentBadge" class="badge badge-muted">未在固定翼空战</span>
-            </div>
           </div>
+        </section>
 
-          <!-- [SLICE-3E: INTEL TRACKER] 战报态势追踪总开关与敌方动态花名册 -->
-          <div id="intelRosterCard" class="intel-roster-box">
-            <div class="intel-roster-header">
-              <span class="intel-roster-title">敌方动态态势</span>
-              <div class="intel-roster-badges">
-                <span id="intelAirAlertBadge" class="badge badge-warn hidden">✈ 空情活跃</span>
-                <span id="intelCountBadge" class="badge badge-muted">待命中</span>
-              </div>
-            </div>
-            <div class="toggle-row">
-              <label class="switch-label compact" for="chkIntelTrackerEnabled">
-                <input type="checkbox" id="chkIntelTrackerEnabled" checked>
-                <span>战报态势追踪（击杀链标点）</span>
-              </label>
-              <button id="btnIntelMockDemo" class="btn-mini btn-accent" type="button" title="无需启动游戏，分步演练击杀链与空情提醒">运行战报追踪演示</button>
-            </div>
-            <div id="intelMockBanner" class="intel-mock-banner hidden"></div>
-            <div id="intelRosterList" class="intel-roster-list"></div>
-          </div>
-
-          <div class="alert-config-block">
-            <div class="toggle-row">
-              <label class="switch-label" for="chkAllyLossAlert">
-                <input type="checkbox" id="chkAllyLossAlert" checked>
-                <span>近距友军消失警示</span>
-              </label>
-              <div class="alert-sound-controls">
-                <label class="switch-label compact" for="chkAllyLossSound">
-                  <input type="checkbox" id="chkAllyLossSound" checked>
-                  <span>阵亡音</span>
+        <!-- 5. 告警、高危区与语音音量（低频配置 · 默认折叠） -->
+        <section class="panel-card sidebar-group is-collapsed" data-group-id="alerts_audio" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">告警、高危区与语音音量</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body hidden">
+            <div class="alert-config-block">
+              <div class="toggle-row">
+                <label class="switch-label" for="chkAllyLossAlert">
+                  <input type="checkbox" id="chkAllyLossAlert" checked>
+                  <span>近距友军消失警示</span>
                 </label>
-                <button id="btnAudioMuteAll" class="btn-mini" type="button" title="一键静音所有空间方位音频">静音</button>
+                <div class="alert-sound-controls">
+                  <label class="switch-label compact" for="chkAllyLossSound">
+                    <input type="checkbox" id="chkAllyLossSound" checked>
+                    <span>阵亡音</span>
+                  </label>
+                  <button id="btnAudioMuteAll" class="btn-mini" type="button" title="一键静音所有空间方位音频">静音</button>
+                </div>
               </div>
-            </div>
-            <div class="alert-range-row">
-              <span class="alert-range-label">警示距离</span>
-              <input type="range" id="rangeAllyAlertRadius" min="40" max="300" step="10" value="100" class="range-input">
-              <span id="lblAllyAlertRadius" class="alert-range-val">100m</span>
-            </div>
-            <div class="alert-range-row">
-              <span class="alert-range-label">残骸高危</span>
-              <input type="range" id="rangeWreckDangerRadius" min="40" max="200" step="10" value="90" class="range-input">
-              <span id="lblWreckDangerRadius" class="alert-range-val">90m</span>
-            </div>
-            <div class="danger-mode-row">
-              <span class="alert-range-label">高危模式</span>
-              <div class="danger-mode-seg" id="dangerZoneModeSeg">
-                <button type="button" class="strategy-btn active" data-danger-mode="intersect" title="以残骸点画圆，提取重叠交集并将相邻交集聚簇合并（随时间渐隐）">交集合并</button>
-                <button type="button" class="strategy-btn" data-danger-mode="circle" title="原版大圆高危区画法（随时间渐隐）">原版大圆</button>
-              </div>
-            </div>
-
-            <div class="spatial-audio-box">
               <div class="alert-range-row">
-                <span class="alert-range-label">总音量</span>
-                <input type="range" id="rangeAudioVolume" min="0" max="100" step="5" value="75" class="range-input">
-                <span id="lblAudioVolume" class="alert-range-val">75%</span>
+                <span class="alert-range-label">警示距离</span>
+                <input type="range" id="rangeAllyAlertRadius" min="40" max="300" step="10" value="100" class="range-input">
+                <span id="lblAllyAlertRadius" class="alert-range-val">100m</span>
               </div>
-              <div class="checkbox-grid spatial-checks">
-                <label class="switch-label compact" for="chkDangerZoneSound">
-                  <input type="checkbox" id="chkDangerZoneSound" checked>
-                  <span>高危区警戒音</span>
-                </label>
-                <label class="switch-label compact" for="chkFlightAlertSound">
-                  <input type="checkbox" id="chkFlightAlertSound" checked>
-                  <span>飞行安全告警</span>
-                </label>
-                <label class="switch-label compact" for="chkBombingAudio">
-                  <input type="checkbox" id="chkBombingAudio" checked>
-                  <span>投弹倒计时音</span>
-                </label>
-                <label class="switch-label compact" for="chkVoiceAlert">
-                  <input type="checkbox" id="chkVoiceAlert">
-                  <span>轻量语音播报</span>
-                </label>
+              <div class="alert-range-row">
+                <span class="alert-range-label">残骸高危</span>
+                <input type="range" id="rangeWreckDangerRadius" min="40" max="200" step="10" value="90" class="range-input">
+                <span id="lblWreckDangerRadius" class="alert-range-val">90m</span>
               </div>
-              <div class="spatial-mode-row">
-                <select id="selAudioOutputMode" class="select-input select-compact" title="全局多端防重出声策略">
-                  <option value="auto_single">智能单端出声（推荐）</option>
-                  <option value="all">多端同时出声</option>
-                </select>
-                <select id="selAudioLocalOverride" class="select-input select-compact" title="仅控制当前设备/标签页的出声策略">
-                  <option value="auto">本端：跟随智能</option>
-                  <option value="force_on">本端：强制出声</option>
-                  <option value="force_mute">本端：单独静音</option>
-                </select>
+              <div class="danger-mode-row">
+                <span class="alert-range-label">高危模式</span>
+                <div class="danger-mode-seg" id="dangerZoneModeSeg">
+                  <button type="button" class="strategy-btn active" data-danger-mode="intersect" title="以残骸点画圆，提取重叠交集并将相邻交集聚簇合并（随时间渐隐）">交集合并</button>
+                  <button type="button" class="strategy-btn" data-danger-mode="circle" title="原版大圆高危区画法（随时间渐隐）">原版大圆</button>
+                </div>
               </div>
-              <div id="lblAudioOutputStatus" class="meta-line spatial-status-line">当前状态：本标签页单端出声</div>
-              <div class="spatial-test-row">
-                <span class="alert-range-label">方位试听</span>
-                <div class="spatial-test-btns">
-                  <button id="btnTestAudioLeft" class="btn-mini" type="button" title="左声道 -90° 试听">◀ 左</button>
-                  <button id="btnTestAudioCenter" class="btn-mini" type="button" title="正前 0° 试听">● 中</button>
-                  <button id="btnTestAudioRight" class="btn-mini" type="button" title="右声道 +90° 试听">右 ▶</button>
-                  <button id="btnTestAudioBack" class="btn-mini" type="button" title="后方 180° 试听">后 ▼</button>
-                  <button id="btnTestAudioFlight" class="btn-mini" type="button" title="试听飞行告警音（拉起，拉起，拉起）">飞行</button>
+
+              <div class="spatial-audio-box">
+                <div class="alert-range-row">
+                  <span class="alert-range-label">总音量</span>
+                  <input type="range" id="rangeAudioVolume" min="0" max="100" step="5" value="75" class="range-input">
+                  <span id="lblAudioVolume" class="alert-range-val">75%</span>
+                </div>
+                <div class="checkbox-grid spatial-checks">
+                  <label class="switch-label compact" for="chkDangerZoneSound">
+                    <input type="checkbox" id="chkDangerZoneSound" checked>
+                    <span>高危区警戒音</span>
+                  </label>
+                  <label class="switch-label compact" for="chkFlightAlertSound">
+                    <input type="checkbox" id="chkFlightAlertSound" checked>
+                    <span>飞行安全告警</span>
+                  </label>
+                  <label class="switch-label compact" for="chkBombingAudio">
+                    <input type="checkbox" id="chkBombingAudio" checked>
+                    <span>投弹倒计时音</span>
+                  </label>
+                  <label class="switch-label compact" for="chkVoiceAlert">
+                    <input type="checkbox" id="chkVoiceAlert">
+                    <span>轻量语音播报</span>
+                  </label>
+                </div>
+                <div class="spatial-mode-row">
+                  <select id="selAudioOutputMode" class="select-input select-compact" title="全局多端防重出声策略">
+                    <option value="auto_single">智能单端出声（推荐）</option>
+                    <option value="all">多端同时出声</option>
+                  </select>
+                  <select id="selAudioLocalOverride" class="select-input select-compact" title="仅控制当前设备/标签页的出声策略">
+                    <option value="auto">本端：跟随智能</option>
+                    <option value="force_on">本端：强制出声</option>
+                    <option value="force_mute">本端：单独静音</option>
+                  </select>
+                </div>
+                <div id="lblAudioOutputStatus" class="meta-line spatial-status-line">当前状态：本标签页单端出声</div>
+                <div class="spatial-test-row">
+                  <span class="alert-range-label">方位试听</span>
+                  <div class="spatial-test-btns">
+                    <button id="btnTestAudioLeft" class="btn-mini" type="button" title="左声道 -90° 试听">◀ 左</button>
+                    <button id="btnTestAudioCenter" class="btn-mini" type="button" title="正前 0° 试听">● 中</button>
+                    <button id="btnTestAudioRight" class="btn-mini" type="button" title="右声道 +90° 试听">右 ▶</button>
+                    <button id="btnTestAudioBack" class="btn-mini" type="button" title="后方 180° 试听">后 ▼</button>
+                    <button id="btnTestAudioFlight" class="btn-mini" type="button" title="试听飞行告警音（拉起，拉起，拉起）">飞行</button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- 4. 战术走线图层开关 -->
-        <section class="panel-card">
-          <div class="panel-title">
-            <span>矢量走线图层</span>
-            <button id="btnToggleNewLayer" class="btn-mini">+ 新建图层</button>
-          </div>
-          <div id="newLayerForm" class="inline-form hidden">
-            <input type="text" id="inputNewLayerName" class="text-input" placeholder="图层名称（如：开局抢C绕后）">
-            <div class="form-row-inline">
-              <input type="color" id="inputNewLayerColor" value="#00e5ff" class="color-picker-sm">
-              <button id="btnConfirmNewLayer" class="btn-mini btn-accent">添加</button>
-              <button id="btnCancelNewLayer" class="btn-mini">取消</button>
-            </div>
-          </div>
-          <div id="vectorLayersList" class="layers-list"></div>
-
-          <div class="panel-subtitle">透明 PNG 图层 (<code>routes/overlays/</code>)</div>
-          <div id="pngLayersList" class="layers-list"></div>
-        </section>
-
-        <!-- 5. 副屏交互式走线绘制器 -->
-        <section class="panel-card">
-          <div class="panel-title">
-            <span>走线绘制与保存</span>
-            <button id="btnToggleDrawMode" class="btn-mini btn-accent">进入绘制</button>
-          </div>
-
-          <div class="btn-grid-2 share-code-bar">
-            <button id="btnCopyShareCode" class="btn btn-secondary" title="将当前地图走线编码为 WTMAP:// 分享码并复制">复制战术码</button>
-            <button id="btnImportShareCode" class="btn btn-secondary" title="粘贴 WTMAP:// 战术分享码并加载走线">导入战术码</button>
-          </div>
-          <button id="btnSaveDefaultPreset" class="btn btn-primary full-width spaced-top" type="button" title="将当前手绘或导入的折线/曲线/椭圆固化为本地默认预设，下次切到此图自动加载并勾选">
-            保存为当前地图默认预设
+        <!-- 6. 图层开关、地图识别与走线（低频配置 · 默认折叠） -->
+        <section class="panel-card sidebar-group is-collapsed" data-group-id="layers_map_routes" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">图层开关、地图识别与走线</span>
+            <span class="sidebar-group-right">
+              <span id="sidebarMatchState" class="badge badge-muted">待机</span>
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
           </button>
-
-          <div id="editorPanel" class="editor-panel hidden">
-            <div class="tool-selector tool-selector-6">
-              <button class="tool-btn active" data-tool="browse">浏览</button>
-              <button class="tool-btn" data-tool="polyline">折线</button>
-              <button class="tool-btn" data-tool="curve">曲线</button>
-              <button class="tool-btn" data-tool="ellipse">椭圆</button>
-              <button class="tool-btn" data-tool="marker">卡点</button>
-              <button class="tool-btn" data-tool="zone">交火区</button>
-            </div>
-            <div class="editor-hint">左键落点画线/曲线 · 椭圆三点绘制（1定中心·2定方向长轴·3定短轴宽度）· 右键/Esc取消 · 空格/中键平移</div>
-
-            <div class="editor-field">
-              <label>目标图层</label>
-              <select id="editLayerSelect" class="select-input"></select>
+          <div class="sidebar-group-body hidden">
+            <div class="checkbox-grid">
+              <label class="switch-label"><input type="checkbox" id="chkShowAllies" checked><span>存活队友</span></label>
+              <label class="switch-label"><input type="checkbox" id="chkShowEnemies" checked><span>点亮敌军</span></label>
+              <label class="switch-label"><input type="checkbox" id="chkShowCaps" checked><span>占领点 (A/B/C)</span></label>
+              <label class="switch-label"><input type="checkbox" id="chkShowSpawns" checked><span>出生点</span></label>
+              <label class="switch-label"><input type="checkbox" id="chkShowTrail" checked><span>玩家行进尾迹</span></label>
+              <label class="switch-label"><input type="checkbox" id="chkShowFrontline" checked><span>动态交战前线</span></label>
             </div>
 
-            <div class="editor-field">
-              <label>标注文字</label>
-              <input type="text" id="editLabelInput" class="text-input" placeholder="如：轻坦偷侧 / 常规架枪位">
-            </div>
-
-            <div class="editor-field">
-              <label>颜色 &amp; 线型</label>
-              <div class="swatch-row">
-                <button class="swatch active" data-color="#00e5ff" title="青色" aria-label="青色"></button>
-                <button class="swatch" data-color="#f59e0b" title="琥珀黄" aria-label="琥珀黄"></button>
-                <button class="swatch" data-color="#ef4444" title="警戒红" aria-label="警戒红"></button>
-                <button class="swatch" data-color="#4ade80" title="战术绿" aria-label="战术绿"></button>
-                <button class="swatch" data-color="#c084fc" title="紫色" aria-label="紫色"></button>
-                <label class="switch-label compact">
-                  <input type="checkbox" id="chkEditDashed">
-                  <span>虚线</span>
-                </label>
+            <div class="sidebar-subsection">
+              <div class="sidebar-subsection-head">
+                <span class="sidebar-subsection-title">地图识别与切换</span>
+              </div>
+              <div class="meta-line" id="mapMetaInfo">底图指纹: -- | 物理尺寸: --</div>
+              <div class="control-row">
+                <select id="mapSelect" class="select-input"></select>
+              </div>
+              <div class="btn-grid-2 spaced-top">
+                <button id="btnBindCurrentMap" class="btn btn-primary" disabled>绑定当前地图</button>
+                <button id="btnToggleNewMap" class="btn btn-secondary">+ 新建地图</button>
+              </div>
+              <div id="newMapForm" class="inline-form hidden">
+                <input type="text" id="inputNewMapName" class="text-input" placeholder="地图显示名称（如：喀尔巴阡山）">
+                <input type="text" id="inputNewMapId" class="text-input" placeholder="英文ID（可选，自动生成）">
+                <div class="btn-grid-2">
+                  <button id="btnConfirmNewMap" class="btn btn-primary">创建并绑定</button>
+                  <button id="btnCancelNewMap" class="btn btn-secondary">取消</button>
+                </div>
               </div>
             </div>
 
-            <div class="btn-grid-3 spaced-top">
-              <button id="btnEditorUndo" class="btn btn-secondary">撤销</button>
-              <button id="btnEditorFinishLine" class="btn btn-secondary">结束线</button>
-              <button id="btnEditorClearLayer" class="btn btn-secondary">清空层</button>
+            <div class="sidebar-subsection">
+              <div class="sidebar-subsection-head">
+                <span class="sidebar-subsection-title">矢量走线图层</span>
+                <button id="btnToggleNewLayer" class="btn-mini">+ 新建图层</button>
+              </div>
+              <div id="newLayerForm" class="inline-form hidden">
+                <input type="text" id="inputNewLayerName" class="text-input" placeholder="图层名称（如：开局抢C绕后）">
+                <div class="form-row-inline">
+                  <input type="color" id="inputNewLayerColor" value="#00e5ff" class="color-picker-sm">
+                  <button id="btnConfirmNewLayer" class="btn-mini btn-accent">添加</button>
+                  <button id="btnCancelNewLayer" class="btn-mini">取消</button>
+                </div>
+              </div>
+              <div id="vectorLayersList" class="layers-list"></div>
+              <div class="panel-subtitle">透明 PNG 图层 (<code>routes/overlays/</code>)</div>
+              <div id="pngLayersList" class="layers-list"></div>
             </div>
 
-            <div id="layerElementsWrap" class="elements-list-wrap">
-              <div class="elements-title">当前图层画线/标注（悬停高亮 · 支持单条删除）</div>
-              <div id="layerElementsList" class="elements-list"></div>
-            </div>
+            <div class="sidebar-subsection">
+              <div class="sidebar-subsection-head">
+                <span class="sidebar-subsection-title">走线绘制与保存</span>
+                <button id="btnToggleDrawMode" class="btn-mini btn-accent">进入绘制</button>
+              </div>
+              <div class="btn-grid-2 share-code-bar">
+                <button id="btnCopyShareCode" class="btn btn-secondary" title="将当前地图走线编码为 WTMAP:// 分享码并复制">复制战术码</button>
+                <button id="btnImportShareCode" class="btn btn-secondary" title="粘贴 WTMAP:// 战术分享码并加载走线">导入战术码</button>
+              </div>
+              <button id="btnSaveDefaultPreset" class="btn btn-primary full-width spaced-top" type="button" title="将当前手绘或导入的折线/曲线/椭圆固化为本地默认预设，下次切到此图自动加载并勾选">
+                保存为当前地图默认预设
+              </button>
 
-            <button id="btnSaveRoutes" class="btn btn-primary full-width spaced-top">
-              保存到本地 routes_config.json
+              <div id="editorPanel" class="editor-panel hidden">
+                <div class="tool-selector tool-selector-6">
+                  <button class="tool-btn active" data-tool="browse">浏览</button>
+                  <button class="tool-btn" data-tool="polyline">折线</button>
+                  <button class="tool-btn" data-tool="curve">曲线</button>
+                  <button class="tool-btn" data-tool="ellipse">椭圆</button>
+                  <button class="tool-btn" data-tool="marker">卡点</button>
+                  <button class="tool-btn" data-tool="zone">交火区</button>
+                </div>
+                <div class="editor-hint">左键落点画线/曲线 · 椭圆三点绘制（1定中心·2定方向长轴·3定短轴宽度）· 右键/Esc取消 · 空格/中键平移</div>
+
+                <div class="editor-field">
+                  <label>目标图层</label>
+                  <select id="editLayerSelect" class="select-input"></select>
+                </div>
+
+                <div class="editor-field">
+                  <label>标注文字</label>
+                  <input type="text" id="editLabelInput" class="text-input" placeholder="如：轻坦偷侧 / 常规架枪位">
+                </div>
+
+                <div class="editor-field">
+                  <label>颜色 &amp; 线型</label>
+                  <div class="swatch-row">
+                    <button class="swatch active" data-color="#00e5ff" title="青色" aria-label="青色"></button>
+                    <button class="swatch" data-color="#f59e0b" title="琥珀黄" aria-label="琥珀黄"></button>
+                    <button class="swatch" data-color="#ef4444" title="警戒红" aria-label="警戒红"></button>
+                    <button class="swatch" data-color="#4ade80" title="战术绿" aria-label="战术绿"></button>
+                    <button class="swatch" data-color="#c084fc" title="紫色" aria-label="紫色"></button>
+                    <label class="switch-label compact">
+                      <input type="checkbox" id="chkEditDashed">
+                      <span>虚线</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div class="btn-grid-3 spaced-top">
+                  <button id="btnEditorUndo" class="btn btn-secondary">撤销</button>
+                  <button id="btnEditorFinishLine" class="btn btn-secondary">结束线</button>
+                  <button id="btnEditorClearLayer" class="btn btn-secondary">清空层</button>
+                </div>
+
+                <div id="layerElementsWrap" class="elements-list-wrap">
+                  <div class="elements-title">当前图层画线/标注（悬停高亮 · 支持单条删除）</div>
+                  <div id="layerElementsList" class="elements-list"></div>
+                </div>
+
+                <button id="btnSaveRoutes" class="btn btn-primary full-width spaced-top">
+                  保存到本地 routes_config.json
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. 手机 / 热点副屏互联（低频扩展 · 默认折叠） -->
+        <section class="panel-card sidebar-group is-collapsed" data-group-id="lan_connect" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">手机 / 热点副屏互联</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body hidden">
+            <div id="sidebarLanEmptyHint" class="meta-line">暂未检测到局域网或热点地址，连接后自动显示。</div>
+            <div id="sidebarLanBox" class="sidebar-lan-box hidden">
+              <div class="sidebar-lan-head">
+                <span class="sidebar-lan-title">手机 / 热点访问地址</span>
+                <div class="sidebar-lan-ops">
+                  <button id="btnSidebarSwitchLan" class="btn-mini hidden" type="button" title="切换其他网卡地址">切换</button>
+                  <button id="btnSidebarLanQr" class="btn-mini" type="button" title="显示手机扫码二维码">二维码</button>
+                  <button id="btnSidebarLanOthers" class="btn-mini hidden" type="button" title="查看其他检测到的网卡地址">其他</button>
+                  <button id="btnSidebarRefreshLan" class="btn-mini" type="button" title="刷新热点/USB共享地址">刷新</button>
+                </div>
+              </div>
+              <button id="btnSidebarCopyLan" class="standby-lan-link sidebar-lan-copy" type="button" title="点击复制手机访问地址"></button>
+              <div id="sidebarLanQrPanel" class="sidebar-lan-qr hidden">
+                <div id="sidebarLanQrTarget" class="netinfo-qr-target"></div>
+                <span class="netinfo-qr-hint">手机扫码打开</span>
+              </div>
+              <div id="sidebarLanOthersList" class="sidebar-lan-others hidden"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. Mod、AI 与外观扩展（低频扩展 · 默认折叠） -->
+        <section class="panel-card sidebar-group is-collapsed" data-group-id="extensions" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">Mod、AI 与外观扩展</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body hidden">
+            <button id="btnOpenModCenterSidebar" class="btn btn-secondary full-width mod-center-entry-btn" type="button" title="管理 UserSkins 涂装、UserSights 瞄具、sound/mod 音效包与离线 .blk 数据刷新">
+              <span id="modCenterStatusDot" class="ai-hub-dot off"></span>
+              <span>Mod 与离线数据管理</span>
             </button>
+            <button id="btnOpenAiHubSidebar" class="btn btn-secondary full-width spaced-top ai-hub-entry-btn" type="button" title="配置文本复盘与多模态识图 OpenAI 兼容模型中心">
+              <span id="aiHubStatusDot" class="ai-hub-dot off"></span>
+              <span>AI 模型中心（文本 / 识图 API Hub）</span>
+            </button>
+            <div class="kimi-fold-box" id="kimiFoldBox">
+              <button type="button" id="btnToggleKimiFold" class="kimi-fold-header" aria-expanded="false">
+                <span class="kimi-fold-title">
+                  <span id="kimiFoldChevron" class="fold-chevron">▸</span>
+                  <span>外观与风格</span>
+                </span>
+                <span id="kimiFoldStatusBadge" class="badge badge-muted">默认战术</span>
+              </button>
+              <div id="kimiFoldBody" class="kimi-fold-body hidden">
+                <div class="theme-seg" id="themeSeg">
+                  <button type="button" class="theme-btn active" data-theme="default">默认战术</button>
+                  <button type="button" class="theme-btn" data-theme="kimi">开启基米模式</button>
+                </div>
+                <div class="kimi-feature-hint">开启后启用“基米战术面板”抬头、猫猫头双耳图标与内置老吴猫音效。</div>
+
+                <div class="custom-media-section">
+                  <div class="custom-media-row">
+                    <span class="custom-media-label">背景图片</span>
+                    <div class="custom-media-actions">
+                      <button id="btnUploadCustomBg" class="btn-mini" type="button">+ 上传</button>
+                      <button id="btnResetCustomBg" class="btn-mini" type="button" disabled>恢复默认</button>
+                    </div>
+                    <input id="inputCustomBg" type="file" accept="image/*" multiple class="hidden">
+                  </div>
+                  <div id="customBgList" class="media-item-list"></div>
+                  <div id="customBgControls" class="custom-bg-controls hidden">
+                    <span class="alert-range-label">透明</span>
+                    <input type="range" id="rangeCustomBgOpacity" min="10" max="85" step="5" value="32" class="range-input">
+                    <span id="lblCustomBgOpacity" class="alert-range-val">32%</span>
+                    <button id="btnToggleCustomBgFit" class="btn-mini" type="button" title="切换背景图片铺满裁剪 / 完整居中">铺满</button>
+                  </div>
+                </div>
+
+                <div class="custom-media-section">
+                  <div class="custom-media-row">
+                    <span class="custom-media-label">警告提示音</span>
+                    <div class="custom-media-actions">
+                      <button id="btnUploadCustomAudio" class="btn-mini" type="button">+ 上传</button>
+                      <button id="btnResetCustomAudio" class="btn-mini" type="button" disabled>恢复默认</button>
+                    </div>
+                    <input id="inputCustomAudio" type="file" accept="audio/*" multiple class="hidden">
+                  </div>
+                  <div id="customAudioList" class="media-item-list"></div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
 
-        <!-- 6. 快捷操作指南 -->
-        <section class="panel-card shortcuts-card">
-          <div class="panel-title">
-            <span>操作提示</span>
-            <button id="btnOpenHelpGuideCard" class="btn-mini btn-accent" type="button">? 完整操作说明</button>
+        <!-- 9. 操作提示与关于（低频扩展 · 默认折叠） -->
+        <section class="panel-card sidebar-group shortcuts-card is-collapsed" data-group-id="help_about" data-default-open="false">
+          <button type="button" class="sidebar-group-header" aria-expanded="false">
+            <span class="sidebar-group-title">操作提示与关于</span>
+            <span class="sidebar-group-right">
+              <span class="sidebar-group-chevron" aria-hidden="true">▸</span>
+            </span>
+          </button>
+          <div class="sidebar-group-body hidden">
+            <div class="sidebar-subsection-head">
+              <span class="sidebar-subsection-title">操作提示</span>
+              <button id="btnOpenHelpGuideCard" class="btn-mini btn-accent" type="button">? 完整操作说明</button>
+            </div>
+            <ul class="shortcut-list compact">
+              <li><b>平移</b> 拖拽 · <b>缩放</b> 滚轮 / 双指 · <b>双击</b> 回正</li>
+              <li><b>投弹标靶</b> 开启投弹引导后：<b>左键短点</b>标靶 · <b>右键短点</b>清靶</li>
+              <li><b>锁定</b> 点敌军或标记（点空白取消）</li>
+              <li><b>路标</b> 长按 0.5 秒，或 Ctrl+左键 / 中键；<b>C</b> 清除</li>
+              <li><b>切换目标</b> Tab · 小键盘 <b>+ - /</b>（或 <b>4 1 0</b>）</li>
+              <li><b>面板</b> <b>H</b> 收起/展开 · <b>F</b> 全屏 · <b>R</b> 复位</li>
+              <li><b>绘制</b> 「进入绘制」/「标绘」，空格拖动，<b>Esc</b> 退出</li>
+            </ul>
+            <footer class="sidebar-footer-card">
+              <div class="footer-actions-row">
+                <button id="btnOneClickWin" class="btn-mini btn-win-egg" type="button" title="获取永久 100% 胜率终极方案"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2h6v4a3 3 0 0 1-6 0V2ZM3 3h2v2.5A2 2 0 0 1 3 3Zm10 0h-2v2.5A2 2 0 0 0 13 3ZM8 9v3m-2.5 2h5"/></svg><span>一键获胜</span></button>
+                <button id="btnAboutModal" class="btn-mini" type="button">关于 v3.0</button>
+              </div>
+              <div class="footer-attribution">
+                走线攻略原作者 <b>@木炉</b> · 上游数据 <b>Treasure</b>
+              </div>
+              <div class="footer-disclaimer">
+                v3.0 Go 单文件版 · 纯个人折腾分享，不承诺长期维护
+              </div>
+            </footer>
           </div>
-          <ul class="shortcut-list compact">
-            <li><b>平移</b> 拖拽 · <b>缩放</b> 滚轮 / 双指 · <b>双击</b> 回正</li>
-            <li><b>投弹标靶</b> 开启投弹引导后：<b>左键短点</b>标靶 · <b>右键短点</b>清靶</li>
-            <li><b>锁定</b> 点敌军或标记（点空白取消）</li>
-            <li><b>路标</b> 长按 0.5 秒，或 Ctrl+左键 / 中键；<b>C</b> 清除</li>
-            <li><b>切换目标</b> Tab · 小键盘 <b>+ - /</b>（或 <b>4 1 0</b>）</li>
-            <li><b>面板</b> <b>H</b> 收起/展开 · <b>F</b> 全屏 · <b>R</b> 复位</li>
-            <li><b>绘制</b> 「进入绘制」/「标绘」，空格拖动，<b>Esc</b> 退出</li>
-          </ul>
         </section>
-
-        <!-- 7. 彩蛋、致谢与版本说明 -->
-        <footer class="sidebar-footer-card">
-          <div class="footer-actions-row">
-            <button id="btnOneClickWin" class="btn-mini btn-win-egg" type="button" title="获取永久 100% 胜率终极方案"><svg class="btn-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 2h6v4a3 3 0 0 1-6 0V2ZM3 3h2v2.5A2 2 0 0 1 3 3Zm10 0h-2v2.5A2 2 0 0 0 13 3ZM8 9v3m-2.5 2h5"/></svg><span>一键获胜</span></button>
-            <button id="btnAboutModal" class="btn-mini" type="button">关于 v2.1</button>
-          </div>
-          <div class="footer-attribution">
-            走线攻略原作者 <b>@木炉</b> · 上游数据 <b>Treasure</b>
-          </div>
-          <div class="footer-disclaimer">
-            v2.1 Go 单文件版 · 纯个人折腾分享，不承诺长期维护
-          </div>
-        </footer>
       </div>
     </aside>
   </div>
@@ -882,11 +1015,11 @@
     </div>
   </div>
 
-  <!-- 关于 v2.1 声明弹窗 -->
+  <!-- 关于 v3.0 声明弹窗 -->
   <div id="aboutModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <span id="aboutModalTitle" class="modal-title">关于 战雷战术面板 v2.1 (Go 单文件版)</span>
+        <span id="aboutModalTitle" class="modal-title">关于 战雷战术面板 v3.0 (Go 单文件版)</span>
         <button id="btnCloseAboutModal" class="icon-btn" title="关闭">×</button>
       </div>
       <p class="modal-desc">本版本纯粹是个人想做、顺便消耗模型额度折腾的自用/分享小版本，基于官方只读 <code>8111</code> 接口运行，不读内存、不注入。</p>
@@ -1376,6 +1509,10 @@
             <input type="checkbox" id="chkModalAutoRestoreAirBg" checked>
             <span>空战/空中自动恢复底图（纯空战/CAS 自动恢复底图与完整图标）</span>
           </label>
+          <label class="switch-label" for="chkModalAutoDockByMode">
+            <input type="checkbox" id="chkModalAutoDockByMode" checked>
+            <span>空战右上 / 陆战右下自动切位（独立记忆两套布局）</span>
+          </label>
           <label class="switch-label" for="chkAutoAlignOnMatchStart">
             <input type="checkbox" id="chkAutoAlignOnMatchStart" checked>
             <span>开局自动贴合一次（新进陆战/海战对局底图就绪约 2 秒后）</span>
@@ -1454,7 +1591,7 @@
             </span>
           </div>
           <div class="alert-range-row">
-            <span class="alert-range-label">底边距 Y</span>
+            <span id="lblMinimapOffsetYTitle" class="alert-range-label">底边距 Y</span>
             <input id="rangeMinimapY" type="range" min="-200" max="1600" step="1" value="18" class="range-input">
             <span class="ov-num-field">
               <input id="inputMinimapY" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ov-num-input" value="18" aria-label="底边距 Y">
@@ -1611,10 +1748,22 @@
         </div>
       </div>
 
+      <div id="modGlobalDropZone" class="mod-global-dropzone">
+        <div class="mod-dropzone-text">
+          <strong>全局拖入自动安装</strong>
+          <span id="lblModAutoImportStatus" class="meta-line">支持直接拖入 .zip / .7z / .rar / .blk，自动识别涂装、瞄具或音效包；游戏运行中将自动暂存至 mod_vault/</span>
+        </div>
+        <div class="mod-dropzone-actions">
+          <button id="btnModAutoImportPick" class="btn btn-secondary btn-xs" type="button">选择文件导入</button>
+          <input id="inputModAutoImportFile" type="file" accept=".zip,.7z,.rar,.blk" class="hidden">
+        </div>
+      </div>
+
       <div id="modCenterTabs" class="mod-tabs" role="tablist" aria-label="Mod 与离线数据分类">
         <button type="button" class="mod-tab-btn active" data-tab="skins">涂装管理 (UserSkins)</button>
         <button type="button" class="mod-tab-btn" data-tab="sights">瞄具管理 (UserSights)</button>
         <button type="button" class="mod-tab-btn" data-tab="sounds">音效包管理 (sound/mod)</button>
+        <button type="button" class="mod-tab-btn" data-tab="gallery">在线模组画廊</button>
         <button type="button" class="mod-tab-btn" data-tab="offline">离线数据刷新 (.blk)</button>
       </div>
 
@@ -1675,7 +1824,50 @@
         <div id="modSoundsList" class="mod-sounds-list"></div>
       </div>
 
-      <!-- Tab 4: 离线数据刷新 -->
+      <!-- Tab 4: 在线模组画廊 -->
+      <div id="modTabGallery" class="mod-tab-pane hidden">
+        <div class="mod-gallery-toolbar">
+          <div class="mod-gallery-row">
+            <button id="btnModGalleryUseCurrent" class="btn btn-secondary btn-xs" type="button" title="带入当前遥测载具">带入当前载具</button>
+            <div class="mod-gallery-vehicle-wrap">
+              <input type="text" id="inputModGalleryVehicle" class="text-input mod-gallery-veh-input" placeholder="搜索全载具库（如 M1A1 / F/A-18C / 豹2）…" autocomplete="off">
+              <div id="modGalleryVehicleDropdown" class="mod-gallery-dropdown hidden"></div>
+            </div>
+            <input type="text" id="inputModGalleryQuery" class="text-input mod-gallery-query-input" placeholder="微调搜索词（如 F/A-18C / 痛涂）…">
+            <button id="btnModGallerySearch" class="btn btn-primary btn-xs" type="button">并发搜索</button>
+          </div>
+
+          <div class="mod-gallery-row mod-gallery-filters">
+            <div id="modGalleryCategoryGroup" class="mod-cat-group" role="group" aria-label="模组分类">
+              <button type="button" class="mod-cat-btn active" data-cat="skin">涂装</button>
+              <button type="button" class="mod-cat-btn" data-cat="sight">瞄具</button>
+              <button type="button" class="mod-cat-btn" data-cat="sound">音效</button>
+            </div>
+            <div class="mod-gallery-sources">
+              <label class="mod-src-chk"><input type="checkbox" id="chkModGallerySrcWtlive" checked><span>WT Live</span></label>
+              <label class="mod-src-chk mod-src-chk-deprecated" title="战雷涂装中文网（wtliker.com）已宣布停运并关闭搜索，勾选后仍可查看直达链接"><input type="checkbox" id="chkModGallerySrcWtliker"><span>WTLiker（已停运）</span></label>
+              <label class="mod-src-chk"><input type="checkbox" id="chkModGallerySrcNexus" checked><span>Nexus</span></label>
+            </div>
+            <div id="modGalleryExternalShortcuts" class="mod-gallery-shortcuts">
+              <span class="meta-line">直搜外站：</span>
+              <button type="button" class="btn btn-xs btn-secondary mod-ext-btn" data-ext="bilibili">B站</button>
+              <button type="button" class="btn btn-xs btn-secondary mod-ext-btn" data-ext="tieba">贴吧</button>
+              <button type="button" class="btn btn-xs btn-secondary mod-ext-btn" data-ext="xiaoheihe">小黑盒</button>
+            </div>
+          </div>
+
+          <div id="modGallerySourceBadges" class="mod-gallery-badges"></div>
+        </div>
+
+        <div id="modGalleryFeed" class="mod-gallery-grid">
+          <div class="mod-empty">选择载具或输入关键词后点击「并发搜索」，各站点结果将按到达顺序实时铺开。</div>
+        </div>
+        <div class="mod-gallery-more-wrap">
+          <button id="btnModGalleryLoadMore" class="btn btn-secondary btn-xs hidden" type="button">加载下一页</button>
+        </div>
+      </div>
+
+      <!-- Tab 5: 离线数据刷新 -->
       <div id="modTabOffline" class="mod-tab-pane hidden">
         <div class="mod-offline-head">
           <div class="mod-offline-versions">
@@ -1707,6 +1899,34 @@
 
       <div class="modal-actions">
         <button id="btnCloseModCenterFooter" class="btn btn-secondary" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- [SLICE-3E: INTEL TRACKER] 战报捕获与解析明细弹窗（仅桌面端） -->
+  <div id="intelLogModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="intelLogModalTitle">
+    <div class="modal-card intel-log-modal">
+      <div class="modal-header">
+        <h3 id="intelLogModalTitle">战报捕获与解析明细</h3>
+        <div class="intel-log-head-actions">
+          <button id="btnRefreshIntelLog" class="btn-mini" type="button" title="立即刷新战报诊断数据">刷新</button>
+          <button id="btnCloseIntelLogModal" class="icon-btn" type="button" aria-label="关闭">×</button>
+        </div>
+      </div>
+      <div id="intelLogSummary" class="intel-log-summary">正在读取战报诊断数据…</div>
+      <div id="intelLogFilters" class="intel-log-filters" role="group" aria-label="战报筛选">
+        <button type="button" class="btn-mini intel-log-filter active" data-filter="all">全部</button>
+        <button type="button" class="btn-mini intel-log-filter" data-filter="parsed">已解析</button>
+        <button type="button" class="btn-mini intel-log-filter" data-filter="pending">待判阵营</button>
+        <button type="button" class="btn-mini intel-log-filter" data-filter="unparsed">未解析</button>
+        <button type="button" class="btn-mini intel-log-filter" data-filter="anchored">已标点</button>
+      </div>
+      <div id="intelLogList" class="intel-log-list">
+        <div class="intel-empty">暂无战报记录。</div>
+      </div>
+      <div class="modal-actions">
+        <span class="meta-line">数据源自本地 8111 /hudmsg 实时轮询（弹窗开启时每 2s 自动刷新）</span>
+        <button id="btnCloseIntelLogFooter" class="btn btn-secondary" type="button">关闭</button>
       </div>
     </div>
   </div>

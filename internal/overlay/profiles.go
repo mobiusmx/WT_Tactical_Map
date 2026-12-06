@@ -30,27 +30,45 @@ type MonitorTargetState struct {
 	DPI           int
 }
 
+// MinimapDockLayout stores per-mode (ground vs air) minimap corner anchor, size, offset, and inner alignment.
+type MinimapDockLayout struct {
+	Anchor            string  `json:"anchor"` // "bottom-right" | "top-right"
+	MinimapSize       int     `json:"minimap_size"`
+	MinimapSizePct    float64 `json:"minimap_size_pct,omitempty"`
+	MinimapOffsetX    int     `json:"minimap_offset_x"`
+	MinimapOffsetXPct float64 `json:"minimap_offset_x_pct,omitempty"`
+	MinimapOffsetY    int     `json:"minimap_offset_y"`
+	MinimapOffsetYPct float64 `json:"minimap_offset_y_pct,omitempty"`
+	MapInnerScale     float64 `json:"map_inner_scale,omitempty"`
+	MapInnerOffsetX   float64 `json:"map_inner_offset_x,omitempty"`
+	MapInnerOffsetY   float64 `json:"map_inner_offset_y,omitempty"`
+}
+
 // MonitorLayoutProfile stores per-monitor overlay window bounds and relative internal HUD ratios.
 type MonitorLayoutProfile struct {
-	ProfileKey        string        `json:"profile_key"`
-	DeviceName        string        `json:"device_name,omitempty"`
-	Width             int           `json:"width"`
-	Height            int           `json:"height"`
-	Bounds            OverlayBounds `json:"bounds"`
-	CompassOffsetY    int           `json:"compass_offset_y"`
-	CompassOffsetYPct float64       `json:"compass_offset_y_pct,omitempty"`
-	MinimapSize       int           `json:"minimap_size"`
-	MinimapSizePct    float64       `json:"minimap_size_pct,omitempty"`
-	MinimapOffsetX    int           `json:"minimap_offset_x"`
-	MinimapOffsetXPct float64       `json:"minimap_offset_x_pct,omitempty"`
-	MinimapOffsetY    int           `json:"minimap_offset_y"`
-	MinimapOffsetYPct float64       `json:"minimap_offset_y_pct,omitempty"`
-	FloatButtonPosSet bool          `json:"float_button_pos_set,omitempty"`
-	FloatButtonX      int           `json:"float_button_x,omitempty"`
-	FloatButtonY      int           `json:"float_button_y,omitempty"`
-	MapInnerScale     float64       `json:"map_inner_scale,omitempty"`
-	MapInnerOffsetX   float64       `json:"map_inner_offset_x,omitempty"`
-	MapInnerOffsetY   float64       `json:"map_inner_offset_y,omitempty"`
+	ProfileKey        string             `json:"profile_key"`
+	DeviceName        string             `json:"device_name,omitempty"`
+	DPI               int                `json:"dpi,omitempty"`
+	ScaleFactor       float64            `json:"scale_factor,omitempty"`
+	Width             int                `json:"width"`
+	Height            int                `json:"height"`
+	Bounds            OverlayBounds      `json:"bounds"`
+	CompassOffsetY    int                `json:"compass_offset_y"`
+	CompassOffsetYPct float64            `json:"compass_offset_y_pct,omitempty"`
+	MinimapSize       int                `json:"minimap_size"`
+	MinimapSizePct    float64            `json:"minimap_size_pct,omitempty"`
+	MinimapOffsetX    int                `json:"minimap_offset_x"`
+	MinimapOffsetXPct float64            `json:"minimap_offset_x_pct,omitempty"`
+	MinimapOffsetY    int                `json:"minimap_offset_y"`
+	MinimapOffsetYPct float64            `json:"minimap_offset_y_pct,omitempty"`
+	FloatButtonPosSet bool               `json:"float_button_pos_set,omitempty"`
+	FloatButtonX      int                `json:"float_button_x,omitempty"`
+	FloatButtonY      int                `json:"float_button_y,omitempty"`
+	MapInnerScale     float64            `json:"map_inner_scale,omitempty"`
+	MapInnerOffsetX   float64            `json:"map_inner_offset_x,omitempty"`
+	MapInnerOffsetY   float64            `json:"map_inner_offset_y,omitempty"`
+	GroundLayout      *MinimapDockLayout `json:"ground_layout,omitempty"`
+	AirLayout         *MinimapDockLayout `json:"air_layout,omitempty"`
 }
 
 // BuildMonitorProfileKey creates a stable per-monitor + per-resolution profile key
@@ -475,16 +493,16 @@ func ClampInnerLayoutToBoundsForScale(p *MonitorLayoutProfile, b OverlayBounds, 
 		p.MinimapSize = clampIntRange(p.MinimapSize, MinMinimapSizeCSS, maxMapSize)
 	}
 
-	maxOffX := bw - p.MinimapSize - 8
-	if maxOffX < 8 {
-		maxOffX = 8
+	maxOffX := bw - p.MinimapSize
+	if maxOffX < 0 {
+		maxOffX = 0
 	}
-	maxOffY := bh - p.MinimapSize - 8
-	if maxOffY < 8 {
-		maxOffY = 8
+	maxOffY := bh - p.MinimapSize
+	if maxOffY < 0 {
+		maxOffY = 0
 	}
-	p.MinimapOffsetX = clampIntRange(p.MinimapOffsetX, 4, maxOffX)
-	p.MinimapOffsetY = clampIntRange(p.MinimapOffsetY, 4, maxOffY)
+	p.MinimapOffsetX = clampIntRange(p.MinimapOffsetX, 0, maxOffX)
+	p.MinimapOffsetY = clampIntRange(p.MinimapOffsetY, 0, maxOffY)
 
 	maxCompY := minInt(300, bh-90)
 	if maxCompY < 20 {
@@ -514,6 +532,259 @@ func minInt(a, b int) int {
 	return b
 }
 
+func NormalizeMinimapAnchor(anchor, fallback string) string {
+	switch strings.ToLower(strings.TrimSpace(anchor)) {
+	case MinimapAnchorTopRight:
+		return MinimapAnchorTopRight
+	case MinimapAnchorBottomRight:
+		return MinimapAnchorBottomRight
+	default:
+		if strings.ToLower(strings.TrimSpace(fallback)) == MinimapAnchorTopRight {
+			return MinimapAnchorTopRight
+		}
+		return MinimapAnchorBottomRight
+	}
+}
+
+func NormalizeDockMode(mode string) string {
+	if strings.ToLower(strings.TrimSpace(mode)) == DockModeAir {
+		return DockModeAir
+	}
+	return DockModeGround
+}
+
+func ClampDockLayoutToBoundsForScale(l *MinimapDockLayout, b OverlayBounds, scale float64) {
+	if l == nil {
+		return
+	}
+	if scale < 0.5 || scale > 4.0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
+		scale = 1.0
+	}
+	rawW, rawH := b.Width, b.Height
+	if rawW < 320 {
+		rawW = 1920
+	}
+	if rawH < 240 {
+		rawH = 1080
+	}
+	bw := int(math.Round(float64(rawW) / scale))
+	bh := int(math.Round(float64(rawH) / scale))
+	if bw < 320 {
+		bw = 320
+	}
+	if bh < 240 {
+		bh = 240
+	}
+
+	l.Anchor = NormalizeMinimapAnchor(l.Anchor, MinimapAnchorBottomRight)
+	if l.MinimapSize <= 0 && l.MinimapSizePct > 0 {
+		l.MinimapSize = int(math.Round(l.MinimapSizePct * float64(minInt(bw, bh))))
+	}
+	maxMapSize := MaxMinimapSizeForViewport(bw, bh)
+	if l.MinimapSize <= 0 {
+		l.MinimapSize = clampIntRange(int(math.Round(float64(minInt(bw, bh))*0.28)), 220, minInt(420, maxMapSize))
+	} else {
+		l.MinimapSize = clampIntRange(l.MinimapSize, MinMinimapSizeCSS, maxMapSize)
+	}
+	maxOffX := maxInt(0, bw-l.MinimapSize)
+	maxOffY := maxInt(0, bh-l.MinimapSize)
+	l.MinimapOffsetX = clampIntRange(l.MinimapOffsetX, 0, maxOffX)
+	l.MinimapOffsetY = clampIntRange(l.MinimapOffsetY, 0, maxOffY)
+
+	if l.MapInnerScale == 0 {
+		l.MapInnerScale = 1.0
+	} else if l.MapInnerScale < MinMapInnerScale {
+		l.MapInnerScale = MinMapInnerScale
+	} else if l.MapInnerScale > MaxMapInnerScale {
+		l.MapInnerScale = MaxMapInnerScale
+	}
+	if l.MapInnerOffsetX < -MaxMapInnerOffset {
+		l.MapInnerOffsetX = -MaxMapInnerOffset
+	} else if l.MapInnerOffsetX > MaxMapInnerOffset {
+		l.MapInnerOffsetX = MaxMapInnerOffset
+	}
+	if l.MapInnerOffsetY < -MaxMapInnerOffset {
+		l.MapInnerOffsetY = -MaxMapInnerOffset
+	} else if l.MapInnerOffsetY > MaxMapInnerOffset {
+		l.MapInnerOffsetY = MaxMapInnerOffset
+	}
+
+	baseDim := float64(minInt(bw, bh))
+	if baseDim > 0 {
+		l.MinimapSizePct = math.Round((float64(l.MinimapSize)/baseDim)*10000) / 10000
+	}
+	l.MinimapOffsetXPct = math.Round((float64(l.MinimapOffsetX)/float64(bw))*10000) / 10000
+	l.MinimapOffsetYPct = math.Round((float64(l.MinimapOffsetY)/float64(bh))*10000) / 10000
+}
+
+// EnsureProfileModeLayouts migrates legacy single-layout profiles to independent ground/air slots.
+func EnsureProfileModeLayouts(p *MonitorLayoutProfile, b OverlayBounds, scale float64) {
+	if p == nil {
+		return
+	}
+	if scale < 0.5 || scale > 4.0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
+		scale = 1.0
+	}
+	rawW, rawH := b.Width, b.Height
+	if rawW < 320 {
+		rawW = 1920
+	}
+	if rawH < 240 {
+		rawH = 1080
+	}
+	bw := maxInt(320, int(math.Round(float64(rawW)/scale)))
+	bh := maxInt(240, int(math.Round(float64(rawH)/scale)))
+	baseDim := float64(minInt(bw, bh))
+	defSize := clampIntRange(int(math.Round(baseDim*0.28)), 220, 420)
+
+	if p.GroundLayout == nil {
+		gSize := p.MinimapSize
+		if gSize <= 0 {
+			gSize = defSize
+		}
+		gOffX := p.MinimapOffsetX
+		gOffY := p.MinimapOffsetY
+		if p.MinimapSize <= 0 && gOffX == 0 && gOffY == 0 {
+			gOffX, gOffY = 18, 18
+		}
+		gScale := p.MapInnerScale
+		if gScale <= 0 {
+			gScale = 1.0
+		}
+		p.GroundLayout = &MinimapDockLayout{
+			Anchor:            MinimapAnchorBottomRight,
+			MinimapSize:       gSize,
+			MinimapSizePct:    p.MinimapSizePct,
+			MinimapOffsetX:    gOffX,
+			MinimapOffsetXPct: p.MinimapOffsetXPct,
+			MinimapOffsetY:    gOffY,
+			MinimapOffsetYPct: p.MinimapOffsetYPct,
+			MapInnerScale:     gScale,
+			MapInnerOffsetX:   p.MapInnerOffsetX,
+			MapInnerOffsetY:   p.MapInnerOffsetY,
+		}
+	}
+	if p.AirLayout == nil {
+		p.AirLayout = &MinimapDockLayout{
+			Anchor:          MinimapAnchorTopRight,
+			MinimapSize:     defSize,
+			MinimapOffsetX:  18,
+			MinimapOffsetY:  18,
+			MapInnerScale:   1.0,
+			MapInnerOffsetX: 0,
+			MapInnerOffsetY: 0,
+		}
+	}
+	ClampDockLayoutToBoundsForScale(p.GroundLayout, b, scale)
+	ClampDockLayoutToBoundsForScale(p.AirLayout, b, scale)
+}
+
+func dockLayoutForMode(p *MonitorLayoutProfile, mode string) *MinimapDockLayout {
+	if p == nil {
+		return nil
+	}
+	if NormalizeDockMode(mode) == DockModeAir {
+		return p.AirLayout
+	}
+	return p.GroundLayout
+}
+
+func applyDockLayoutToConfig(cfg *OverlayConfig, l *MinimapDockLayout) {
+	if cfg == nil || l == nil {
+		return
+	}
+	cfg.MinimapAnchor = NormalizeMinimapAnchor(l.Anchor, MinimapAnchorBottomRight)
+	cfg.MinimapSize = l.MinimapSize
+	cfg.MinimapOffsetX = l.MinimapOffsetX
+	cfg.MinimapOffsetY = l.MinimapOffsetY
+	cfg.MapInnerScale = l.MapInnerScale
+	cfg.MapInnerOffsetX = l.MapInnerOffsetX
+	cfg.MapInnerOffsetY = l.MapInnerOffsetY
+}
+
+// SyncActiveLayoutToProfile writes cfg's current minimap layout into the active dock mode slot
+// without overwriting the other mode's independent layout.
+func SyncActiveLayoutToProfile(cfg OverlayConfig, prof *MonitorLayoutProfile, mon MonitorDescriptor) {
+	if prof == nil {
+		return
+	}
+	b := ClampBoundsToMonitor(cfg.Bounds, mon)
+	scale := monitorScaleFactor(mon)
+	EnsureProfileModeLayouts(prof, b, scale)
+	mode := NormalizeDockMode(cfg.ActiveDockMode)
+	fallbackAnchor := MinimapAnchorBottomRight
+	if mode == DockModeAir {
+		fallbackAnchor = MinimapAnchorTopRight
+	}
+	slot := &MinimapDockLayout{
+		Anchor:          NormalizeMinimapAnchor(cfg.MinimapAnchor, fallbackAnchor),
+		MinimapSize:     cfg.MinimapSize,
+		MinimapOffsetX:  cfg.MinimapOffsetX,
+		MinimapOffsetY:  cfg.MinimapOffsetY,
+		MapInnerScale:   cfg.MapInnerScale,
+		MapInnerOffsetX: cfg.MapInnerOffsetX,
+		MapInnerOffsetY: cfg.MapInnerOffsetY,
+	}
+	ClampDockLayoutToBoundsForScale(slot, b, scale)
+	if mode == DockModeAir {
+		prof.AirLayout = slot
+	} else {
+		prof.GroundLayout = slot
+		prof.MinimapSize = slot.MinimapSize
+		prof.MinimapSizePct = slot.MinimapSizePct
+		prof.MinimapOffsetX = slot.MinimapOffsetX
+		prof.MinimapOffsetXPct = slot.MinimapOffsetXPct
+		prof.MinimapOffsetY = slot.MinimapOffsetY
+		prof.MinimapOffsetYPct = slot.MinimapOffsetYPct
+		prof.MapInnerScale = slot.MapInnerScale
+		prof.MapInnerOffsetX = slot.MapInnerOffsetX
+		prof.MapInnerOffsetY = slot.MapInnerOffsetY
+	}
+}
+
+// SwitchProfileDockMode switches between "ground" (bottom-right) and "air" (top-right) layouts
+// while preserving each mode's independent size, offset, and inner calibration.
+func SwitchProfileDockMode(cfg *OverlayConfig, mon MonitorDescriptor, nextMode string) bool {
+	if cfg == nil {
+		return false
+	}
+	if cfg.AutoDockByMode != nil && !*cfg.AutoDockByMode {
+		return false
+	}
+	targetMode := NormalizeDockMode(nextMode)
+	curMode := NormalizeDockMode(cfg.ActiveDockMode)
+
+	if cfg.MonitorProfiles == nil {
+		cfg.MonitorProfiles = make(map[string]MonitorLayoutProfile)
+	}
+	prof, exists := cfg.MonitorProfiles[mon.ProfileKey]
+	if !exists {
+		prof = ProfileFromConfig(*cfg, mon)
+	}
+	b := ClampBoundsToMonitor(prof.Bounds, mon)
+	scale := monitorScaleFactor(mon)
+	EnsureProfileModeLayouts(&prof, b, scale)
+
+	if curMode == targetMode {
+		slot := dockLayoutForMode(&prof, targetMode)
+		changed := cfg.ActiveDockMode != targetMode || (slot != nil && cfg.MinimapAnchor != slot.Anchor)
+		cfg.ActiveDockMode = targetMode
+		if slot != nil {
+			cfg.MinimapAnchor = slot.Anchor
+		}
+		cfg.MonitorProfiles[mon.ProfileKey] = prof
+		return changed
+	}
+
+	// Persist current mode layout before loading target mode's layout
+	SyncActiveLayoutToProfile(*cfg, &prof, mon)
+	cfg.ActiveDockMode = targetMode
+	targetSlot := dockLayoutForMode(&prof, targetMode)
+	applyDockLayoutToConfig(cfg, targetSlot)
+	cfg.MonitorProfiles[mon.ProfileKey] = prof
+	return true
+}
+
 // BuildDefaultMonitorProfile initializes a safe proportional layout profile for an unseen monitor.
 func BuildDefaultMonitorProfile(mon MonitorDescriptor) MonitorLayoutProfile {
 	full := monitorFullBounds(mon)
@@ -533,6 +804,8 @@ func BuildDefaultMonitorProfile(mon MonitorDescriptor) MonitorLayoutProfile {
 	prof := MonitorLayoutProfile{
 		ProfileKey:     mon.ProfileKey,
 		DeviceName:     mon.DeviceName,
+		DPI:            mon.DPI,
+		ScaleFactor:    scale,
 		Width:          full.Width,
 		Height:         full.Height,
 		Bounds:         full,
@@ -543,15 +816,103 @@ func BuildDefaultMonitorProfile(mon MonitorDescriptor) MonitorLayoutProfile {
 		MapInnerScale:  1.0,
 	}
 	ClampInnerLayoutToBoundsForScale(&prof, full, scale)
+	EnsureProfileModeLayouts(&prof, full, scale)
 	return prof
+}
+
+// RescaleProfileForScale rescales stored logical CSS coordinates when a monitor's DPI scale
+// changes or when migrating legacy profiles that accidentally stored physical pixels at >100% DPI.
+func RescaleProfileForScale(p *MonitorLayoutProfile, mon MonitorDescriptor, targetScale float64) bool {
+	if p == nil {
+		return false
+	}
+	target := NormalizeDPIScale(targetScale, mon.DPI)
+	ratio := 1.0
+	rescaled := false
+
+	if p.ScaleFactor >= 0.5 && p.ScaleFactor <= 4.0 && !math.IsNaN(p.ScaleFactor) && !math.IsInf(p.ScaleFactor, 0) {
+		if math.Abs(p.ScaleFactor-target) > 0.01 {
+			ratio = p.ScaleFactor / target
+		}
+	} else if target > 1.05 && p.MinimapSize > 0 && p.MinimapSizePct > 0.05 {
+		full := monitorFullBounds(mon)
+		physShort := float64(minInt(full.Width, full.Height))
+		logicalShort := physShort / target
+		impliedBase := float64(p.MinimapSize) / p.MinimapSizePct
+		errPhys := math.Abs(impliedBase-physShort) / math.Max(1.0, physShort)
+		errLogical := math.Abs(impliedBase-logicalShort) / math.Max(1.0, logicalShort)
+		if errPhys < 0.06 && errPhys < errLogical*0.5 {
+			ratio = 1.0 / target
+		}
+	}
+
+	if math.Abs(ratio-1.0) > 0.005 {
+		if p.MinimapSize > 0 {
+			p.MinimapSize = int(math.Round(float64(p.MinimapSize) * ratio))
+		}
+		p.MinimapOffsetX = int(math.Round(float64(p.MinimapOffsetX) * ratio))
+		p.MinimapOffsetY = int(math.Round(float64(p.MinimapOffsetY) * ratio))
+		if p.CompassOffsetY > 0 {
+			p.CompassOffsetY = int(math.Round(float64(p.CompassOffsetY) * ratio))
+		}
+		if math.Abs(p.MapInnerOffsetX) > 0.05 {
+			p.MapInnerOffsetX = math.Round(p.MapInnerOffsetX*ratio*10) / 10
+		}
+		if math.Abs(p.MapInnerOffsetY) > 0.05 {
+			p.MapInnerOffsetY = math.Round(p.MapInnerOffsetY*ratio*10) / 10
+		}
+		for _, slot := range []*MinimapDockLayout{p.GroundLayout, p.AirLayout} {
+			if slot == nil {
+				continue
+			}
+			if slot.MinimapSize > 0 {
+				slot.MinimapSize = int(math.Round(float64(slot.MinimapSize) * ratio))
+			}
+			slot.MinimapOffsetX = int(math.Round(float64(slot.MinimapOffsetX) * ratio))
+			slot.MinimapOffsetY = int(math.Round(float64(slot.MinimapOffsetY) * ratio))
+			if math.Abs(slot.MapInnerOffsetX) > 0.05 {
+				slot.MapInnerOffsetX = math.Round(slot.MapInnerOffsetX*ratio*10) / 10
+			}
+			if math.Abs(slot.MapInnerOffsetY) > 0.05 {
+				slot.MapInnerOffsetY = math.Round(slot.MapInnerOffsetY*ratio*10) / 10
+			}
+		}
+		rescaled = true
+	}
+
+	if mon.DPI > 0 {
+		p.DPI = mon.DPI
+	} else {
+		p.DPI = int(math.Round(target * 96.0))
+	}
+	p.ScaleFactor = math.Round(target*1000) / 1000
+	return rescaled
 }
 
 // ProfileFromConfig extracts a MonitorLayoutProfile from the active OverlayConfig fields.
 func ProfileFromConfig(cfg OverlayConfig, mon MonitorDescriptor) MonitorLayoutProfile {
 	b := ClampBoundsToMonitor(cfg.Bounds, mon)
+	scale := monitorScaleFactor(mon)
+	dpi := mon.DPI
+	if dpi <= 0 {
+		dpi = int(math.Round(scale * 96.0))
+	}
+	var existingGround, existingAir *MinimapDockLayout
+	if existing, ok := cfg.MonitorProfiles[mon.ProfileKey]; ok {
+		if existing.GroundLayout != nil {
+			gl := *existing.GroundLayout
+			existingGround = &gl
+		}
+		if existing.AirLayout != nil {
+			al := *existing.AirLayout
+			existingAir = &al
+		}
+	}
 	prof := MonitorLayoutProfile{
 		ProfileKey:        mon.ProfileKey,
 		DeviceName:        mon.DeviceName,
+		DPI:               dpi,
+		ScaleFactor:       math.Round(scale*1000) / 1000,
 		Width:             mon.Width,
 		Height:            mon.Height,
 		Bounds:            b,
@@ -565,8 +926,11 @@ func ProfileFromConfig(cfg OverlayConfig, mon MonitorDescriptor) MonitorLayoutPr
 		MapInnerScale:     cfg.MapInnerScale,
 		MapInnerOffsetX:   cfg.MapInnerOffsetX,
 		MapInnerOffsetY:   cfg.MapInnerOffsetY,
+		GroundLayout:      existingGround,
+		AirLayout:         existingAir,
 	}
-	ClampInnerLayoutToBoundsForScale(&prof, b, monitorScaleFactor(mon))
+	ClampInnerLayoutToBoundsForScale(&prof, b, scale)
+	SyncActiveLayoutToProfile(cfg, &prof, mon)
 	return prof
 }
 
@@ -576,31 +940,27 @@ func ApplyMonitorProfile(cfg *OverlayConfig, prof MonitorLayoutProfile, mon Moni
 		return
 	}
 	b := ClampBoundsToMonitor(prof.Bounds, mon)
+	scale := monitorScaleFactor(mon)
+	RescaleProfileForScale(&prof, mon, scale)
 	prof.Bounds = b
 	prof.ProfileKey = mon.ProfileKey
 	prof.DeviceName = mon.DeviceName
 	prof.Width = mon.Width
 	prof.Height = mon.Height
-	ClampInnerLayoutToBoundsForScale(&prof, b, monitorScaleFactor(mon))
+	ClampInnerLayoutToBoundsForScale(&prof, b, scale)
+	EnsureProfileModeLayouts(&prof, b, scale)
 
 	cfg.ActiveMonitorProfile = mon.ProfileKey
 	cfg.Bounds = b
 	cfg.CompassOffsetY = prof.CompassOffsetY
-	cfg.MinimapSize = prof.MinimapSize
-	cfg.MinimapOffsetX = prof.MinimapOffsetX
-	cfg.MinimapOffsetY = prof.MinimapOffsetY
 	if prof.FloatButtonPosSet {
 		cfg.FloatButtonPosSet = true
 		cfg.FloatButtonX = prof.FloatButtonX
 		cfg.FloatButtonY = prof.FloatButtonY
 	}
-	if prof.MapInnerScale >= 0.75 && prof.MapInnerScale <= 1.35 {
-		cfg.MapInnerScale = prof.MapInnerScale
-	} else {
-		cfg.MapInnerScale = 1.0
-	}
-	cfg.MapInnerOffsetX = prof.MapInnerOffsetX
-	cfg.MapInnerOffsetY = prof.MapInnerOffsetY
+	cfg.ActiveDockMode = NormalizeDockMode(cfg.ActiveDockMode)
+	slot := dockLayoutForMode(&prof, cfg.ActiveDockMode)
+	applyDockLayoutToConfig(cfg, slot)
 	if cfg.MonitorProfiles == nil {
 		cfg.MonitorProfiles = make(map[string]MonitorLayoutProfile)
 	}

@@ -392,10 +392,29 @@
 
       if (this.els.sidebarBadge) {
         if (isAirAlive && env) {
-          this.els.sidebarBadge.textContent = `${env.display_name || env.model_key} (${env.tier_label || env.source})`;
+          const rawName = String(env.display_name || env.model_key || "").trim();
+          const lowName = rawName.toLowerCase();
+          const isPlaceholder =
+            !rawName ||
+            lowName === "." ||
+            lowName === ".." ||
+            lowName === "..." ||
+            rawName === "…" ||
+            lowName === "dummy_plane" ||
+            lowName === "unknown" ||
+            lowName === "unknown_fixed_wing" ||
+            lowName === "none" ||
+            lowName === "null";
+          const safeName = isPlaceholder
+            ? (String(env.model_key || "").toLowerCase() === "dummy_plane" ? "机型同步中" : "待识别机型")
+            : rawName;
+          const badgeText = `${safeName} (${env.tier_label || env.source})`;
+          this.els.sidebarBadge.textContent = badgeText;
+          this.els.sidebarBadge.title = badgeText;
           this.els.sidebarBadge.className = "badge " + (env.source === "user" ? "badge-green" : env.source === "builtin" ? "badge-cyan" : "badge-muted");
         } else {
           this.els.sidebarBadge.textContent = "未在固定翼空战";
+          this.els.sidebarBadge.title = "未在固定翼空战";
           this.els.sidebarBadge.className = "badge badge-muted";
         }
       }

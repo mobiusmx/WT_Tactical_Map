@@ -61,17 +61,19 @@ func simulateTrueBombImpactM(bomb offlinedata.BombSpec, startX, altM, targetElev
 }
 
 type metronomeSim struct {
-	lastStage string
-	lastAt    time.Time
-	stamps    map[string]time.Time
-	seq       []string
+	fired  map[string]bool
+	stamps map[string]time.Time
+	seq    []string
 }
 
 func newMetronomeSim() *metronomeSim {
-	return &metronomeSim{stamps: make(map[string]time.Time)}
+	return &metronomeSim{
+		fired:  make(map[string]bool),
+		stamps: make(map[string]time.Time),
+	}
 }
 
-// step mirrors web/js/spatial_audio.js updateBombingCue 1.5s equidistant metronome logic.
+// step mirrors web/js/spatial_audio.js updateBombingCue 4-beat single-shot latch (3s -> 2s -> 1s -> 0s).
 func (m *metronomeSim) step(g *BombingGuidance, pullupRisk bool, now time.Time) string {
 	if g == nil || !g.Enabled || !g.Valid || g.TargetSource == "none" || pullupRisk {
 		return ""
@@ -79,34 +81,47 @@ func (m *metronomeSim) step(g *BombingGuidance, pullupRisk bool, now time.Time) 
 	if g.HeadingErrorDeg == nil || math.Abs(*g.HeadingErrorDeg) > 25.0 {
 		return ""
 	}
+	if g.DiveTooSteep || g.LateralZone == "red" || g.ReleaseBlockedReason == "lateral_off" {
+		return ""
+	}
 	tRel := g.TimeToReleaseS
 	if tRel == nil && !g.InReleaseWindow {
 		return ""
 	}
+	effT := 0.0
+	if tRel != nil {
+		effT = *tRel
+	}
+	if effT > 4.2 {
+		m.fired = make(map[string]bool)
+		return ""
+	}
 	stage := ""
-	if g.InReleaseWindow || (tRel != nil && *tRel <= 0.22 && *tRel >= -0.45) {
-		if g.DiveTooSteep || g.LateralZone == "red" || g.ReleaseBlockedReason == "lateral_off" {
-			return ""
+	switch {
+	case effT <= 0.05 && effT >= -0.45:
+		if !m.fired["drop"] {
+			stage = "drop"
+			m.fired["c3"], m.fired["c2"], m.fired["c1"], m.fired["drop"] = true, true, true, true
 		}
-		stage = "drop"
-	} else if tRel != nil && *tRel > 0.22 && *tRel <= 0.65 {
-		stage = "m05"
-	} else if tRel != nil && *tRel > 0.65 && *tRel <= 1.15 {
-		stage = "m10"
-	} else if tRel != nil && *tRel > 1.15 && *tRel <= 1.68 {
-		stage = "m15"
-	} else if tRel != nil && *tRel > 2.5 {
-		m.lastStage = ""
+	case effT > 0.05 && effT <= 1.0:
+		if !m.fired["c1"] {
+			stage = "c1"
+			m.fired["c3"], m.fired["c2"], m.fired["c1"] = true, true, true
+		}
+	case effT > 1.0 && effT <= 2.0:
+		if !m.fired["c2"] {
+			stage = "c2"
+			m.fired["c3"], m.fired["c2"] = true, true
+		}
+	case effT > 2.0 && effT <= 3.0:
+		if !m.fired["c3"] {
+			stage = "c3"
+			m.fired["c3"] = true
+		}
+	}
+	if stage == "" {
 		return ""
 	}
-	if stage == "" || stage == m.lastStage {
-		return ""
-	}
-	if !m.lastAt.IsZero() && now.Sub(m.lastAt) < 200*time.Millisecond {
-		return ""
-	}
-	m.lastStage = stage
-	m.lastAt = now
 	if _, exists := m.stamps[stage]; !exists {
 		m.stamps[stage] = now
 		m.seq = append(m.seq, stage)
@@ -234,19 +249,19 @@ func runBombing60HzSim(
 	}
 
 	res.beatSeq = met.seq
-	if t15, ok15 := met.stamps["m15"]; ok15 {
-		if t10, ok10 := met.stamps["m10"]; ok10 {
-			res.dt15to10 = t10.Sub(t15).Seconds()
+	if t3, ok3 := met.stamps["c3"]; ok3 {
+		if t2, ok2 := met.stamps["c2"]; ok2 {
+			res.dt15to10 = t2.Sub(t3).Seconds()
 		}
 	}
-	if t10, ok10 := met.stamps["m10"]; ok10 {
-		if t05, ok05 := met.stamps["m05"]; ok05 {
-			res.dt10to05 = t05.Sub(t10).Seconds()
+	if t2, ok2 := met.stamps["c2"]; ok2 {
+		if t1, ok1 := met.stamps["c1"]; ok1 {
+			res.dt10to05 = t1.Sub(t2).Seconds()
 		}
 	}
-	if t05, ok05 := met.stamps["m05"]; ok05 {
+	if t1, ok1 := met.stamps["c1"]; ok1 {
 		if t00, ok00 := met.stamps["drop"]; ok00 {
-			res.dt05to00 = t00.Sub(t05).Seconds()
+			res.dt05to00 = t00.Sub(t1).Seconds()
 		}
 	}
 	return res
@@ -675,19 +690,19 @@ func runPointTarget60HzSim(
 	}
 
 	res.beatSeq = met.seq
-	if t15, ok15 := met.stamps["m15"]; ok15 {
-		if t10, ok10 := met.stamps["m10"]; ok10 {
-			res.dt15to10 = t10.Sub(t15).Seconds()
+	if t3, ok3 := met.stamps["c3"]; ok3 {
+		if t2, ok2 := met.stamps["c2"]; ok2 {
+			res.dt15to10 = t2.Sub(t3).Seconds()
 		}
 	}
-	if t10, ok10 := met.stamps["m10"]; ok10 {
-		if t05, ok05 := met.stamps["m05"]; ok05 {
-			res.dt10to05 = t05.Sub(t10).Seconds()
+	if t2, ok2 := met.stamps["c2"]; ok2 {
+		if t1, ok1 := met.stamps["c1"]; ok1 {
+			res.dt10to05 = t1.Sub(t2).Seconds()
 		}
 	}
-	if t05, ok05 := met.stamps["m05"]; ok05 {
+	if t1, ok1 := met.stamps["c1"]; ok1 {
 		if t00, ok00 := met.stamps["drop"]; ok00 {
-			res.dt05to00 = t00.Sub(t05).Seconds()
+			res.dt05to00 = t00.Sub(t1).Seconds()
 		}
 	}
 	return res

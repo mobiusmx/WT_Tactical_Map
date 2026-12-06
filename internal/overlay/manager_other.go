@@ -11,6 +11,8 @@ type Manager struct {
 	sharedCore
 }
 
+func EnsureProcessDPIAwareness() {}
+
 func NewManager(baseDir, routesDir string) *Manager {
 	return &Manager{
 		sharedCore: newSharedCore(baseDir, routesDir, false),
@@ -123,13 +125,55 @@ func (m *Manager) SetBounds(b OverlayBounds, saveNow bool) OverlayBounds {
 
 func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 	m.mu.Lock()
-	err := m.applyConfigPatchLocked(patch)
+	prevMode := NormalizeDockMode(m.cfg.ActiveDockMode)
+	reqDockModeRaw, hasDockMode := patch["active_dock_mode"]
+	var workPatch map[string]any
+	if hasDockMode {
+		workPatch = make(map[string]any, len(patch))
+		for k, v := range patch {
+			if k != "active_dock_mode" {
+				workPatch[k] = v
+			}
+		}
+	} else {
+		workPatch = patch
+	}
+	err := m.applyConfigPatchLocked(workPatch)
+	if err == nil {
+		mon := MonitorDescriptor{ProfileKey: m.cfg.ActiveMonitorProfile, Width: 1920, Height: 1080}
+		if mon.ProfileKey == "" {
+			mon.ProfileKey = "default_display@1920x1080"
+		}
+		prof := ProfileFromConfig(m.cfg, mon)
+		ApplyMonitorProfile(&m.cfg, prof, mon)
+		if hasDockMode {
+			if modeStr, okS := reqDockModeRaw.(string); okS && NormalizeDockMode(modeStr) != prevMode {
+				SwitchProfileDockMode(&m.cfg, mon, modeStr)
+			}
+		}
+		_ = saveOverlayConfig(m.configPath, m.cfg)
+	}
 	cfg := CloneOverlayConfig(m.cfg)
 	m.mu.Unlock()
 	if err == nil {
 		m.notify()
 	}
 	return cfg, err
+}
+
+func (m *Manager) SetActiveDockMode(mode string) OverlaySnapshot {
+	m.mu.Lock()
+	mon := MonitorDescriptor{ProfileKey: m.cfg.ActiveMonitorProfile, Width: 1920, Height: 1080}
+	if mon.ProfileKey == "" {
+		mon.ProfileKey = "default_display@1920x1080"
+	}
+	if SwitchProfileDockMode(&m.cfg, mon, mode) {
+		_ = saveOverlayConfig(m.configPath, m.cfg)
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+	m.notify()
+	return snap
 }
 
 func (m *Manager) SetHotkeyCapture(capturing bool) {
@@ -170,6 +214,10 @@ func (m *Manager) DismissFullscreenWarning() {
 }
 
 func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
+	return m.AutoAlignForMode(manual, "")
+}
+
+func (m *Manager) AutoAlignForMode(manual bool, requestedMode string) (*AutoAlignMatch, error) {
 	return nil, fmt.Errorf("视觉自动贴合仅支持 Windows 桌面悬浮窗")
 }
 

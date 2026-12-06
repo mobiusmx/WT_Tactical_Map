@@ -237,25 +237,48 @@ func TestStrikeUCAV_StallFallbackCruiseSilentAndTrueStall(t *testing.T) {
 			}
 		}
 
-		// 3. True stall at 85 km/h + high AoA (14 deg) -> MUST trigger stall_risk
-		telStall := emptyTelemetry()
-		telStall["valid"] = true
-		telStall["vehicle_type"] = item.id
-		telStall["aircraft_spec"] = item.spec
-		telStall["altitude_m"] = 2500.0
-		telStall["ias_kmh"] = 85.0
-		telStall["tas_kmh"] = 95.0
-		telStall["climb_mps"] = -6.0
-		telStall["pitch_deg"] = 14.0
-		ft.EnrichTelemetryWithContext(
-			telStall,
-			map[string]any{"valid": true, "army": "air", "type": item.id},
-			map[string]any{"valid": true, "IAS, km/h": 85.0, "AoA, deg": 14.0, "Ny": 0.9},
-			SubModeAir,
-			"m_ucav",
-			t0.Add(time.Duration(idx*10+5)*time.Second),
-			&FlightTerrainContext{AircraftSpec: item.spec},
-		)
+		// 3. True stall at 85 km/h + high AoA (14 deg) -> MUST trigger stall_risk after airborne arming & 0.6s debounce
+		baseT := t0.Add(time.Duration(idx*20) * time.Second)
+		for _, dt := range []time.Duration{0, 2200 * time.Millisecond} {
+			telArm := emptyTelemetry()
+			telArm["valid"] = true
+			telArm["vehicle_type"] = item.id
+			telArm["aircraft_spec"] = item.spec
+			telArm["altitude_m"] = 2500.0
+			telArm["ias_kmh"] = 175.0
+			telArm["tas_kmh"] = 195.0
+			telArm["climb_mps"] = 1.0
+			ft.EnrichTelemetryWithContext(
+				telArm,
+				map[string]any{"valid": true, "army": "air", "type": item.id},
+				map[string]any{"valid": true, "IAS, km/h": 175.0, "AoA, deg": 5.0, "gear, %": 0.0},
+				SubModeAir,
+				"m_ucav_"+item.id,
+				baseT.Add(dt),
+				&FlightTerrainContext{AircraftSpec: item.spec},
+			)
+		}
+		var telStall map[string]any
+		for _, dt := range []time.Duration{3 * time.Second, 3700 * time.Millisecond} {
+			telStall = emptyTelemetry()
+			telStall["valid"] = true
+			telStall["vehicle_type"] = item.id
+			telStall["aircraft_spec"] = item.spec
+			telStall["altitude_m"] = 2500.0
+			telStall["ias_kmh"] = 85.0
+			telStall["tas_kmh"] = 95.0
+			telStall["climb_mps"] = -6.0
+			telStall["pitch_deg"] = 14.0
+			ft.EnrichTelemetryWithContext(
+				telStall,
+				map[string]any{"valid": true, "army": "air", "type": item.id},
+				map[string]any{"valid": true, "IAS, km/h": 85.0, "AoA, deg": 14.0, "Ny": 0.9, "gear, %": 0.0},
+				SubModeAir,
+				"m_ucav_"+item.id,
+				baseT.Add(dt),
+				&FlightTerrainContext{AircraftSpec: item.spec},
+			)
+		}
 		if telStall["stall_risk"] != true {
 			t.Fatalf("%s at 85 km/h + 14 deg AoA expected stall_risk=true", item.id)
 		}
@@ -295,6 +318,28 @@ func TestConventionalFixedWing_StallJointConfirmationAndSensitivity(t *testing.T
 			t.Fatalf("missing spec for %s", tc.id)
 		}
 
+		// Arm airborne gate (>= 2.0s) before testing stall confirmation
+		baseT := t0.Add(time.Duration(i*20) * time.Second)
+		for _, dt := range []time.Duration{0, 2200 * time.Millisecond} {
+			telArm := emptyTelemetry()
+			telArm["valid"] = true
+			telArm["vehicle_type"] = tc.id
+			telArm["aircraft_spec"] = spec
+			telArm["altitude_m"] = 1800.0
+			telArm["ias_kmh"] = tc.cruiseIasKmh + 120.0
+			telArm["tas_kmh"] = tc.cruiseIasKmh + 140.0
+			telArm["climb_mps"] = 2.0
+			ft.EnrichTelemetryWithContext(
+				telArm,
+				map[string]any{"valid": true, "army": "air", "type": tc.id},
+				map[string]any{"valid": true, "IAS, km/h": tc.cruiseIasKmh + 120.0, "AoA, deg": 3.0, "gear, %": 0.0},
+				SubModeAir,
+				"m_fw_"+tc.id,
+				baseT.Add(dt),
+				&FlightTerrainContext{AircraftSpec: spec},
+			)
+		}
+
 		// Stable low-AoA level/orbit flight inside margin -> silent
 		telLevel := emptyTelemetry()
 		telLevel["valid"] = true
@@ -308,35 +353,38 @@ func TestConventionalFixedWing_StallJointConfirmationAndSensitivity(t *testing.T
 		ft.EnrichTelemetryWithContext(
 			telLevel,
 			map[string]any{"valid": true, "army": "air", "type": tc.id},
-			map[string]any{"valid": true, "IAS, km/h": tc.cruiseIasKmh, "AoA, deg": 5.0},
+			map[string]any{"valid": true, "IAS, km/h": tc.cruiseIasKmh, "AoA, deg": 5.0, "gear, %": 0.0},
 			SubModeAir,
-			"m_fw",
-			t0.Add(time.Duration(i*5)*time.Second),
+			"m_fw_"+tc.id,
+			baseT.Add(3*time.Second),
 			&FlightTerrainContext{AircraftSpec: spec},
 		)
 		if telLevel["stall_risk"] != false {
 			t.Fatalf("%s at stable %.0f km/h AoA 5 deg should not false-trigger stall", tc.id, tc.cruiseIasKmh)
 		}
 
-		// Genuine low-speed high-AoA stall approach -> triggers stall_risk
-		telStall := emptyTelemetry()
-		telStall["valid"] = true
-		telStall["vehicle_type"] = tc.id
-		telStall["aircraft_spec"] = spec
-		telStall["altitude_m"] = 1800.0
-		telStall["ias_kmh"] = tc.stallIasKmh
-		telStall["tas_kmh"] = tc.stallIasKmh + 20.0
-		telStall["climb_mps"] = -4.0
-		telStall["pitch_deg"] = 15.0
-		ft.EnrichTelemetryWithContext(
-			telStall,
-			map[string]any{"valid": true, "army": "air", "type": tc.id},
-			map[string]any{"valid": true, "IAS, km/h": tc.stallIasKmh, "AoA, deg": 15.0},
-			SubModeAir,
-			"m_fw",
-			t0.Add(time.Duration(i*5+2)*time.Second),
-			&FlightTerrainContext{AircraftSpec: spec},
-		)
+		// Genuine low-speed high-AoA stall approach sustained >= 0.6s -> triggers stall_risk
+		var telStall map[string]any
+		for _, dt := range []time.Duration{4 * time.Second, 4700 * time.Millisecond} {
+			telStall = emptyTelemetry()
+			telStall["valid"] = true
+			telStall["vehicle_type"] = tc.id
+			telStall["aircraft_spec"] = spec
+			telStall["altitude_m"] = 1800.0
+			telStall["ias_kmh"] = tc.stallIasKmh
+			telStall["tas_kmh"] = tc.stallIasKmh + 20.0
+			telStall["climb_mps"] = -4.0
+			telStall["pitch_deg"] = 15.0
+			ft.EnrichTelemetryWithContext(
+				telStall,
+				map[string]any{"valid": true, "army": "air", "type": tc.id},
+				map[string]any{"valid": true, "IAS, km/h": tc.stallIasKmh, "AoA, deg": 15.0, "gear, %": 0.0},
+				SubModeAir,
+				"m_fw_"+tc.id,
+				baseT.Add(dt),
+				&FlightTerrainContext{AircraftSpec: spec},
+			)
+		}
 		if telStall["stall_risk"] != true {
 			t.Fatalf("%s at %.0f km/h + 15 deg AoA expected stall_risk=true", tc.id, tc.stallIasKmh)
 		}
@@ -484,25 +532,48 @@ func TestUnknownFixedWing_LevelPoweredCruiseNoFalseStall(t *testing.T) {
 		}
 	}
 
-	// Genuine stall on same unknown fixed-wing: 115 km/h + AoA 14 deg + V/S -5 m/s -> triggers stall_risk
-	telStall := emptyTelemetry()
-	telStall["valid"] = true
-	telStall["vehicle_type"] = "custom_unknown_biplane"
-	telStall["altitude_m"] = 250.0
-	telStall["ias_kmh"] = 115.0
-	telStall["climb_mps"] = -5.0
-	telStall["throttle_pct"] = 30.0
-	telStall["mfuel_kg"] = 90.0
-	telStall["mfuel0_kg"] = 120.0
-	ft.EnrichTelemetryWithContext(
-		telStall,
-		map[string]any{"valid": true, "army": "air", "type": "custom_unknown_biplane"},
-		map[string]any{"valid": true, "IAS, km/h": 115.0, "AoA, deg": 14.0, "Mfuel, kg": 90.0, "Mfuel0, kg": 120.0},
-		SubModeAir,
-		"m_unk",
-		t0.Add(10*time.Second),
-		nil,
-	)
+	// Genuine stall on same unknown fixed-wing: arm airborne gate (>= 2.0s climbing +70m above spawn) then 115 km/h + AoA 14 deg + V/S -5 m/s >= 0.6s -> triggers stall_risk
+	for _, dt := range []time.Duration{5 * time.Second, 7200 * time.Millisecond} {
+		telArm := emptyTelemetry()
+		telArm["valid"] = true
+		telArm["vehicle_type"] = "custom_unknown_biplane"
+		telArm["altitude_m"] = 320.0
+		telArm["ias_kmh"] = 200.0
+		telArm["climb_mps"] = 1.0
+		telArm["throttle_pct"] = 85.0
+		telArm["mfuel_kg"] = 90.0
+		telArm["mfuel0_kg"] = 120.0
+		ft.EnrichTelemetryWithContext(
+			telArm,
+			map[string]any{"valid": true, "army": "air", "type": "custom_unknown_biplane"},
+			map[string]any{"valid": true, "IAS, km/h": 200.0, "AoA, deg": 4.0, "Mfuel, kg": 90.0, "Mfuel0, kg": 120.0, "gear, %": 0.0},
+			SubModeAir,
+			"m_unk",
+			t0.Add(dt),
+			nil,
+		)
+	}
+	var telStall map[string]any
+	for _, dt := range []time.Duration{10 * time.Second, 10700 * time.Millisecond} {
+		telStall = emptyTelemetry()
+		telStall["valid"] = true
+		telStall["vehicle_type"] = "custom_unknown_biplane"
+		telStall["altitude_m"] = 320.0
+		telStall["ias_kmh"] = 115.0
+		telStall["climb_mps"] = -5.0
+		telStall["throttle_pct"] = 30.0
+		telStall["mfuel_kg"] = 90.0
+		telStall["mfuel0_kg"] = 120.0
+		ft.EnrichTelemetryWithContext(
+			telStall,
+			map[string]any{"valid": true, "army": "air", "type": "custom_unknown_biplane"},
+			map[string]any{"valid": true, "IAS, km/h": 115.0, "AoA, deg": 14.0, "Mfuel, kg": 90.0, "Mfuel0, kg": 120.0, "gear, %": 0.0},
+			SubModeAir,
+			"m_unk",
+			t0.Add(dt),
+			nil,
+		)
+	}
 	if telStall["stall_risk"] != true {
 		t.Fatalf("expected genuine high-AoA stall on unknown fixed-wing to trigger stall_risk=true")
 	}
@@ -536,7 +607,33 @@ func TestFuelExhaustedFighter_NotMisclassifiedAsUAV(t *testing.T) {
 		t.Fatalf("fuel-exhausted F/A-18C must remain SubModeAir non-UAV, got sub=%s isUAV=%v kind=%q", sub, isUAV, kind)
 	}
 
-	ft.EnrichTelemetryWithContext(tel, ind, stData, sub, "m_dry", t0, &FlightTerrainContext{AircraftSpec: fa18})
+	// Arm airborne gate (>= 2.0s) at safe speed, then glide dry at 165 km/h >= 0.6s
+	for _, dt := range []time.Duration{0, 2200 * time.Millisecond} {
+		telArm := emptyTelemetry()
+		telArm["valid"] = true
+		telArm["vehicle_type"] = "fa_18c_late"
+		telArm["aircraft_spec"] = fa18
+		telArm["altitude_m"] = 800.0
+		telArm["ias_kmh"] = 450.0
+		telArm["climb_mps"] = -2.0
+		telArm["mfuel_kg"] = 0.0
+		telArm["mfuel0_kg"] = 4900.0
+		ft.EnrichTelemetryWithContext(telArm, ind, map[string]any{"valid": true, "IAS, km/h": 450.0, "AoA, deg": 5.0, "gear, %": 0.0}, sub, "m_dry", t0.Add(dt), &FlightTerrainContext{AircraftSpec: fa18})
+	}
+
+	for _, dt := range []time.Duration{3 * time.Second, 3700 * time.Millisecond} {
+		tel = emptyTelemetry()
+		tel["valid"] = true
+		tel["vehicle_type"] = "fa_18c_late"
+		tel["aircraft_spec"] = fa18
+		tel["altitude_m"] = 600.0
+		tel["ias_kmh"] = 165.0
+		tel["climb_mps"] = -8.0
+		tel["throttle_pct"] = 100.0
+		tel["mfuel_kg"] = 0.0
+		tel["mfuel0_kg"] = 4900.0
+		ft.EnrichTelemetryWithContext(tel, ind, stData, sub, "m_dry", t0.Add(dt), &FlightTerrainContext{AircraftSpec: fa18})
+	}
 	if tel["is_uav"] != false || tel["is_recon_uav"] != false {
 		t.Fatalf("expected is_uav=false for dry F/A-18C")
 	}
@@ -739,5 +836,61 @@ func TestIsAirOverlayContext(t *testing.T) {
 				t.Fatalf("IsAirOverlayContext(%s) = %v, want %v", tc.name, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestClassifyObjects_OwnYellowReconUAVNeverEnemy(t *testing.T) {
+	raw := []map[string]any{
+		// Ground player tank (RDF/LT) in yellow/gold player color
+		{"type": "ground_model", "icon": "Player", "color": "#FAC81E", "color[]": []any{250.0, 200.0, 30.0}, "x": 0.42, "y": 0.61},
+		// Own airborne recon UAV after switching back to tank: yellow color, reported as aircraft/Fighter or scout_uav
+		{"type": "aircraft", "icon": "Fighter", "color": "#FAC81E", "color[]": []any{250.0, 200.0, 30.0}, "x": 0.48, "y": 0.49, "dx": 0.6, "dy": -0.8},
+		{"type": "aircraft", "icon": "scout_uav", "color": "#FA9600", "color[]": []any{250.0, 150.0, 0.0}, "x": 0.50, "y": 0.47},
+		{"type": "aircraft", "icon": "uav", "color": "#FACC15", "color[]": []any{250.0, 204.0, 21.0}, "x": 0.51, "y": 0.46},
+		// Normal hostile red fixed-wing & helicopter & scouted enemy tank (must remain enemy)
+		{"type": "aircraft", "icon": "Fighter", "color": "#FA0C00", "color[]": []any{250.0, 12.0, 0.0}, "x": 0.72, "y": 0.25},
+		{"type": "helicopter", "icon": "Helicopter", "color": "#FF2020", "color[]": []any{255.0, 32.0, 32.0}, "x": 0.78, "y": 0.22},
+		{"type": "ground_model", "icon": "MediumTank", "color": "#FF2020", "blink": 1.0, "x": 0.64, "y": 0.35},
+		// Normal friendly blue fighter (must remain ally and NOT marked is_uav)
+		{"type": "aircraft", "icon": "Fighter", "color": "#174DFF", "color[]": []any{23.0, 77.0, 255.0}, "x": 0.22, "y": 0.75},
+	}
+
+	objs := classifyObjects(raw)
+	if len(objs) != len(raw) {
+		t.Fatalf("expected %d objects, got %d", len(raw), len(objs))
+	}
+
+	if objs[0]["role"] != "player" {
+		t.Fatalf("expected ground player role=player, got %v", objs[0]["role"])
+	}
+	for _, idx := range []int{1, 2, 3} {
+		o := objs[idx]
+		if o["role"] != "ally" {
+			t.Fatalf("own UAV idx=%d must be role=ally, got %v (%+v)", idx, o["role"], o)
+		}
+		if scouted, _ := o["scouted"].(bool); scouted {
+			t.Fatalf("own UAV idx=%d must not be scouted=true", idx)
+		}
+		if isUAV, _ := o["is_uav"].(bool); !isUAV {
+			t.Fatalf("own UAV idx=%d expected is_uav=true", idx)
+		}
+		if isRecon, _ := o["is_recon_uav"].(bool); !isRecon {
+			t.Fatalf("own UAV idx=%d expected is_recon_uav=true", idx)
+		}
+		if isOwn, _ := o["is_own_uav"].(bool); !isOwn {
+			t.Fatalf("own UAV idx=%d expected is_own_uav=true", idx)
+		}
+	}
+
+	for _, idx := range []int{4, 5, 6} {
+		if objs[idx]["role"] != "enemy" {
+			t.Fatalf("hostile unit idx=%d must remain role=enemy, got %v", idx, objs[idx]["role"])
+		}
+	}
+	if objs[7]["role"] != "ally" {
+		t.Fatalf("friendly blue fighter must remain role=ally, got %v", objs[7]["role"])
+	}
+	if isUAV, _ := objs[7]["is_uav"].(bool); isUAV {
+		t.Fatalf("friendly blue fighter must not be marked is_uav=true")
 	}
 }

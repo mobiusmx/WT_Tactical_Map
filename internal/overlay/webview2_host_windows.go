@@ -26,6 +26,7 @@ var (
 	procCoTaskMemAlloc    = ole32.NewProc("CoTaskMemAlloc")
 	procGetWindow         = user32.NewProc("GetWindow")
 	procDwmExtendFrame    = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
+	procDwmFlush          = dwmapi.NewProc("DwmFlush")
 	procGetStockObject    = gdi32.NewProc("GetStockObject")
 	procFillRect          = user32.NewProc("FillRect")
 	procGetClientRect     = user32.NewProc("GetClientRect")
@@ -72,8 +73,14 @@ type guid struct {
 var (
 	iidIUnknown                     = guid{0x00000000, 0x0000, 0x0000, [8]byte{0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}
 	iidICoreWebView2Controller2     = guid{0xc979903e, 0xd4ca, 0x4228, [8]byte{0x92, 0xeb, 0x47, 0xee, 0x3f, 0xa9, 0x6e, 0xab}}
+	iidICoreWebView2Controller3     = guid{0xf9614724, 0x5d2b, 0x41dc, [8]byte{0xae, 0xf7, 0x73, 0xd6, 0x2b, 0x51, 0x54, 0x3b}}
 	iidICoreWebView2EnvironmentOpts = guid{0x2fde08a8, 0x1e9a, 0x4766, [8]byte{0x8c, 0x05, 0x95, 0xa9, 0xce, 0xb9, 0xd1, 0xc5}}
 )
+
+// rawPtr converts a Win32/COM non-Go-heap address to unsafe.Pointer without triggering checkptr/go vet warnings.
+func rawPtr(p uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&p))
+}
 
 type envOptionsVtbl struct {
 	QueryInterface                         uintptr
@@ -122,7 +129,7 @@ func coTaskMemDupUTF16(s string) uintptr {
 	if mem == 0 {
 		return 0
 	}
-	dst := unsafe.Slice((*uint16)(unsafe.Pointer(mem)), len(u16))
+	dst := unsafe.Slice((*uint16)(rawPtr(mem)), len(u16))
 	copy(dst, u16)
 	return mem
 }
@@ -135,13 +142,13 @@ func getEnvOptionsVtbl() uintptr {
 					return eNoInterface
 				}
 				if riid != 0 {
-					g := *(*guid)(unsafe.Pointer(riid))
+					g := *(*guid)(rawPtr(riid))
 					if g == iidIUnknown || g == iidICoreWebView2EnvironmentOpts {
-						*(*uintptr)(unsafe.Pointer(ppv)) = this
+						*(*uintptr)(rawPtr(ppv)) = this
 						return sOK
 					}
 				}
-				*(*uintptr)(unsafe.Pointer(ppv)) = 0
+				*(*uintptr)(rawPtr(ppv)) = 0
 				return eNoInterface
 			}),
 			AddRef: syscall.NewCallback(func(this uintptr) uintptr { return 1 }),
@@ -150,31 +157,31 @@ func getEnvOptionsVtbl() uintptr {
 				if outPtr == 0 {
 					return 0x80004003
 				}
-				obj := (*envOptionsObj)(unsafe.Pointer(this))
+				obj := (*envOptionsObj)(rawPtr(this))
 				envOptsArgsMu.RLock()
 				args := envOptsArgs[obj.id]
 				envOptsArgsMu.RUnlock()
-				*(*uintptr)(unsafe.Pointer(outPtr)) = coTaskMemDupUTF16(args)
+				*(*uintptr)(rawPtr(outPtr)) = coTaskMemDupUTF16(args)
 				return sOK
 			}),
 			PutAdditionalBrowserArguments: syscall.NewCallback(func(this, val uintptr) uintptr { return sOK }),
 			GetLanguage: syscall.NewCallback(func(this, outPtr uintptr) uintptr {
 				if outPtr != 0 {
-					*(*uintptr)(unsafe.Pointer(outPtr)) = 0
+					*(*uintptr)(rawPtr(outPtr)) = 0
 				}
 				return sOK
 			}),
 			PutLanguage: syscall.NewCallback(func(this, val uintptr) uintptr { return sOK }),
 			GetTargetCompatibleBrowserVersion: syscall.NewCallback(func(this, outPtr uintptr) uintptr {
 				if outPtr != 0 {
-					*(*uintptr)(unsafe.Pointer(outPtr)) = 0
+					*(*uintptr)(rawPtr(outPtr)) = 0
 				}
 				return sOK
 			}),
 			PutTargetCompatibleBrowserVersion: syscall.NewCallback(func(this, val uintptr) uintptr { return sOK }),
 			GetAllowSingleSignOnUsingOSPrimaryAcct: syscall.NewCallback(func(this, outPtr uintptr) uintptr {
 				if outPtr != 0 {
-					*(*int32)(unsafe.Pointer(outPtr)) = 0
+					*(*int32)(rawPtr(outPtr)) = 0
 				}
 				return sOK
 			}),
@@ -195,7 +202,7 @@ func allocEnvOptions(args string) uintptr {
 	if ptr == 0 {
 		return 0
 	}
-	obj := (*envOptionsObj)(unsafe.Pointer(ptr))
+	obj := (*envOptionsObj)(rawPtr(ptr))
 	obj.vtbl = getEnvOptionsVtbl()
 	obj.id = id
 	return ptr
@@ -203,7 +210,7 @@ func allocEnvOptions(args string) uintptr {
 
 func freeEnvOptions(ptr uintptr) {
 	if ptr != 0 {
-		obj := (*envOptionsObj)(unsafe.Pointer(ptr))
+		obj := (*envOptionsObj)(rawPtr(ptr))
 		envOptsArgsMu.Lock()
 		delete(envOptsArgs, obj.id)
 		envOptsArgsMu.Unlock()
@@ -269,17 +276,17 @@ func getComHandlerVtbl() uintptr {
 					return eNoInterface
 				}
 				if this != 0 {
-					obj := (*comHandlerObj)(unsafe.Pointer(this))
+					obj := (*comHandlerObj)(rawPtr(this))
 					atomic.AddInt32(&obj.refCount, 1)
 				}
-				*(*uintptr)(unsafe.Pointer(ppv)) = this
+				*(*uintptr)(rawPtr(ppv)) = this
 				return sOK
 			}),
 			AddRef: syscall.NewCallback(func(this uintptr) uintptr {
 				if this == 0 {
 					return 0
 				}
-				obj := (*comHandlerObj)(unsafe.Pointer(this))
+				obj := (*comHandlerObj)(rawPtr(this))
 				return uintptr(atomic.AddInt32(&obj.refCount, 1))
 			}),
 			Release: syscall.NewCallback(func(this uintptr) uintptr {
@@ -292,7 +299,7 @@ func getComHandlerVtbl() uintptr {
 					comCbMu.Unlock()
 					return 0
 				}
-				obj := (*comHandlerObj)(unsafe.Pointer(this))
+				obj := (*comHandlerObj)(rawPtr(this))
 				n := atomic.AddInt32(&obj.refCount, -1)
 				if n <= 0 {
 					delete(comLiveObjs, this)
@@ -306,7 +313,7 @@ func getComHandlerVtbl() uintptr {
 			}),
 			Invoke: syscall.NewCallback(func(this, hr, iface uintptr) uintptr {
 				defer crashlog.Recover("overlay.comHandler.Invoke")
-				obj := (*comHandlerObj)(unsafe.Pointer(this))
+				obj := (*comHandlerObj)(rawPtr(this))
 				comCbMu.Lock()
 				fn := comCbMap[obj.id]
 				delete(comCbMap, obj.id)
@@ -335,7 +342,7 @@ func allocComHandler(fn func(hr uintptr, iface uintptr)) uintptr {
 		comCbMu.Unlock()
 		return 0
 	}
-	obj := (*comHandlerObj)(unsafe.Pointer(ptr))
+	obj := (*comHandlerObj)(rawPtr(ptr))
 	obj.vtbl = getComHandlerVtbl()
 	obj.id = id
 	obj.refCount = 1
@@ -357,7 +364,7 @@ func releaseComHandler(ptr uintptr) {
 		return
 	}
 	delete(comCbMap, id)
-	obj := (*comHandlerObj)(unsafe.Pointer(ptr))
+	obj := (*comHandlerObj)(rawPtr(ptr))
 	n := atomic.AddInt32(&obj.refCount, -1)
 	if n <= 0 {
 		delete(comLiveObjs, ptr)
@@ -372,8 +379,8 @@ func comCall(obj uintptr, slot int, args ...uintptr) uintptr {
 	if obj == 0 {
 		return 0x80004003 // E_POINTER
 	}
-	vtbl := *(*uintptr)(unsafe.Pointer(obj))
-	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(slot)*unsafe.Sizeof(uintptr(0))))
+	vtbl := *(*uintptr)(rawPtr(obj))
+	fn := *(*uintptr)(rawPtr(vtbl + uintptr(slot)*unsafe.Sizeof(uintptr(0))))
 	all := make([]uintptr, 0, len(args)+1)
 	all = append(all, obj)
 	all = append(all, args...)
@@ -504,6 +511,7 @@ type webview2Host struct {
 	hasDesired         bool
 	lastShown          bool
 	lastBounds         OverlayBounds
+	lastWindowDPI      uint32
 	hasAppliedExStyle  bool
 	lastAppliedExStyle uintptr
 	styleWriteCount    uint64
@@ -736,6 +744,15 @@ func (h *webview2Host) runLoop(targetURL, profileDir, dllPath string, bounds Ove
 				comCall(ctrl2, 27, 0)
 			}
 
+			var ctrl3 uintptr
+			_ = comCall(ctrlPtr, 0, uintptr(unsafe.Pointer(&iidICoreWebView2Controller3)), uintptr(unsafe.Pointer(&ctrl3)))
+			if ctrl3 != 0 {
+				// put_ShouldDetectMonitorScaleChanges(true) & put_BoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS = 0)
+				_ = comCall(ctrl3, 31, 1)
+				_ = comCall(ctrl3, 35, 0)
+				comRelease(ctrl3)
+			}
+
 			var wvPtr uintptr
 			_ = comCall(ctrlPtr, 25, uintptr(unsafe.Pointer(&wvPtr)))
 			if wvPtr != 0 {
@@ -834,6 +851,53 @@ func (h *webview2Host) cleanupComLocked() {
 	freeEnvOptions(eo)
 }
 
+func queryWindowDPI(hwnd uintptr) uint32 {
+	if hwnd != 0 && procGetDpiForWindow.Find() == nil {
+		if r, _, _ := procGetDpiForWindow.Call(hwnd); r >= 48 && r <= 384 {
+			return uint32(r)
+		}
+	}
+	return 0
+}
+
+func flushDWMCompositor() {
+	if procDwmFlush.Find() == nil {
+		_, _, _ = procDwmFlush.Call()
+	}
+}
+
+func (h *webview2Host) WindowDPI() (int, float64) {
+	h.mu.Lock()
+	hwnd := h.hwnd
+	h.mu.Unlock()
+	if dpi := queryWindowDPI(hwnd); dpi > 0 {
+		return int(dpi), float64(dpi) / 96.0
+	}
+	return 0, 0
+}
+
+func (h *webview2Host) WaitHidden(timeout time.Duration) bool {
+	h.mu.Lock()
+	hwnd := h.hwnd
+	h.mu.Unlock()
+	if hwnd == 0 {
+		return true
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		vis, _, _ := procIsWindowVisible.Call(hwnd)
+		if vis == 0 {
+			flushDWMCompositor()
+			return true
+		}
+		if time.Now().After(deadline) {
+			flushDWMCompositor()
+			return false
+		}
+		time.Sleep(8 * time.Millisecond)
+	}
+}
+
 func (h *webview2Host) applySync(hwnd uintptr) {
 	h.mu.Lock()
 	st := h.desired
@@ -841,6 +905,7 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 	closed := h.closed
 	prevShown := h.lastShown
 	prevBounds := h.lastBounds
+	prevDPI := h.lastWindowDPI
 	hasAppliedEx := h.hasAppliedExStyle
 	prevAppliedEx := h.lastAppliedExStyle
 	h.mu.Unlock()
@@ -850,11 +915,12 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 	}
 
 	if !st.shouldShow {
-		if prevShown || !hasAppliedEx {
+		if prevShown || !hasAppliedEx || isWindowVisible(hwnd) {
 			if ctrl != 0 {
 				comCall(ctrl, 4, 0) // put_IsVisible(false)
 			}
 			_, _, _ = procShowWindow.Call(hwnd, swHide)
+			flushDWMCompositor()
 			h.mu.Lock()
 			h.lastShown = false
 			h.hasAppliedExStyle = true
@@ -888,8 +954,10 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 	if b.Width < 320 || b.Height < 240 {
 		b = primaryMonitorBounds()
 	}
+	curDPI := queryWindowDPI(hwnd)
+	dpiChanged := curDPI != 0 && prevDPI != 0 && curDPI != prevDPI
 	boundsChanged := !prevShown || prevBounds != b
-	needPosCall := !prevShown || boundsChanged || exStyleChanged
+	needPosCall := !prevShown || boundsChanged || exStyleChanged || dpiChanged
 	if needPosCall {
 		flags := uintptr(0)
 		if !prevShown || exStyleChanged {
@@ -940,7 +1008,7 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 			_, _, _ = procShowWindow.Call(hwnd, swShow)
 		}
 	}
-	if ctrl != 0 && boundsChanged {
+	if ctrl != 0 && (boundsChanged || dpiChanged) {
 		var rc winRect
 		_, _, _ = procGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&rc)))
 		comCall(ctrl, 6, uintptr(unsafe.Pointer(&rc))) // put_Bounds(&rc)
@@ -950,6 +1018,9 @@ func (h *webview2Host) applySync(hwnd uintptr) {
 	h.mu.Lock()
 	h.lastShown = true
 	h.lastBounds = b
+	if curDPI != 0 {
+		h.lastWindowDPI = curDPI
+	}
 	h.hasAppliedExStyle = true
 	h.lastAppliedExStyle = targetExStyle
 	if exStyleChanged {
@@ -1044,7 +1115,7 @@ func (h *webview2Host) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 
 	case wmWindowPosChanged:
 		if lParam != 0 {
-			wp := (*winWindowPos)(unsafe.Pointer(lParam))
+			wp := (*winWindowPos)(rawPtr(lParam))
 			if (wp.Flags & (swpNoMove | swpNoSize)) == (swpNoMove | swpNoSize) {
 				break
 			}
@@ -1067,6 +1138,7 @@ func (h *webview2Host) handleMsg(hwnd uintptr, msg uint32, wParam, lParam uintpt
 		return 0
 
 	case wmDpiChanged:
+		h.refreshDpiBounds(hwnd)
 		_, _, _ = procPostMessageW.Call(hwnd, wmRefreshDpiBounds, 0, 0)
 		if h.mgr != nil {
 			h.mgr.ScheduleDisplayChange()

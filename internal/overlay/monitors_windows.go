@@ -22,6 +22,7 @@ var (
 	procEnumDisplayDevicesW = user32.NewProc("EnumDisplayDevicesW")
 	procEnumWindows         = user32.NewProc("EnumWindows")
 	procIsIconic            = user32.NewProc("IsIconic")
+	procGetDpiForSystem     = user32.NewProc("GetDpiForSystem")
 	procGetDpiForMonitor    = shcore.NewProc("GetDpiForMonitor")
 )
 
@@ -142,11 +143,17 @@ func enumerateMonitors() []MonitorDescriptor {
 
 	if len(list) == 0 {
 		pb := primaryMonitorBounds()
+		sysDPI := 96
+		if procGetDpiForSystem.Find() == nil {
+			if r, _, _ := procGetDpiForSystem.Call(); r >= 48 && r <= 384 {
+				sysDPI = int(r)
+			}
+		}
 		list = append(list, MonitorDescriptor{
 			ProfileKey:  BuildMonitorProfileKey("", "PRIMARY", pb.Width, pb.Height),
 			DeviceName:  "PRIMARY",
-			DPI:         96,
-			ScaleFactor: 1.0,
+			DPI:         sysDPI,
+			ScaleFactor: float64(sysDPI) / 96.0,
 			MonitorRect: ScreenRect{Left: int32(pb.X), Top: int32(pb.Y), Right: int32(pb.X + pb.Width), Bottom: int32(pb.Y + pb.Height)},
 			WorkRect:    ScreenRect{Left: int32(pb.X), Top: int32(pb.Y), Right: int32(pb.X + pb.Width), Bottom: int32(pb.Y + pb.Height)},
 			Width:       pb.Width,

@@ -36,14 +36,36 @@ type GameDirStatus struct {
 
 // SkinItem represents a single UserSkins directory in either UserSkins/ or mod_vault/skins/.
 type SkinItem struct {
-	Name       string `json:"name"`
-	Enabled    bool   `json:"enabled"`
-	FileCount  int    `json:"file_count"`
-	SizeBytes  int64  `json:"size_bytes"`
-	HasPreview bool   `json:"has_preview"`
-	PreviewURL string `json:"preview_url,omitempty"`
-	PreviewRel string `json:"-"`
-	ModTime    string `json:"mod_time"`
+	Name          string `json:"name"`
+	Enabled       bool   `json:"enabled"`
+	FileCount     int    `json:"file_count"`
+	SizeBytes     int64  `json:"size_bytes"`
+	HasPreview    bool   `json:"has_preview"`
+	PreviewURL    string `json:"preview_url,omitempty"`
+	PreviewRel    string `json:"-"`
+	GallerySource string `json:"gallery_source,omitempty"`
+	GalleryItemID string `json:"gallery_item_id,omitempty"`
+	ModTime       string `json:"mod_time"`
+}
+
+// GallerySourceMeta persists the origin gallery item identity inside an installed mod folder.
+type GallerySourceMeta struct {
+	Source      string `json:"source"`
+	ItemID      string `json:"item_id"`
+	Title       string `json:"title,omitempty"`
+	Category    string `json:"category,omitempty"`
+	PageURL     string `json:"page_url,omitempty"`
+	ThumbURL    string `json:"thumb_url,omitempty"`
+	InstalledAt string `json:"installed_at,omitempty"`
+}
+
+// InstalledGalleryRecord describes a locally present mod installed from an online gallery source.
+type InstalledGalleryRecord struct {
+	Source   string `json:"source"`
+	ItemID   string `json:"item_id"`
+	Category string `json:"category"`
+	Name     string `json:"name"`
+	State    string `json:"state"` // "installed" | "stashed"
 }
 
 // SightFileItem represents a single .blk sight file under a vehicle group.

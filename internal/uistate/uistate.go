@@ -71,10 +71,19 @@ type UIState struct {
 	PullupMarginSec            float64           `json:"pullup_margin_sec"`
 	FlightPhysicsMode          string            `json:"flight_physics_mode"`
 	StructuralWarnEnabled      bool              `json:"structural_warn_enabled"`
+	PullupCanopyEnabled        bool              `json:"pullup_canopy_enabled"`
 	BombingFuzeDelaySec        float64           `json:"bombing_fuze_delay_sec"`
 	BombingReleaseKey          string            `json:"bombing_release_key"`
 	BombingSeriesKey           string            `json:"bombing_series_key"`
 	GroundCompassMode          string            `json:"ground_compass_mode"`
+	ShowGroundRangeRings       bool              `json:"show_ground_range_rings"`
+	GroundRangeRing1M     int     `json:"ground_range_ring_1_m"`
+	GroundRangeRing2M     int     `json:"ground_range_ring_2_m"`
+	GroundRangeRing3M     int     `json:"ground_range_ring_3_m"`
+	GroundRangeRing1Color string  `json:"ground_range_ring_1_color"`
+	GroundRangeRing2Color string  `json:"ground_range_ring_2_color"`
+	GroundRangeRing3Color string  `json:"ground_range_ring_3_color"`
+	GroundRangeRingAlpha  float64 `json:"ground_range_ring_alpha"`
 	// [SLICE-3E: INTEL TRACKER]
 	IntelTrackerEnabled bool `json:"intel_tracker_enabled"`
 }
@@ -131,16 +140,25 @@ func DefaultUIState() UIState {
 		BombingManualTargetY:      nil,
 		BombingAudioEnabled:       true,
 		BombingReleaseDelaySec:    0.0,
-		BombingReleaseLeadMs:      180,
+		BombingReleaseLeadMs:      280,
 		BombingFollowInGameMarker: true,
 		PullupAlertMode:           "combat",
 		PullupMarginSec:           1.1,
 		FlightPhysicsMode:         "auto",
 		StructuralWarnEnabled:     true,
+		PullupCanopyEnabled:       true,
 		BombingFuzeDelaySec:       0.0,
 		BombingReleaseKey:         "Space",
 		BombingSeriesKey:          "",
 		GroundCompassMode:         "tape",
+		ShowGroundRangeRings:      true,
+		GroundRangeRing1M:     300,
+		GroundRangeRing2M:     600,
+		GroundRangeRing3M:     1000,
+		GroundRangeRing1Color: "#38bdf8",
+		GroundRangeRing2Color: "#e2e8f0",
+		GroundRangeRing3Color: "#fbbf24",
+		GroundRangeRingAlpha:  0.75,
 		// [SLICE-3E: INTEL TRACKER]
 		IntelTrackerEnabled: true,
 	}
@@ -227,6 +245,56 @@ func normalizeVehicleKey(raw string) string {
 		}
 	}
 	return strings.Trim(b.String(), "_")
+}
+
+func clampGroundRangeRingM(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 4000 {
+		return 4000
+	}
+	return v
+}
+
+func isValidHexColor(raw string) (string, bool) {
+	s := strings.TrimSpace(strings.ToLower(raw))
+	if !strings.HasPrefix(s, "#") {
+		return "", false
+	}
+	hexPart := s[1:]
+	if len(hexPart) != 3 && len(hexPart) != 6 {
+		return "", false
+	}
+	for i := 0; i < len(hexPart); i++ {
+		c := hexPart[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", false
+		}
+	}
+	if len(hexPart) == 3 {
+		return "#" + string([]byte{hexPart[0], hexPart[0], hexPart[1], hexPart[1], hexPart[2], hexPart[2]}), true
+	}
+	return "#" + hexPart, true
+}
+
+func normalizeHexColor(raw, fallback string) string {
+	if norm, ok := isValidHexColor(raw); ok {
+		return norm
+	}
+	return fallback
+}
+
+func clampGroundRangeRingAlpha(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0.75
+	}
+	if v < 0.15 {
+		v = 0.15
+	} else if v > 1.0 {
+		v = 1.0
+	}
+	return math.Round(v*100) / 100
 }
 
 func normalizeUIState(st *UIState) {
@@ -391,8 +459,8 @@ func normalizeUIState(st *UIState) {
 
 	if st.BombingReleaseLeadMs < 0 {
 		st.BombingReleaseLeadMs = 0
-	} else if st.BombingReleaseLeadMs > 500 {
-		st.BombingReleaseLeadMs = 500
+	} else if st.BombingReleaseLeadMs > 800 {
+		st.BombingReleaseLeadMs = 800
 	}
 	st.BombingReleaseLeadMs = int(math.Round(float64(st.BombingReleaseLeadMs)/10.0)) * 10
 
@@ -438,6 +506,17 @@ func normalizeUIState(st *UIState) {
 		st.GroundCompassMode = "compact_abs"
 	default:
 		st.GroundCompassMode = "tape"
+	}
+	st.GroundRangeRing1M = clampGroundRangeRingM(st.GroundRangeRing1M)
+	st.GroundRangeRing2M = clampGroundRangeRingM(st.GroundRangeRing2M)
+	st.GroundRangeRing3M = clampGroundRangeRingM(st.GroundRangeRing3M)
+	st.GroundRangeRing1Color = normalizeHexColor(st.GroundRangeRing1Color, "#38bdf8")
+	st.GroundRangeRing2Color = normalizeHexColor(st.GroundRangeRing2Color, "#e2e8f0")
+	st.GroundRangeRing3Color = normalizeHexColor(st.GroundRangeRing3Color, "#fbbf24")
+	if math.IsNaN(st.GroundRangeRingAlpha) || math.IsInf(st.GroundRangeRingAlpha, 0) || st.GroundRangeRingAlpha == 0 {
+		st.GroundRangeRingAlpha = 0.75
+	} else {
+		st.GroundRangeRingAlpha = clampGroundRangeRingAlpha(st.GroundRangeRingAlpha)
 	}
 }
 
@@ -717,8 +796,49 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 	applyBool("bombing_audio_enabled", &next.BombingAudioEnabled)
 	applyBool("bombing_follow_ingame_marker", &next.BombingFollowInGameMarker)
 	applyBool("structural_warn_enabled", &next.StructuralWarnEnabled)
+	applyBool("pullup_canopy_enabled", &next.PullupCanopyEnabled)
+	applyBool("show_ground_range_rings", &next.ShowGroundRangeRings)
 	// [SLICE-3E: INTEL TRACKER]
 	applyBool("intel_tracker_enabled", &next.IntelTrackerEnabled)
+
+	applyGroundRangeRing := func(key string, dst *int) {
+		if v, ok := patch[key]; ok {
+			if f, ok := asFloat(v); ok {
+				n := clampGroundRangeRingM(int(math.Round(f)))
+				if *dst != n {
+					*dst = n
+					changed = true
+				}
+			}
+		}
+	}
+	applyGroundRangeRing("ground_range_ring_1_m", &next.GroundRangeRing1M)
+	applyGroundRangeRing("ground_range_ring_2_m", &next.GroundRangeRing2M)
+	applyGroundRangeRing("ground_range_ring_3_m", &next.GroundRangeRing3M)
+
+	applyGroundRangeRingColor := func(key string, dst *string) {
+		if v, ok := patch[key]; ok {
+			if str, okS := asString(v); okS {
+				if norm, valid := isValidHexColor(str); valid && *dst != norm {
+					*dst = norm
+					changed = true
+				}
+			}
+		}
+	}
+	applyGroundRangeRingColor("ground_range_ring_1_color", &next.GroundRangeRing1Color)
+	applyGroundRangeRingColor("ground_range_ring_2_color", &next.GroundRangeRing2Color)
+	applyGroundRangeRingColor("ground_range_ring_3_color", &next.GroundRangeRing3Color)
+
+	if v, ok := patch["ground_range_ring_alpha"]; ok {
+		if f, okF := asFloat(v); okF {
+			clamped := clampGroundRangeRingAlpha(f)
+			if math.Abs(next.GroundRangeRingAlpha-clamped) > 1e-6 {
+				next.GroundRangeRingAlpha = clamped
+				changed = true
+			}
+		}
+	}
 
 	if v, ok := patch["bombing_release_delay_sec"]; ok {
 		if f, ok := asFloat(v); ok {
@@ -739,8 +859,8 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 		if f, ok := asFloat(v); ok {
 			if f < 0 {
 				f = 0
-			} else if f > 500 {
-				f = 500
+			} else if f > 800 {
+				f = 800
 			}
 			n := int(math.Round(f/10.0)) * 10
 			if next.BombingReleaseLeadMs != n {

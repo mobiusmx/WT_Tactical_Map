@@ -102,6 +102,8 @@ type EndedMatchSnapshot struct {
 	MapSignature string   `json:"map_signature,omitempty"`
 	SelfDeaths   int      `json:"self_deaths"`
 	HudKills     int      `json:"hud_kills"`
+	HudHitsTaken int      `json:"hud_hits_taken,omitempty"`
+	HudHitsDealt int      `json:"hud_hits_dealt,omitempty"`
 	HudResult    string   `json:"hud_result,omitempty"`
 	SubModesUsed []string `json:"sub_modes_used,omitempty"`
 	EndReason    string   `json:"end_reason"`
@@ -147,8 +149,10 @@ var (
 		"your vehicle has been destroyed", "your crew was knocked out",
 		"you were killed by", "you were destroyed by",
 	}
-	cnPlayerKillPatterns = []string{"你击毁了", "你摧毁了", "你击落了", "击毁了"}
+	cnPlayerKillPatterns = []string{"你击毁了", "你摧毁了", "你击落了", "你击沉了", "你烧毁了", "你炸毁了"}
 	enPlayerKillPatterns = []string{"you destroyed", "you shot down"}
+	cnDamageHitPatterns  = []string{"严重损伤", "致命伤害", "严重击伤", "严重受损", "击伤", "重创", "引燃", "点燃", "受损", "起火"}
+	enDamageHitPatterns  = []string{"severely damaged", "critically damaged", "set afire", "damaged"}
 	cnVictoryPatterns    = []string{"任务完成", "战斗胜利", "我方胜利"}
 	enVictoryPatterns    = []string{"mission accomplished", "victory"}
 	cnDefeatPatterns     = []string{"任务失败", "战斗失败", "我方失败"}
@@ -757,6 +761,8 @@ type MatchLifecycleFSM struct {
 	LastSelfDeathAt           time.Time
 	HudDeathPendingSpawnReset bool
 	HudKills                  int
+	HudHitsTaken              int
+	HudHitsDealt              int
 	HudResult                 string
 	RecentAllyDeaths          []AllyDeathHudEvent
 	EndedSnapshot             *EndedMatchSnapshot
@@ -853,6 +859,8 @@ func (f *MatchLifecycleFSM) startNewMatch(in LifecycleInput, now time.Time) {
 	f.LastSelfDeathAt = time.Time{}
 	f.HudDeathPendingSpawnReset = false
 	f.HudKills = 0
+	f.HudHitsTaken = 0
+	f.HudHitsDealt = 0
 	f.HudResult = ""
 	f.RecentAllyDeaths = nil
 
@@ -895,6 +903,8 @@ func (f *MatchLifecycleFSM) finalizeMatch(reason string, now time.Time) {
 		MapSignature: f.LockedBaseMap,
 		SelfDeaths:   f.SelfDeaths,
 		HudKills:     f.HudKills,
+		HudHitsTaken: f.HudHitsTaken,
+		HudHitsDealt: f.HudHitsDealt,
 		HudResult:    f.HudResult,
 		SubModesUsed: modes,
 		EndReason:    reason,
@@ -1080,6 +1090,36 @@ func (f *MatchLifecycleFSM) processHudMsgs(resp *HudMsgResponse, configuredOwner
 			if isPlayerKill {
 				f.HudKills++
 				continue
+			}
+
+			if matchesAny(low, cnDamageHitPatterns) || matchesAny(low, enDamageHitPatterns) {
+				isSelfHitTaken := strings.Contains(low, "你被") || strings.Contains(low, "你的") ||
+					strings.Contains(low, "击伤了 你") || strings.Contains(low, "击伤了你") ||
+					strings.Contains(low, "重创了 你") || strings.Contains(low, "重创了你") ||
+					strings.Contains(low, "引燃了 你") || strings.Contains(low, "点燃了 你") ||
+					strings.Contains(low, "you were ") || strings.Contains(low, "your ")
+				if !isSelfHitTaken && owner != "" {
+					ownerLow := strings.ToLower(owner)
+					if item.Enemy && strings.Contains(low, ownerLow) && !strings.HasPrefix(low, ownerLow+" ") {
+						isSelfHitTaken = true
+					}
+				}
+				if isSelfHitTaken {
+					f.HudHitsTaken++
+					continue
+				}
+				isSelfHitDealt := (strings.HasPrefix(low, "你") && !strings.HasPrefix(low, "你被") && !strings.HasPrefix(low, "你的")) ||
+					(strings.HasPrefix(low, "you ") && !strings.HasPrefix(low, "you were ") && !strings.HasPrefix(low, "your "))
+				if !isSelfHitDealt && !item.Enemy && owner != "" {
+					ownerLow := strings.ToLower(owner)
+					if strings.HasPrefix(low, ownerLow) {
+						isSelfHitDealt = true
+					}
+				}
+				if isSelfHitDealt {
+					f.HudHitsDealt++
+					continue
+				}
 			}
 
 			// Pipeline B: Friendly casualty / crash event for ±2.5s cross-validation
@@ -1505,6 +1545,8 @@ func (f *MatchLifecycleFSM) Snapshot(now time.Time) map[string]any {
 		"self_deaths":         f.SelfDeaths,
 		"death_events":        f.DeathEvents,
 		"hud_kills":           f.HudKills,
+		"hud_hits_taken":      f.HudHitsTaken,
+		"hud_hits_dealt":      f.HudHitsDealt,
 		"hud_result":          f.HudResult,
 		"ended_match":         f.EndedSnapshot,
 	}

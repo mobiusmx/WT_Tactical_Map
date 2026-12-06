@@ -10,15 +10,16 @@ import (
 )
 
 const (
-	disappearBufferTTL  = 6 * time.Second
+	disappearBufferTTL  = 8 * time.Second
 	spottedCacheTTL     = 3 * time.Second
 	matchWindowBefore   = 2500 * time.Millisecond
 	matchWindowAfter    = 1500 * time.Millisecond
 	defaultMapWidthM    = 2048.0
 	defaultMinSeenFrame = 3
 	defaultMissedThresh = 3
-	maxPendingEvents    = 20
+	maxPendingEvents    = 80
 	maxDiagSamples      = 15
+	maxRecentLogs       = 120
 )
 
 type trackedAlly struct {
@@ -46,6 +47,7 @@ type disappearedAlly struct {
 }
 
 type pendingEnemyKill struct {
+	hudID         int
 	enemyID       string
 	victimName    string
 	victimVehicle string
@@ -100,8 +102,10 @@ type Tracker struct {
 	// Lightweight diagnostics (in-memory only)
 	rawDmgReceived    int
 	parsedEvents      int
+	anchoredKills     int
 	unparsedSamples   []string
 	unresolvedSamples []string
+	recentLogs        []IntelLogEntry
 
 	// Optional mock state metadata (for offline visual demo only)
 	mockActive   bool
@@ -178,8 +182,10 @@ func (t *Tracker) resetLocked(newMatchID string) {
 	t.enemies = make(map[string]*EnemyRecord)
 	t.rawDmgReceived = 0
 	t.parsedEvents = 0
+	t.anchoredKills = 0
 	t.unparsedSamples = nil
 	t.unresolvedSamples = nil
+	t.recentLogs = nil
 	t.version++
 }
 
@@ -577,11 +583,12 @@ func (t *Tracker) Step(in FrameInput) {
 		}
 	}
 
-	// 3. Resolve any pending kills waiting for delayed map_obj disappearance (up to t + 1.5s)
+	// 3. Resolve any pending kills waiting for delayed map_obj disappearance (up to t + 3.5s)
 	if len(t.pendingKills) > 0 {
 		var remPending []pendingEnemyKill
 		for _, pk := range t.pendingKills {
 			if now.Sub(pk.killTime) > matchWindowAfter {
+				t.updateLogCoordLocked(pk.hudID, "missed", nil, nil)
 				continue
 			}
 			if t.tryResolveKillNodeLocked(pk, now) {
@@ -604,13 +611,29 @@ func (t *Tracker) Step(in FrameInput) {
 		t.rawDmgReceived++
 
 		ev := ParseHudDamage(item, in.ConfiguredOwner, t.airLookup)
+		logEntry := IntelLogEntry{
+			HudID:         item.ID,
+			TimeMs:        now.UnixMilli(),
+			RawMsg:        strings.TrimSpace(item.Msg),
+			Action:        string(ev.Action),
+			KillerName:    ev.KillerName,
+			KillerVehicle: ev.KillerVehicle,
+			Weapon:        ev.Weapon,
+			VictimName:    ev.VictimName,
+			VictimVehicle: ev.VictimVehicle,
+			FactionStatus: "pending",
+			CoordStatus:   "na",
+		}
 		if ev.Action == ActionUnknown {
+			logEntry.FactionStatus = "unparsed"
+			t.appendRecentLogLocked(logEntry)
 			pushSampleRing(&t.unparsedSamples, item.Msg)
 			continue
 		}
+		t.appendRecentLogLocked(logEntry)
 		t.parsedEvents++
 
-		if t.processParsedEventZeroPriorLocked(ev, now, selfDeathTriggered, hudKillTriggered) {
+		if t.processParsedEventZeroPriorLocked(ev, now, &selfDeathTriggered, &hudKillTriggered) {
 			changed = true
 		}
 	}
@@ -673,9 +696,10 @@ func inferVictimType(ev ParsedHudEvent) string {
 // inferPolarityLocked attempts to resolve an event's faction polarity using:
 // 1) Explicit hudmsg hints (you/enemy=true)
 // 2) Known faction graph (knownFriendlies / knownEnemies)
-// 3) Seed anchor #1: local player death or hud kill
-// 4) Seed anchor #2: matching friendly blue-dot disappearance in [t-2.5s, t+1.5s]
-func (t *Tracker) inferPolarityLocked(ev ParsedHudEvent, eventTime time.Time, selfDeathTriggered, hudKillTriggered bool) (ParsedEventKind, bool) {
+// 3) Seed anchor #1: local player death
+// 4) Seed anchor #2: matching friendly blue-dot disappearance in [t-4.5s, t+3.5s]
+// 5) Seed anchor #3: local hud kill (when no friendly disappearance conflicts)
+func (t *Tracker) inferPolarityLocked(ev ParsedHudEvent, eventTime time.Time, selfDeathTriggered, hudKillTriggered *bool) (ParsedEventKind, bool) {
 	kKey := normPlayerKey(ev.KillerName)
 	vKey := normPlayerKey(ev.VictimName)
 
@@ -738,22 +762,29 @@ func (t *Tracker) inferPolarityLocked(ev ParsedHudEvent, eventTime time.Time, se
 			return EventAllyDamageEnemy, true
 		}
 
-		// 3. Seed anchor #1: local player death or hud kill
+		// 3. Seed anchor #1: local player death
 		if ev.Action == ActionKill {
-			if selfDeathTriggered || t.hasRecentPlayerDisappearLocked(eventTime) {
+			sd := selfDeathTriggered != nil && *selfDeathTriggered
+			if sd || t.hasRecentPlayerDisappearLocked(eventTime) {
+				if selfDeathTriggered != nil {
+					*selfDeathTriggered = false
+				}
 				t.markFriendlyEnemyPairLocked(ev.VictimName, ev.KillerName)
 				return EventEnemyKillAlly, true
 			}
-			if hudKillTriggered {
-				t.markFriendlyEnemyPairLocked(ev.KillerName, ev.VictimName)
-				return EventAllyKillEnemy, true
-			}
 
-			// 4. Seed anchor #2: friendly blue dot disappeared in [t - 2.5s, t + 1.5s]
+			// 4. Seed anchor #2: friendly blue dot disappeared in [t - 4.5s, t + 3.5s]
 			vType := inferVictimType(ev)
 			if len(t.findDisappearCandidatesLocked(eventTime, vType)) > 0 {
 				t.markFriendlyEnemyPairLocked(ev.VictimName, ev.KillerName)
 				return EventEnemyKillAlly, true
+			}
+
+			// 5. Seed anchor #3: local hud kill (only when no friendly blue dot disappearance matched)
+			if hudKillTriggered != nil && *hudKillTriggered {
+				*hudKillTriggered = false
+				t.markFriendlyEnemyPairLocked(ev.KillerName, ev.VictimName)
+				return EventAllyKillEnemy, true
 			}
 		}
 	}
@@ -768,7 +799,7 @@ func (t *Tracker) resolvePendingWithNewDisappearLocked(now time.Time) bool {
 		if pe.ev.Action != ActionKill {
 			continue
 		}
-		// Only seed via blue-dot disappearance if within the [t - 2.5s, t + 1.5s] window
+		// Only seed via blue-dot disappearance if within the [t - 4.5s, t + 3.5s] window
 		if now.Sub(pe.eventTime) > matchWindowAfter {
 			continue
 		}
@@ -776,6 +807,7 @@ func (t *Tracker) resolvePendingWithNewDisappearLocked(now time.Time) bool {
 			t.markFriendlyEnemyPairLocked(pe.ev.VictimName, pe.ev.KillerName)
 			t.pendingEvents = append(t.pendingEvents[:i], t.pendingEvents[i+1:]...)
 			i--
+			t.updateLogFactionLocked(pe.ev.HudID, pe.ev.RawMsg, string(EventEnemyKillAlly))
 			evCopy := pe.ev
 			evCopy.Kind = EventEnemyKillAlly
 			if t.applyResolvedEventLocked(evCopy, pe.eventTime) {
@@ -784,7 +816,6 @@ func (t *Tracker) resolvePendingWithNewDisappearLocked(now time.Time) bool {
 			if t.backfillPendingEventsLocked() {
 				anyResolved = true
 			}
-			break
 		}
 	}
 	return anyResolved
@@ -796,18 +827,21 @@ func (t *Tracker) backfillPendingEventsLocked() bool {
 		progressed := false
 		var remaining []pendingFactionEvent
 		for _, pe := range t.pendingEvents {
-			kind, resolved := t.inferPolarityLocked(pe.ev, pe.eventTime, false, false)
+			kind, resolved := t.inferPolarityLocked(pe.ev, pe.eventTime, nil, nil)
 			if !resolved {
 				remaining = append(remaining, pe)
 				continue
 			}
 			progressed = true
-			if kind != EventUnknown {
-				evCopy := pe.ev
-				evCopy.Kind = kind
-				if t.applyResolvedEventLocked(evCopy, pe.eventTime) {
-					anyChanged = true
-				}
+			if kind == EventUnknown {
+				t.updateLogFactionLocked(pe.ev.HudID, pe.ev.RawMsg, "teamkill")
+				continue
+			}
+			t.updateLogFactionLocked(pe.ev.HudID, pe.ev.RawMsg, string(kind))
+			evCopy := pe.ev
+			evCopy.Kind = kind
+			if t.applyResolvedEventLocked(evCopy, pe.eventTime) {
+				anyChanged = true
 			}
 		}
 		t.pendingEvents = remaining
@@ -818,7 +852,7 @@ func (t *Tracker) backfillPendingEventsLocked() bool {
 	return anyChanged
 }
 
-func (t *Tracker) processParsedEventZeroPriorLocked(ev ParsedHudEvent, eventTime time.Time, selfDeathTriggered, hudKillTriggered bool) bool {
+func (t *Tracker) processParsedEventZeroPriorLocked(ev ParsedHudEvent, eventTime time.Time, selfDeathTriggered, hudKillTriggered *bool) bool {
 	kind, resolved := t.inferPolarityLocked(ev, eventTime, selfDeathTriggered, hudKillTriggered)
 	if !resolved {
 		t.pendingEvents = append(t.pendingEvents, pendingFactionEvent{
@@ -831,6 +865,12 @@ func (t *Tracker) processParsedEventZeroPriorLocked(ev ParsedHudEvent, eventTime
 		}
 		pushSampleRing(&t.unresolvedSamples, ev.RawMsg)
 		return false
+	}
+
+	if kind == EventUnknown {
+		t.updateLogFactionLocked(ev.HudID, ev.RawMsg, "teamkill")
+	} else {
+		t.updateLogFactionLocked(ev.HudID, ev.RawMsg, string(kind))
 	}
 
 	// Strictly backfill earlier pending events BEFORE applying the current event
@@ -1024,6 +1064,9 @@ func (t *Tracker) tryResolveKillNodeLocked(pk pendingEnemyKill, now time.Time) b
 		node.Y = d.y
 		node.Confidence = "high"
 		t.convergeLowConfidenceNodesLocked(rec, node.X, node.Y)
+		t.anchoredKills++
+		nx, ny := node.X, node.Y
+		t.updateLogCoordLocked(pk.hudID, "anchored_high", &nx, &ny)
 	} else {
 		var sx, sy float64
 		pts := make([][2]float64, 0, len(cands))
@@ -1037,6 +1080,9 @@ func (t *Tracker) tryResolveKillNodeLocked(pk pendingEnemyKill, now time.Time) b
 		node.Y = sy / float64(len(cands))
 		node.Confidence = "low"
 		node.Candidates = pts
+		t.anchoredKills++
+		nx, ny := node.X, node.Y
+		t.updateLogCoordLocked(pk.hudID, "anchored_low", &nx, &ny)
 	}
 
 	rec.KillChain = append(rec.KillChain, node)
@@ -1068,6 +1114,7 @@ func (t *Tracker) applyResolvedEventLocked(ev ParsedHudEvent, eventTime time.Tim
 		}
 
 		pk := pendingEnemyKill{
+			hudID:         ev.HudID,
 			enemyID:       rec.ID,
 			victimName:    ev.VictimName,
 			victimVehicle: victimVeh,
@@ -1075,6 +1122,7 @@ func (t *Tracker) applyResolvedEventLocked(ev ParsedHudEvent, eventTime time.Tim
 			killTime:      eventTime,
 		}
 		if !t.tryResolveKillNodeLocked(pk, eventTime) {
+			t.updateLogCoordLocked(ev.HudID, "waiting", nil, nil)
 			t.pendingKills = append(t.pendingKills, pk)
 		}
 		return true
@@ -1141,6 +1189,43 @@ func enemyPriorityRank(r EnemyRecord) int {
 	return 3
 }
 
+func (t *Tracker) appendRecentLogLocked(entry IntelLogEntry) {
+	t.recentLogs = append(t.recentLogs, entry)
+	if len(t.recentLogs) > maxRecentLogs {
+		t.recentLogs = t.recentLogs[len(t.recentLogs)-maxRecentLogs:]
+	}
+}
+
+func (t *Tracker) updateLogFactionLocked(hudID int, rawMsg string, factionStatus string) {
+	for i := len(t.recentLogs) - 1; i >= 0; i-- {
+		if (hudID > 0 && t.recentLogs[i].HudID == hudID) ||
+			(hudID == 0 && t.recentLogs[i].RawMsg == rawMsg) {
+			t.recentLogs[i].FactionStatus = factionStatus
+			return
+		}
+	}
+}
+
+func (t *Tracker) updateLogCoordLocked(hudID int, coordStatus string, x, y *float64) {
+	if hudID <= 0 {
+		return
+	}
+	for i := len(t.recentLogs) - 1; i >= 0; i-- {
+		if t.recentLogs[i].HudID == hudID {
+			t.recentLogs[i].CoordStatus = coordStatus
+			if x != nil && y != nil {
+				xv, yv := *x, *y
+				t.recentLogs[i].CoordX = &xv
+				t.recentLogs[i].CoordY = &yv
+			} else {
+				t.recentLogs[i].CoordX = nil
+				t.recentLogs[i].CoordY = nil
+			}
+			return
+		}
+	}
+}
+
 // Diagnostics returns lightweight in-memory diagnostics for /api/debug/intel_diag.
 func (t *Tracker) Diagnostics() IntelDiagnostics {
 	t.mu.Lock()
@@ -1154,6 +1239,8 @@ func (t *Tracker) Diagnostics() IntelDiagnostics {
 	if unresolved == nil {
 		unresolved = []string{}
 	}
+	logs := make([]IntelLogEntry, len(t.recentLogs))
+	copy(logs, t.recentLogs)
 
 	return IntelDiagnostics{
 		Enabled:                  t.enabled,
@@ -1161,8 +1248,10 @@ func (t *Tracker) Diagnostics() IntelDiagnostics {
 		InMatch:                  t.inMatch,
 		RawDmgReceived:           t.rawDmgReceived,
 		ParsedEvents:             t.parsedEvents,
+		AnchoredKillsCount:       t.anchoredKills,
 		UnparsedSamples:          unparsed,
 		UnresolvedFactionSamples: unresolved,
+		RecentLogs:               logs,
 		KnownFriendliesCount:     len(t.knownFriendlies),
 		KnownEnemiesCount:        len(t.knownEnemies),
 		PendingEventsCount:       len(t.pendingEvents),

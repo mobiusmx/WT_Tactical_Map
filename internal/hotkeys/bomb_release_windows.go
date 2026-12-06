@@ -5,6 +5,7 @@ package hotkeys
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -156,7 +157,10 @@ func StartBombReleaseListener(cfg BombReleaseListenerConfig) func() {
 		}
 	}()
 
+	var stopOnce sync.Once
 	return func() {
-		close(stopCh)
+		stopOnce.Do(func() {
+			close(stopCh)
+		})
 	}
 }

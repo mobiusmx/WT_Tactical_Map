@@ -33,6 +33,7 @@ import (
 	"wt-tactical-map/internal/intel"
 	"wt-tactical-map/internal/mock"
 	"wt-tactical-map/internal/modmgr"
+	"wt-tactical-map/internal/modmgr/gallery"
 	"wt-tactical-map/internal/netprobe"
 	"wt-tactical-map/internal/offlinedata"
 	"wt-tactical-map/internal/overlay"
@@ -89,6 +90,7 @@ type serverCtx struct {
 	intelTracker *intel.Tracker
 	intelMock    *intel.MockRunner
 	modMgr       *modmgr.Manager
+	gallerySvc   *gallery.Service
 	devMode      bool
 	baseDir      string
 	httpClient   *http.Client
@@ -961,12 +963,17 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			st := s.wtClient.GetState()
+			stats := s.offlineData.Stats()
 			writeJSON(w, r, http.StatusOK, map[string]any{
-				"loaded":            true,
-				"stats":             s.offlineData.Stats(),
-				"active_terrain_id": s.offlineData.ActiveTerrainLevelID(),
-				"hmap_loaded":       s.offlineData.HasActiveTerrain(),
-				"terrain_map":       st["terrain_map"],
+				"loaded":             true,
+				"stats":              stats,
+				"active_terrain_id":  s.offlineData.ActiveTerrainLevelID(),
+				"hmap_loaded":        s.offlineData.HasActiveTerrain(),
+				"canopy_loaded":      s.offlineData.HasActiveCanopy(),
+				"canopy_maps_count":  stats.CanopyIndex.Count,
+				"canopy_forest_maps": stats.CanopyForestMaps,
+				"terrain_maps_count": stats.TerrainIndex.Count,
+				"terrain_map":        st["terrain_map"],
 			})
 			return
 
@@ -1712,6 +1719,9 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				s.overlayMgr.DismissFullscreenWarning()
 			case "check_fullscreen":
 				s.overlayMgr.CheckFullscreenNow()
+			case "set_dock_mode":
+				mode, _ := body["mode"].(string)
+				s.overlayMgr.SetActiveDockMode(mode)
 			case "set_air_manual_bg_opacity":
 				if raw, hasVal := body["value"]; hasVal && raw != nil {
 					if fv, okF := raw.(float64); okF && fv == fv && fv > -1e9 && fv < 1e9 {
@@ -1776,11 +1786,13 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "Overlay manager unavailable"})
 				return
 			}
-			match, err := s.overlayMgr.AutoAlign(true)
+			dockMode, _ := body["dock_mode"].(string)
+			match, err := s.overlayMgr.AutoAlignForMode(true, dockMode)
 			if err != nil {
 				writeJSON(w, r, http.StatusBadRequest, map[string]any{
 					"ok":      false,
 					"error":   err.Error(),
+					"match":   match,
 					"overlay": s.overlayMgr.Snapshot(),
 				})
 				return
@@ -2098,9 +2110,9 @@ func resolveAirEnvelopeWithOffline(
 			baseEnv.AvailableMissiles = availMissiles
 		}
 		if spec, ok := offlineData.LookupAircraft(model); ok && spec != nil {
-			if spec.NameZh != "" {
+			if !airloadout.IsPlaceholderDisplayName(spec.NameZh) {
 				baseEnv.DisplayName = spec.NameZh
-			} else if spec.NameEn != "" {
+			} else if !airloadout.IsPlaceholderDisplayName(spec.NameEn) {
 				baseEnv.DisplayName = spec.NameEn
 			}
 		}
@@ -2267,6 +2279,7 @@ func resolveBaseDir() string {
 }
 
 func main() {
+	overlay.EnsureProcessDPIAwareness()
 	baseDir := resolveBaseDir()
 	if _, crashErr := crashlog.Init(baseDir); crashErr != nil {
 		fmt.Fprintf(os.Stderr, "[WT Tactical Map] 初始化崩溃日志失败: %v\n", crashErr)
@@ -2341,6 +2354,44 @@ func main() {
 			}
 		}
 		imgBytes, _ := client.GetMapImage()
+		var gridStepX, gridStepY, worldSpanX, worldSpanY float64
+		if mi, ok := st["map_info"].(map[string]any); ok && mi != nil {
+			parsePair := func(raw any) (float64, float64, bool) {
+				switch arr := raw.(type) {
+				case []any:
+					if len(arr) >= 2 {
+						x, ok1 := arr[0].(float64)
+						y, ok2 := arr[1].(float64)
+						if ok1 && ok2 {
+							return x, y, true
+						}
+					}
+				case []float64:
+					if len(arr) >= 2 {
+						return arr[0], arr[1], true
+					}
+				}
+				return 0, 0, false
+			}
+			if gx, gy, okG := parsePair(mi["grid_steps"]); okG {
+				gridStepX = gx
+				gridStepY = gy
+			}
+			if minX, minY, okMin := parsePair(mi["map_min"]); okMin {
+				if maxX, maxY, okMax := parsePair(mi["map_max"]); okMax {
+					if spanX := maxX - minX; spanX < 0 {
+						worldSpanX = -spanX
+					} else {
+						worldSpanX = spanX
+					}
+					if spanY := maxY - minY; spanY < 0 {
+						worldSpanY = -spanY
+					} else {
+						worldSpanY = spanY
+					}
+				}
+			}
+		}
 		return overlay.MatchAlignContext{
 			InMatch:       inMatch,
 			IsGroundScale: isGround,
@@ -2348,6 +2399,10 @@ func main() {
 			MapGeneration: mapGen,
 			PlayerAlive:   playerAlive,
 			MapImageBytes: imgBytes,
+			GridStepX:     gridStepX,
+			GridStepY:     gridStepY,
+			WorldSpanX:    worldSpanX,
+			WorldSpanY:    worldSpanY,
 		}
 	})
 	overlayMgr.SetOnChange(func() {
@@ -2384,6 +2439,7 @@ func main() {
 		}
 		client.NotifyExtraStateChanged()
 	})
+	gallerySvc := gallery.NewService(baseDir, offlineData)
 	// [SLICE-3E: INTEL TRACKER]
 	intelTracker := intel.NewTracker(func(veh string) (bool, bool) {
 		if offlineData == nil {
@@ -2471,6 +2527,7 @@ func main() {
 			PullupMarginSec:       snap.PullupMarginSec,
 			PhysicsMode:           snap.FlightPhysicsMode,
 			StructuralWarnEnabled: snap.StructuralWarnEnabled,
+			PullupCanopyDisabled:  !snap.PullupCanopyEnabled,
 		}
 	})
 
@@ -2516,6 +2573,7 @@ func main() {
 		intelTracker: intelTracker,
 		intelMock:    intelMock,
 		modMgr:       modMgr,
+		gallerySvc:   gallerySvc,
 		devMode:      *devFlag,
 		baseDir:      baseDir,
 		httpClient: &http.Client{
@@ -2580,7 +2638,7 @@ func main() {
 	if *mockFlag {
 		modeLabel = "MOCK 演示模式"
 	}
-	fmt.Printf("[战雷战术面板 v2.1] 服务已启动: 监听 %s | %s\n", net.JoinHostPort(*hostFlag, strconv.Itoa(actualPort)), modeLabel)
+	fmt.Printf("[战雷战术面板 v3.0] 服务已启动: 监听 %s | %s\n", net.JoinHostPort(*hostFlag, strconv.Itoa(actualPort)), modeLabel)
 	fmt.Println("")
 	fmt.Println("==================================================================")
 	fmt.Printf("[战雷战术面板] 本机访问:        http://127.0.0.1:%d\n", actualPort)

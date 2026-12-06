@@ -214,3 +214,15 @@ func TestPresetBombFieldsAndLegacyCompatibility(t *testing.T) {
 		t.Fatalf("expected bomb-only preset defaults, got ok=%v preset=%+v", ok, ironOnly)
 	}
 }
+
+func TestResolve_PlaceholderDisplayNamesSanitized(t *testing.T) {
+	st := NewStore(t.TempDir())
+	envDummy := st.Resolve("dummy_plane", 180, 190, 0.16, "")
+	if envDummy.DisplayName == "..." || envDummy.DisplayName == "dummy_plane" || envDummy.DisplayName == "" {
+		t.Fatalf("expected human-readable fallback name for dummy_plane, got %q", envDummy.DisplayName)
+	}
+	envDots := st.Resolve("...", 180, 190, 0.16, "")
+	if envDots.DisplayName == "..." || envDots.DisplayName == "" {
+		t.Fatalf("expected sanitized fallback name for '...', got %q", envDots.DisplayName)
+	}
+}

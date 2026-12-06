@@ -132,6 +132,10 @@ var (
 	dpiInitOnce sync.Once
 )
 
+func EnsureProcessDPIAwareness() {
+	ensureProcessDPIAwareness()
+}
+
 func ensureProcessDPIAwareness() {
 	dpiInitOnce.Do(func() {
 		if procSetProcessDpiAwarenessContext.Find() == nil {
@@ -264,12 +268,20 @@ func NewManager(baseDir, routesDir string) *Manager {
 	return m
 }
 
+func isWindowVisible(hwnd uintptr) bool {
+	if hwnd == 0 {
+		return false
+	}
+	vis, _, _ := procIsWindowVisible.Call(hwnd)
+	return vis != 0
+}
+
 func (m *Manager) getFloatButtonState() floatBtnState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return floatBtnState{
 		running:      m.running,
-		enabled:      m.cfg.FloatButtonEnabled,
+		enabled:      m.cfg.FloatButtonEnabled && !m.capturingHide,
 		visible:      m.visible,
 		interactive:  m.interactive,
 		posSet:       m.cfg.FloatButtonPosSet,
@@ -447,7 +459,7 @@ func (m *Manager) ScheduleDisplayChange() {
 	if m.displayTimer != nil {
 		m.displayTimer.Stop()
 	}
-	m.displayTimer = time.AfterFunc(250*time.Millisecond, func() {
+	m.displayTimer = time.AfterFunc(120*time.Millisecond, func() {
 		defer crashlog.Recover("overlay.displayChangeTimer")
 		m.HandleDisplayChange()
 	})
@@ -962,7 +974,20 @@ func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 	monitorSwitchRequested := hasMode || hasKey
 
 	m.mu.Lock()
-	err := m.applyConfigPatchLocked(patch)
+	prevMode := NormalizeDockMode(m.cfg.ActiveDockMode)
+	reqDockModeRaw, hasDockMode := patch["active_dock_mode"]
+	var workPatch map[string]any
+	if hasDockMode {
+		workPatch = make(map[string]any, len(patch))
+		for k, v := range patch {
+			if k != "active_dock_mode" {
+				workPatch[k] = v
+			}
+		}
+	} else {
+		workPatch = patch
+	}
+	err := m.applyConfigPatchLocked(workPatch)
 	if err != nil {
 		cfg := CloneOverlayConfig(m.cfg)
 		m.mu.Unlock()
@@ -974,11 +999,27 @@ func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 			m.notify()
 		}
 		m.mu.Lock()
+		if hasDockMode {
+			if modeStr, okS := reqDockModeRaw.(string); okS {
+				if mon, okMon := m.pickTargetMonitorLocked(); okMon {
+					SwitchProfileDockMode(&m.cfg, mon, modeStr)
+					_ = saveOverlayConfig(m.configPath, m.cfg)
+					m.applyWindowStateLocked()
+				}
+			}
+		}
 		cfg := CloneOverlayConfig(m.cfg)
 		m.mu.Unlock()
 		return cfg, nil
 	}
 	m.syncCurrentMonitorProfileLocked()
+	if hasDockMode {
+		if modeStr, okS := reqDockModeRaw.(string); okS && NormalizeDockMode(modeStr) != prevMode {
+			if mon, okMon := m.pickTargetMonitorLocked(); okMon {
+				SwitchProfileDockMode(&m.cfg, mon, modeStr)
+			}
+		}
+	}
 	m.applyWindowStateLocked()
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 	cfg := CloneOverlayConfig(m.cfg)
@@ -986,6 +1027,22 @@ func (m *Manager) UpdateConfig(patch map[string]any) (OverlayConfig, error) {
 	m.syncFloatButton()
 	m.notify()
 	return cfg, nil
+}
+
+func (m *Manager) SetActiveDockMode(mode string) OverlaySnapshot {
+	m.mu.Lock()
+	targetMode := NormalizeDockMode(mode)
+	if mon, ok := m.pickTargetMonitorLocked(); ok {
+		if SwitchProfileDockMode(&m.cfg, mon, targetMode) {
+			_ = saveOverlayConfig(m.configPath, m.cfg)
+			m.applyWindowStateLocked()
+		}
+	}
+	snap := m.snapshotLocked()
+	m.mu.Unlock()
+	m.syncFloatButton()
+	m.notify()
+	return snap
 }
 
 func (m *Manager) SetHotkeyCapture(capturing bool) {
@@ -1269,11 +1326,18 @@ func (m *Manager) fullscreenMonitorLoop() {
 }
 
 func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
+	return m.AutoAlignForMode(manual, "")
+}
+
+func (m *Manager) AutoAlignForMode(manual bool, requestedMode string) (*AutoAlignMatch, error) {
 	m.alignMu.Lock()
 	defer m.alignMu.Unlock()
 
 	m.mu.Lock()
 	srcFn := m.alignSource
+	curDockMode := NormalizeDockMode(m.cfg.ActiveDockMode)
+	autoDock := m.cfg.AutoDockByMode == nil || *m.cfg.AutoDockByMode
+	curAnchor := NormalizeMinimapAnchor(m.cfg.MinimapAnchor, MinimapAnchorBottomRight)
 	m.mu.Unlock()
 	if srcFn == nil {
 		return nil, fmt.Errorf("未接入战局状态源，无法自动贴合")
@@ -1283,14 +1347,25 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 	if !ctx.InMatch || len(ctx.MapImageBytes) == 0 {
 		return nil, fmt.Errorf("当前未进入有效对局或尚未加载地图底图 (map.img)")
 	}
-	if ctx.IsAirContext {
-		if manual {
-			return nil, fmt.Errorf("当前为空战/空中模式，无右下角原生小地图，无需贴合")
-		}
-		return nil, fmt.Errorf("当前为空战/空中模式，跳过自动贴合")
-	}
-	if !manual && !ctx.IsGroundScale {
+	if !manual && (ctx.IsAirContext || !ctx.IsGroundScale) {
 		return nil, fmt.Errorf("当前为空战/大尺度地图模式，跳过自动贴合")
+	}
+
+	dockMode := curDockMode
+	if strings.TrimSpace(requestedMode) != "" {
+		dockMode = NormalizeDockMode(requestedMode)
+	} else if ctx.IsAirContext {
+		dockMode = DockModeAir
+	}
+	corner := MinimapAnchorBottomRight
+	if autoDock {
+		if dockMode == DockModeAir {
+			corner = MinimapAnchorTopRight
+		} else {
+			corner = MinimapAnchorBottomRight
+		}
+	} else {
+		corner = curAnchor
 	}
 
 	mapGray, err := DecodeMapImageToGray(ctx.MapImageBytes)
@@ -1315,13 +1390,18 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 		mon = monitors[0]
 	}
 
-	needHide := m.running && (m.visible || m.toastActive)
+	needHide := m.running && (m.visible || m.toastActive || (m.hwnd != 0 && isWindowVisible(m.hwnd)))
 	debugDump := m.cfg.AutoAlignDebugDump
+	host := m.wvHost
 	if needHide {
 		m.capturingHide = true
 		m.applyWindowStateLocked()
 	}
 	m.mu.Unlock()
+
+	if needHide {
+		m.syncFloatButton()
+	}
 
 	restoreHide := func() {
 		if !needHide {
@@ -1332,17 +1412,28 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 		m.capturingHide = false
 		m.applyWindowStateLocked()
 		m.mu.Unlock()
+		m.syncFloatButton()
 		m.notify()
 	}
 	defer restoreHide()
 
 	if needHide {
-		// Wait ~75ms so DWM compositing flushes the hidden overlay frame before GDI capture
-		time.Sleep(75 * time.Millisecond)
+		if host != nil {
+			host.WaitHidden(150 * time.Millisecond)
+		}
+		// Wait ~80ms and flush DWM compositor so hidden overlay & float button never self-occlude GDI capture
+		time.Sleep(80 * time.Millisecond)
+		flushDWMCompositor()
+	}
+
+	var hostDPI int
+	var hostScale float64
+	if host != nil {
+		hostDPI, hostScale = host.WindowDPI()
 	}
 
 	virt := VirtualScreenRect()
-	cx, cy, cw, ch := ComputeCandidateCaptureRect(mon)
+	cx, cy, cw, ch := ComputeCandidateCaptureRectForCorner(mon, corner)
 	candGray, capErr := CaptureScreenRectGray(cx, cy, cw, ch)
 
 	restoreHide()
@@ -1354,15 +1445,34 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 		return nil, capErr
 	}
 
-	match, err := MatchMinimapInCandidate(candGray, cx, cy, mapGray, mon)
+	gridStep := ctx.GridStepX
+	if ctx.GridStepY > 0 && (gridStep <= 0 || ctx.GridStepY < gridStep) {
+		gridStep = ctx.GridStepY
+	}
+	worldSpan := ctx.WorldSpanX
+	if ctx.WorldSpanY > 0 && (worldSpan <= 0 || ctx.WorldSpanY > worldSpan) {
+		worldSpan = ctx.WorldSpanY
+	}
+	match, err := MatchMinimapInCandidateWithOptions(candGray, cx, cy, mapGray, mon, AutoAlignOptions{
+		Corner:          corner,
+		GridStepMeters:  gridStep,
+		WorldSpanMeters: worldSpan,
+	})
 	if err != nil {
-		var bestScore, secScore float64
+		var bestScore, secScore, thrScore, edgeSc, lumaSc, frameSc, cropBestSc float64
 		var candRect ScreenRect
 		var sMin, sMax int
 		var elapsed int64
+		var cropDet bool
 		if match != nil {
 			bestScore = match.Score
 			secScore = match.SecondBestScore
+			thrScore = match.Threshold
+			edgeSc = match.EdgeScore
+			lumaSc = match.LumaScore
+			frameSc = match.FrameScore
+			cropDet = match.CropDetected
+			cropBestSc = match.CropBestScore
 			candRect = match.MapRect
 			sMin = match.ScaleRangeMin
 			sMax = match.ScaleRangeMax
@@ -1374,19 +1484,30 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 				dumpNote = " debugDump=" + dp
 			}
 		}
-		fmt.Fprintf(os.Stderr, "[AutoAlign] match failed: mon=(%d,%d,%d,%d) scale=%.2f virt=(%d,%d,%d,%d) cap=(%d,%d %dx%d) scaleRange=[%d..%d] bestScore=%.3f secScore=%.3f bestCand=(%d,%d,%d,%d) elapsed=%dms%s err=%v\n",
+		fmt.Fprintf(os.Stderr, "[AutoAlign] match failed: mon=(%d,%d,%d,%d) scale=%.2f hostDPI=%d(%.2f) virt=(%d,%d,%d,%d) cap=(%d,%d %dx%d) scaleRange=[%d..%d] score=%.3f thr=%.3f sec=%.3f edge=%.3f luma=%.3f frame=%.3f cropDet=%v cropBest=%.3f bestCand=(%d,%d,%d,%d) elapsed=%dms%s err=%v\n",
 			mon.MonitorRect.Left, mon.MonitorRect.Top, mon.MonitorRect.Right, mon.MonitorRect.Bottom,
-			monitorScaleFactor(mon),
+			monitorScaleFactor(mon), hostDPI, hostScale,
 			virt.Left, virt.Top, virt.Right, virt.Bottom,
-			cx, cy, cw, ch, sMin, sMax, bestScore, secScore,
+			cx, cy, cw, ch, sMin, sMax, bestScore, thrScore, secScore, edgeSc, lumaSc, frameSc, cropDet, cropBestSc,
 			candRect.Left, candRect.Top, candRect.Right, candRect.Bottom, elapsed, dumpNote, err)
 		return match, err
 	}
 
-	fmt.Fprintf(os.Stderr, "[AutoAlign] matched: mon=%s score=%.3f logicalSize=%d off=(%d,%d) innerScale=%.4f elapsed=%dms\n",
-		mon.ProfileKey, match.Score, match.MinimapSize, match.MinimapOffsetX, match.MinimapOffsetY, match.MapInnerScale, match.ElapsedMs)
+	fmt.Fprintf(os.Stderr, "[AutoAlign] matched: mon=%s dpi=%d(%.2f) hostDPI=%d(%.2f) score=%.3f(thr=%.3f edge=%.3f luma=%.3f frame=%.3f) box=(%d,%d %dx%d) logicalSize=%d off=(%d,%d) innerScale=%.4f innerOff=(%.1f,%.1f) cropDet=%v cropFrac=%.3f elapsed=%dms\n",
+		mon.ProfileKey, mon.DPI, monitorScaleFactor(mon), hostDPI, hostScale,
+		match.Score, match.Threshold, match.EdgeScore, match.LumaScore, match.FrameScore,
+		match.BoxRect.Left, match.BoxRect.Top,
+		match.BoxRect.Right-match.BoxRect.Left, match.BoxRect.Bottom-match.BoxRect.Top,
+		match.MinimapSize, match.MinimapOffsetX, match.MinimapOffsetY,
+		match.MapInnerScale, match.MapInnerOffsetX, match.MapInnerOffsetY,
+		match.CropDetected, match.CropFraction, match.ElapsedMs)
 
 	m.mu.Lock()
+	m.cfg.Bounds = monitorFullBounds(mon)
+	if autoDock {
+		m.cfg.ActiveDockMode = dockMode
+	}
+	m.cfg.MinimapAnchor = NormalizeMinimapAnchor(match.Anchor, corner)
 	m.cfg.MinimapSize = match.MinimapSize
 	m.cfg.MinimapOffsetX = match.MinimapOffsetX
 	m.cfg.MinimapOffsetY = match.MinimapOffsetY
@@ -1396,10 +1517,12 @@ func (m *Manager) AutoAlign(manual bool) (*AutoAlignMatch, error) {
 	m.cfg = ValidateAndClamp(m.cfg)
 	prof := ProfileFromConfig(m.cfg, mon)
 	ApplyMonitorProfile(&m.cfg, prof, mon)
+	m.activeMonitorKey = mon.ProfileKey
 	_ = saveOverlayConfig(m.configPath, m.cfg)
 	m.applyWindowStateLocked()
 	m.mu.Unlock()
 
+	m.syncFloatButton()
 	m.notify()
 	return match, nil
 }

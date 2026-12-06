@@ -365,8 +365,8 @@ func TestBombingReleaseLeadMsDefaultsClampStepAndZeroPersistence(t *testing.T) {
 	}
 
 	st := NewStore(dir, DefaultUIState())
-	if got := st.Snapshot().BombingReleaseLeadMs; got != 180 {
-		t.Fatalf("expected legacy json to inherit default bombing_release_lead_ms=180, got %d", got)
+	if got := st.Snapshot().BombingReleaseLeadMs; got != 280 {
+		t.Fatalf("expected legacy json to inherit default bombing_release_lead_ms=280, got %d", got)
 	}
 
 	upStep, chStep, err := st.Patch(map[string]any{"bombing_release_lead_ms": 214}, "pc")
@@ -375,8 +375,8 @@ func TestBombingReleaseLeadMsDefaultsClampStepAndZeroPersistence(t *testing.T) {
 	}
 
 	upMax, chMax, err := st.Patch(map[string]any{"bombing_release_lead_ms": 999}, "pc")
-	if err != nil || !chMax || upMax.BombingReleaseLeadMs != 500 {
-		t.Fatalf("expected clamp 999->500, got %d changed=%v err=%v", upMax.BombingReleaseLeadMs, chMax, err)
+	if err != nil || !chMax || upMax.BombingReleaseLeadMs != 800 {
+		t.Fatalf("expected clamp 999->800, got %d changed=%v err=%v", upMax.BombingReleaseLeadMs, chMax, err)
 	}
 
 	upMin, chMin, err := st.Patch(map[string]any{"bombing_release_lead_ms": -50}, "pc")
@@ -490,5 +490,120 @@ func TestBombingBombsByVehiclePersistence(t *testing.T) {
 	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
 	if len(reloaded.BombingBombsByVehicle["f_a_18c_late"]) != 2 {
 		t.Fatalf("expected persisted bombing_bombs_by_vehicle, got %+v", reloaded.BombingBombsByVehicle)
+	}
+}
+
+func TestGroundRangeRingsDefaultsClampZeroAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	// Legacy ui_state.json missing range ring fields must inherit defaults (true, 300, 600, 1000)
+	legacyJSON := `{"version": 10, "strategy_tier": "balanced"}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	snap := st.Snapshot()
+	if !snap.ShowGroundRangeRings || snap.GroundRangeRing1M != 300 || snap.GroundRangeRing2M != 600 || snap.GroundRangeRing3M != 1000 {
+		t.Fatalf("expected legacy json to inherit ground range ring defaults, got %+v", snap)
+	}
+
+	_, ch, _, cancel := st.Subscribe()
+	defer cancel()
+
+	updated, changed, err := st.Patch(map[string]any{
+		"show_ground_range_rings": false,
+		"ground_range_ring_1_m":   -120, // clamp to 0 (explicit hide)
+		"ground_range_ring_2_m":   450,
+		"ground_range_ring_3_m":   5200, // clamp to 4000
+	}, "pc-web")
+	if err != nil || !changed {
+		t.Fatalf("patch ground range rings failed: changed=%v err=%v", changed, err)
+	}
+	if updated.ShowGroundRangeRings || updated.GroundRangeRing1M != 0 || updated.GroundRangeRing2M != 450 || updated.GroundRangeRing3M != 4000 {
+		t.Fatalf("unexpected ground range rings after clamp: %+v", updated)
+	}
+
+	select {
+	case msg := <-ch:
+		var parsed UIState
+		if err := json.Unmarshal(msg, &parsed); err != nil {
+			t.Fatalf("unmarshal broadcast failed: %v", err)
+		}
+		if parsed.ShowGroundRangeRings || parsed.GroundRangeRing1M != 0 || parsed.GroundRangeRing2M != 450 || parsed.GroundRangeRing3M != 4000 {
+			t.Fatalf("unexpected broadcast ground range rings: %+v", parsed)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for ui_state broadcast")
+	}
+
+	// Reload from disk and verify explicit 0 persists without resetting to 300
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.ShowGroundRangeRings || reloaded.GroundRangeRing1M != 0 || reloaded.GroundRangeRing2M != 450 || reloaded.GroundRangeRing3M != 4000 {
+		t.Fatalf("reloaded ground range rings mismatch: %+v", reloaded)
+	}
+}
+
+func TestGroundRangeRingsStyleColorsAlphaDefaultsClampAndPersistence(t *testing.T) {
+	dir := t.TempDir()
+	// Legacy ui_state.json without color/alpha fields must inherit defaults
+	legacyJSON := `{"version": 11, "show_ground_range_rings": true, "ground_range_ring_1_m": 300}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	snap := st.Snapshot()
+	if snap.GroundRangeRing1Color != "#38bdf8" ||
+		snap.GroundRangeRing2Color != "#e2e8f0" ||
+		snap.GroundRangeRing3Color != "#fbbf24" ||
+		snap.GroundRangeRingAlpha != 0.75 {
+		t.Fatalf("expected legacy json to inherit default ring colors & alpha=0.75, got %+v", snap)
+	}
+
+	_, ch, _, cancel := st.Subscribe()
+	defer cancel()
+
+	updated, changed, err := st.Patch(map[string]any{
+		"ground_range_ring_1_color": "#0f0",         // expands to #00ff00
+		"ground_range_ring_2_color": "#FF5500",      // normalizes to #ff5500
+		"ground_range_ring_3_color": "not-a-color",  // invalid ignored, keeps #fbbf24
+		"ground_range_ring_alpha":   0.02,           // clamps to 0.15
+	}, "pc-web")
+	if err != nil || !changed {
+		t.Fatalf("patch ground range ring styles failed: changed=%v err=%v", changed, err)
+	}
+	if updated.GroundRangeRing1Color != "#00ff00" ||
+		updated.GroundRangeRing2Color != "#ff5500" ||
+		updated.GroundRangeRing3Color != "#fbbf24" ||
+		updated.GroundRangeRingAlpha != 0.15 {
+		t.Fatalf("unexpected ground range ring styles after patch/clamp: %+v", updated)
+	}
+
+	select {
+	case msg := <-ch:
+		var parsed UIState
+		if err := json.Unmarshal(msg, &parsed); err != nil {
+			t.Fatalf("unmarshal broadcast failed: %v", err)
+		}
+		if parsed.GroundRangeRing1Color != "#00ff00" || parsed.GroundRangeRingAlpha != 0.15 {
+			t.Fatalf("unexpected broadcast ring styles: %+v", parsed)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for ui_state broadcast")
+	}
+
+	updatedMax, changedMax, err := st.Patch(map[string]any{
+		"ground_range_ring_alpha": 1.8, // clamps to 1.0
+	}, "overlay")
+	if err != nil || !changedMax || updatedMax.GroundRangeRingAlpha != 1.0 {
+		t.Fatalf("expected alpha clamped to 1.0, got %v changed=%v err=%v", updatedMax.GroundRangeRingAlpha, changedMax, err)
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.GroundRangeRing1Color != "#00ff00" ||
+		reloaded.GroundRangeRing2Color != "#ff5500" ||
+		reloaded.GroundRangeRing3Color != "#fbbf24" ||
+		reloaded.GroundRangeRingAlpha != 1.0 {
+		t.Fatalf("reloaded ground range ring styles mismatch: %+v", reloaded)
 	}
 }

@@ -3,7 +3,44 @@ package history
 import (
 	"fmt"
 	"math"
+	"strings"
 )
+
+func classifyGroundTitleRole(groundClass, vehicle string) (isLightTank, isHeavyArmored, isSPAA bool) {
+	gc := strings.ToLower(strings.TrimSpace(groundClass))
+	vLow := strings.ToLower(strings.TrimSpace(vehicle))
+	switch gc {
+	case "light_tank":
+		isLightTank = true
+	case "heavy_tank":
+		isHeavyArmored = true
+	case "spaa":
+		isSPAA = true
+	}
+	for _, kw := range []string{
+		"rdf", "hstv", "m18", "m41", "m24", "t92", "bmp", "bmd", "pt-76", "pt_76",
+		"ru 251", "ru_251", "puma", "tam", "amx-13", "amx_13", "ebr", "fox", "centauro", "cv90", "2s25",
+	} {
+		if strings.Contains(vLow, kw) {
+			isLightTank = true
+			break
+		}
+	}
+	for _, kw := range []string{
+		"tiger", "maus", "kv-", "kv_", "is-", "is_", "t29", "t30", "t32", "t34", "t26e",
+		"t95", "t28", "churchill", "conqueror", "tortoise", "ferdinand", "elefant", "jagdtiger",
+		"m103", "somua", "char",
+	} {
+		if strings.Contains(vLow, kw) {
+			isHeavyArmored = true
+			break
+		}
+	}
+	if isHeavyArmored {
+		isLightTank = false
+	}
+	return isLightTank, isHeavyArmored, isSPAA
+}
 
 // EvaluateMatchTitles derives up to 2 historical-allusion titles for a match,
 // preserving all classic ground/general titles while adding air combat triggers.
@@ -62,7 +99,7 @@ func EvaluateMatchTitles(in MatchInput, ev RuleEval) []MatchTitle {
 		addTitle(MatchTitle{
 			ID:       "loft_feijiang",
 			Name:     "飞将百步 · 仰天抛投",
-			Allusion: "《史记·李将军列传》：飞将军百步穿杨，仰射破敌。",
+			Allusion: "取意《战国策》养由基“百步穿杨”与《史记·李将军列传》飞将军善射，远距仰角抛投破敌。",
 			Reason:   fmt.Sprintf("完成 %d 波次大角度仰角甩投（最高投弹高度 %.0fm）", loftDrops, maxBombAltM),
 			Category: "air",
 		})
@@ -96,34 +133,80 @@ func EvaluateMatchTitles(in MatchInput, ev RuleEval) []MatchTitle {
 		addTitle(MatchTitle{
 			ID:       "dive_eagle",
 			Name:     "雷霆俯冲 · 鹰击长空",
-			Allusion: "《诗经》：如鹰如隼，一击必中而全身退。",
+			Allusion: "取意《沁园春·长沙》“鹰击长空”与《诗经·大雅》“时维鹰扬”，迅猛俯冲一击必中而全身退。",
 			Reason:   fmt.Sprintf("完成 %d 波次精准俯冲轰炸且零战损返航", diveDrops),
 			Category: "air",
 		})
 	}
 
 	// 2. Classic historical allusion titles (ground & air shared)
-	if (ev.Score >= 82 && deaths == 0 && (in.CombatZoneSec >= 180 || (air != nil && air.BombDrops > 0))) ||
-		(in.HudKills >= 4 && deaths <= 1) {
+	isLightTank, isHeavyArmored, isSPAA := classifyGroundTitleRole(in.GroundClass, in.Vehicle)
+	resLow := strings.ToLower(strings.TrimSpace(in.HudResult))
+	isVictory := resLow == "victory"
+	isDefeat := resLow == "defeat"
+
+	hadAdvantage := in.PeakCapLead >= 1 || in.HudKills >= 2 || in.CapFlipNearby >= 1 || in.CapPresenceSec >= 45 ||
+		(in.MaxLifeSec >= 180 && in.CombatZoneSec >= 180)
+	collapsedOrReversed := (isDefeat && ev.Score <= 82 && (deaths >= 1 || (in.PeakCapLead >= 1 && in.NearbyAllyLosses >= 2))) ||
+		(!isVictory && deaths >= 2 && ev.Score <= 72 && (avgLifeMin < 2.2 || (in.MaxLifeSec >= 150 && avgLifeMin < 2.5) || (deaths >= 3 && in.NearbyAllyLosses >= 2)))
+
+	if !isVictory && hadAdvantage && collapsedOrReversed {
+		advBits := make([]string, 0, 3)
+		if in.PeakCapLead >= 1 {
+			advBits = append(advBits, fmt.Sprintf("曾领先 %d 个据点", in.PeakCapLead))
+		}
+		if in.HudKills >= 2 {
+			advBits = append(advBits, fmt.Sprintf("战果 %d 杀", in.HudKills))
+		}
+		if in.CapFlipNearby >= 1 {
+			advBits = append(advBits, fmt.Sprintf("翻点 %d 次", in.CapFlipNearby))
+		}
+		if len(advBits) == 0 && in.MaxLifeSec >= 180 {
+			advBits = append(advBits, fmt.Sprintf("首波推进持续 %ds", in.MaxLifeSec))
+		}
+		advText := strings.Join(advBits, "、")
+		if advText == "" {
+			advText = "前期节奏占优"
+		}
+		reason := fmt.Sprintf("%s，但中后期连损 %d 车崩盘（均存 %.1f 分钟、评分 %d 分）", advText, deaths, avgLifeMin, ev.Score)
+		if isDefeat {
+			reason = fmt.Sprintf("%s，终盘仍遭反推败北（战损 %d 次、评分 %d 分）", advText, deaths, ev.Score)
+		}
 		addTitle(MatchTitle{
-			ID:       "feishui_advantage",
+			ID:       "huaihai_advantage",
 			Name:     "八十万对六十万，优势在我",
-			Allusion: "淝水之战前夕经典名言，本局节奏与战果全面压制。",
-			Reason:   fmt.Sprintf("综合评分 %d 分、战损 %d 次，全场节奏稳居上风", ev.Score, deaths),
+			Allusion: "出自《大决战：淮海战役》经典名梗，调侃纸面或前期看似大优、实则中后期崩盘或遭反推翻盘。",
+			Reason:   reason,
 			Category: "mixed",
 		})
 	}
-	if (in.PressureSurviveSec >= 120 && deaths <= 1) ||
-		(air != nil && air.MissileThreatPeaks >= 2 && deaths == 0) ||
-		(in.DroneSec >= 90 && deaths == 0) {
-		reason := fmt.Sprintf("高压区周旋 %ds 仅战损 %d 次，白嫖视野与牵制", in.PressureSurviveSec, deaths)
+
+	hasCombatExchange := in.HudHitsTaken >= 1 || in.HudHitsDealt >= 1 || in.HudKills >= 1
+	groundCaochuan := false
+	if deaths <= 1 {
+		switch {
+		case isHeavyArmored:
+			groundCaochuan = in.PressureSurviveSec >= 90 && (in.HoldZoneSec >= 90 || in.CombatZoneSec >= 180) &&
+				(in.HudHitsTaken >= 1 || hasCombatExchange || in.NearbyAllyLosses >= 2)
+		case !isLightTank && !isSPAA:
+			groundCaochuan = in.PressureSurviveSec >= 120 && in.HoldZoneSec >= 120 &&
+				(in.HudHitsTaken >= 1 || (in.NearbyAllyLosses >= 2 && (hasCombatExchange || in.CombatZoneSec >= 240)))
+		case isLightTank:
+			groundCaochuan = in.PressureSurviveSec >= 150 && in.HoldZoneSec >= 120 && in.HudHitsTaken >= 2
+		}
+	}
+	if groundCaochuan || (air != nil && air.MissileThreatPeaks >= 2 && deaths == 0) {
+		reason := fmt.Sprintf("前线高压区持续扛压 %ds（战损 %d 次）仍稳守存活", in.PressureSurviveSec, deaths)
+		if in.HudHitsTaken >= 1 {
+			reason = fmt.Sprintf("前线高压区持续扛压 %ds、累计受击 %d 次仍稳住防线（战损 %d 次）", in.PressureSurviveSec, in.HudHitsTaken, deaths)
+		}
 		if air != nil && air.MissileThreatPeaks >= 2 && deaths == 0 {
 			reason = fmt.Sprintf("%d 次直面高危空空导弹扇区威胁仍全身而退", air.MissileThreatPeaks)
 		}
 		addTitle(MatchTitle{
 			ID:       "caochuan_arrows",
 			Name:     "草船借箭",
-			Allusion: "《三国演义》诸葛亮大雾借箭，敌火纷飞而我方毫发无伤。",
+			Allusion: "《三国演义》诸葛亮大雾借箭，敌火纷飞而我方稳承压力全身而退。",
 			Reason:   reason,
 			Category: "mixed",
 		})
@@ -167,6 +250,20 @@ func EvaluateMatchTitles(in MatchInput, ev RuleEval) []MatchTitle {
 			Allusion: "《史记》运筹帷幄之中，决胜千里之外。",
 			Reason:   fmt.Sprintf("%.0fm 高空平飞 CCRP 精准投弹 %d 波次", maxBombAltM, levelDrops),
 			Category: "air",
+		})
+	}
+	if (in.DroneSec >= 90 && deaths == 0) ||
+		(isLightTank && in.DistanceM >= 1400 && (in.CapFlipNearby >= 1 || in.CapPresenceSec >= 30 || in.DroneSec >= 45) && deaths == 0) {
+		reason := fmt.Sprintf("轻装穿插 %dm 并零战损完成侧翼侦察/夺点牵制", in.DistanceM)
+		if in.DroneSec >= 90 {
+			reason = fmt.Sprintf("操控侦察无人机持续巡航 %ds（%dm）零战损掌控敌情", in.DroneSec, in.DroneDistanceM)
+		}
+		addTitle(MatchTitle{
+			ID:       "recon_anduchencang",
+			Name:     "暗渡陈仓 · 哨探奇兵",
+			Allusion: "《三十六计》“暗渡陈仓”，借轻装游走与侦察无人机掌控敌情、规避正面锋芒。",
+			Reason:   reason,
+			Category: "ground",
 		})
 	}
 

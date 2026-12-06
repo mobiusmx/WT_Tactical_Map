@@ -528,3 +528,179 @@ func TestEvaluateMatchTitlesAndAIPromptAirContext(t *testing.T) {
 	}
 	_ = json.Marshal
 }
+
+func TestEvaluateMatchTitles_HuaihaiAndCaochuan(t *testing.T) {
+	// 1. 98分 / 0战损纯顺风碾压局绝不触发「八十万对六十万，优势在我」
+	domIn := MatchInput{
+		MapName:            "波兰",
+		Vehicle:            "Tiger II",
+		GroundClass:        "heavy_tank",
+		DurationSec:        720,
+		AliveSec:           710,
+		MaxLifeSec:         710,
+		CombatZoneSec:      660,
+		HoldZoneSec:        360,
+		PressureSurviveSec: 200,
+		CapPresenceSec:     120,
+		CapFlipNearby:      2,
+		PeakCapLead:        2,
+		DistanceM:          2400,
+		SelfDeaths:         0,
+		HudKills:           6,
+		HudResult:          "victory",
+	}
+	domEv := ComputeRuleScoreV2(domIn)
+	domTitles := EvaluateMatchTitles(domIn, domEv)
+	for _, tt := range domTitles {
+		if tt.Name == "八十万对六十万，优势在我" || tt.ID == "huaihai_advantage" || tt.ID == "feishui_advantage" {
+			t.Fatalf("0-death dominant win (score=%d) must NOT trigger huaihai_advantage, got %+v", domEv.Score, domTitles)
+		}
+	}
+
+	// 2. 前期占优（领先据点+高击杀/翻点）但终盘败北或中后期崩盘 -> 准确触发「八十万对六十万，优势在我」
+	revIn := MatchInput{
+		MapName:          "东欧",
+		Vehicle:          "M4A3",
+		GroundClass:      "medium_tank",
+		DurationSec:      600,
+		AliveSec:         420,
+		MaxLifeSec:       240,
+		CombatZoneSec:    360,
+		CapFlipNearby:    1,
+		PeakCapLead:      2,
+		DistanceM:        1400,
+		SelfDeaths:       3,
+		NearbyAllyLosses: 3,
+		HudKills:         3,
+		HudResult:        "defeat",
+	}
+	revEv := ComputeRuleScoreV2(revIn)
+	revTitles := EvaluateMatchTitles(revIn, revEv)
+	foundHuaihai := false
+	for _, tt := range revTitles {
+		if tt.ID == "huaihai_advantage" && tt.Name == "八十万对六十万，优势在我" {
+			foundHuaihai = true
+			if !strings.Contains(tt.Allusion, "大决战：淮海战役") || strings.Contains(tt.Allusion, "淝水") {
+				t.Fatalf("expected Huaihai Campaign allusion, got %q", tt.Allusion)
+			}
+		}
+	}
+	if !foundHuaihai {
+		t.Fatalf("expected early-lead reversal/defeat match to trigger huaihai_advantage, got %+v", revTitles)
+	}
+
+	// 3. RDF 轻坦高压区仅 11s + 侦察无人机 120s 零战损 -> 绝不触发「草船借箭」，应触发「暗渡陈仓 · 哨探奇兵」
+	rdfIn := MatchInput{
+		MapName:            "北荷兰省",
+		Vehicle:            "us_rdf_lt",
+		GroundClass:        "light_tank",
+		DurationSec:        500,
+		AliveSec:           480,
+		CombatZoneSec:      320,
+		PressureSurviveSec: 11,
+		DroneSec:           120,
+		DroneDistanceM:     2600,
+		DistanceM:          1800,
+		SelfDeaths:         0,
+	}
+	rdfTitles := EvaluateMatchTitles(rdfIn, ComputeRuleScoreV2(rdfIn))
+	foundRecon := false
+	for _, tt := range rdfTitles {
+		if tt.ID == "caochuan_arrows" || tt.Name == "草船借箭" {
+			t.Fatalf("light tank with 11s pressure must NOT trigger caochuan_arrows, got %+v", rdfTitles)
+		}
+		if tt.ID == "recon_anduchencang" {
+			foundRecon = true
+		}
+	}
+	if !foundRecon {
+		t.Fatalf("expected recon_anduchencang for light tank UAV recon, got %+v", rdfTitles)
+	}
+
+	// 4. 重坦前线持续扛压 110s + /hudmsg 受击互动存活 -> 准确触发「草船借箭」
+	heavyIn := MatchInput{
+		MapName:            "莱茵河畔",
+		Vehicle:            "Tiger II",
+		GroundClass:        "heavy_tank",
+		DurationSec:        650,
+		AliveSec:           620,
+		CombatZoneSec:      540,
+		HoldZoneSec:        260,
+		PressureSurviveSec: 110,
+		HudHitsTaken:       3,
+		NearbyAllyLosses:   2,
+		DistanceM:          650,
+		SelfDeaths:         0,
+	}
+	heavyTitles := EvaluateMatchTitles(heavyIn, ComputeRuleScoreV2(heavyIn))
+	foundCaochuan := false
+	for _, tt := range heavyTitles {
+		if tt.ID == "caochuan_arrows" && tt.Name == "草船借箭" {
+			foundCaochuan = true
+		}
+	}
+	if !foundCaochuan {
+		t.Fatalf("expected heavy tank sustained pressure + hits taken to trigger caochuan_arrows, got %+v", heavyTitles)
+	}
+}
+
+func TestAirEventCollector_ReconUAVSwitchNoCrossMapLine(t *testing.T) {
+	c := NewAirEventCollector()
+	t0 := time.Unix(1700003000, 0)
+
+	// Step 1: RDF ground tank moves along (0.20, 0.70) -> (0.24, 0.68)
+	for i := 0; i < 3; i++ {
+		c.ConsumeFrame(map[string]any{
+			"status":    "active",
+			"match":     map[string]any{"seq": 10, "started_ts": float64(t0.Unix())},
+			"lifecycle": map[string]any{"match_id": "m_uav_1", "sub_mode": "ground", "is_uav": false, "self_deaths": 0},
+			"telemetry": map[string]any{"vehicle_type": "us_rdf_lt", "altitude_m": 12.0, "speed_kmh": 42.0},
+			"objects":   []any{map[string]any{"role": "player", "x": 0.20 + float64(i)*0.02, "y": 0.70 - float64(i)*0.01}},
+		}, t0.Add(time.Duration(i*2)*time.Second))
+	}
+
+	// Step 2: Switch to recon UAV flying far across map (0.85, 0.15) -> must be excluded from base track
+	c.ConsumeFrame(map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_uav_1", "sub_mode": "air", "is_uav": true, "is_recon_uav": true, "uav_kind": "recon_uav", "self_deaths": 0},
+		"telemetry": map[string]any{"vehicle_type": "dummy_plane", "altitude_m": 420.0, "ias_kmh": 115.0},
+		"objects":   []any{map[string]any{"role": "player", "x": 0.85, "y": 0.15}},
+	}, t0.Add(8*time.Second))
+
+	// Step 3: Unmarked 1-frame high-alt/high-speed teleport spike (0.88, 0.12) -> dropped by physical speed guard
+	c.ConsumeFrame(map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_uav_1", "sub_mode": "ground", "is_uav": false, "self_deaths": 0},
+		"telemetry": map[string]any{"vehicle_type": "us_rdf_lt", "altitude_m": 380.0, "ias_kmh": 120.0},
+		"objects":   []any{map[string]any{"role": "player", "x": 0.88, "y": 0.12}},
+	}, t0.Add(9*time.Second))
+
+	// Step 4: Return to tank at (0.25, 0.67)
+	c.ConsumeFrame(map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_uav_1", "sub_mode": "ground", "is_uav": false, "self_deaths": 0},
+		"telemetry": map[string]any{"vehicle_type": "us_rdf_lt", "altitude_m": 12.0, "speed_kmh": 30.0},
+		"objects":   []any{map[string]any{"role": "player", "x": 0.25, "y": 0.67}},
+	}, t0.Add(11*time.Second))
+
+	// Step 5: Death & respawn at (0.12, 0.88) -> must mark SegmentBreak = true
+	c.ConsumeFrame(map[string]any{
+		"status":    "active",
+		"lifecycle": map[string]any{"match_id": "m_uav_1", "sub_mode": "ground", "is_uav": false, "self_deaths": 1},
+		"telemetry": map[string]any{"vehicle_type": "us_rdf_lt", "altitude_m": 10.0, "speed_kmh": 20.0},
+		"objects":   []any{map[string]any{"role": "player", "x": 0.12, "y": 0.88}},
+	}, t0.Add(15*time.Second))
+
+	bundle := c.SnapshotOrConsume("m_uav_1")
+	if len(bundle.TrackPoints) != 5 {
+		t.Fatalf("expected 5 ground points (UAV frames excluded), got %d (%+v)", len(bundle.TrackPoints), bundle.TrackPoints)
+	}
+	for _, pt := range bundle.TrackPoints {
+		if pt.X > 0.5 || pt.Y < 0.5 {
+			t.Fatalf("UAV coordinate leaked into ground track: %+v", pt)
+		}
+	}
+	if !bundle.TrackPoints[4].SegmentBreak {
+		t.Fatalf("expected SegmentBreak=true after respawn jump, got %+v", bundle.TrackPoints[4])
+	}
+}

@@ -2,8 +2,8 @@
 (function (global) {
   "use strict";
 
-  const FADE_HOLD_SEC = 15;
-  const FADE_MAX_SEC = 45;
+  const FADE_HOLD_SEC = 20;
+  const FADE_MAX_SEC = 60;
 
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -149,7 +149,7 @@
     }
   }
 
-  function drawCompactTag(ctx, x, y, text, isAir, alpha, overlayMode, withUpright, offsetY) {
+  function drawCompactTag(ctx, x, y, text, isAir, alpha, overlayMode, withUpright, offsetY, viewportW, viewportH) {
     const drawFn = (c, tx, ty) => {
       c.save();
       c.globalAlpha = alpha;
@@ -160,8 +160,21 @@
       const boxH = overlayMode ? 17 : 19;
       const metrics = c.measureText(text);
       const boxW = metrics.width + padX * 2;
-      const bx = tx - boxW / 2;
-      const by = ty - boxH - (typeof offsetY === "number" ? offsetY : 11);
+      const off = typeof offsetY === "number" ? offsetY : 11;
+      let bx = tx - boxW / 2;
+      let by = ty - boxH - off;
+
+      // Clamp label inside viewport in unrotated frame so overlay edges never clip tags
+      if (typeof viewportW === "number" && viewportW > 20 && Math.abs(tx - x) < 1 && Math.abs(ty - y) < 1) {
+        const maxBx = Math.max(2, viewportW - boxW - 2);
+        bx = clamp(bx, 2, maxBx);
+        if (by < 2) {
+          by = ty + off;
+        }
+        if (typeof viewportH === "number" && viewportH > 20 && by + boxH > viewportH - 2) {
+          by = Math.max(2, viewportH - boxH - 2);
+        }
+      }
 
       c.fillStyle = isAir ? "rgba(69, 26, 3, 0.90)" : "rgba(15, 23, 42, 0.88)";
       c.strokeStyle = isAir ? "rgba(251, 191, 36, 0.92)" : "rgba(255, 77, 79, 0.88)";
@@ -178,7 +191,7 @@
       c.fillStyle = isAir ? "#fef08a" : "#fee2e2";
       c.textAlign = "center";
       c.textBaseline = "middle";
-      c.fillText(text, tx, by + boxH / 2 + 0.5);
+      c.fillText(text, bx + boxW / 2, by + boxH / 2 + 0.5);
       c.restore();
     };
 
@@ -189,7 +202,7 @@
     }
   }
 
-  function drawSpottedCalibration(ctx, rect, enemy, latestPt, primaryColor, alpha, overlayMode, mapToScreen, withUpright) {
+  function drawSpottedCalibration(ctx, rect, enemy, latestPt, primaryColor, alpha, overlayMode, mapToScreen, withUpright, viewportW, viewportH) {
     const ref = enemy.lastSpottedRef;
     if (!ref || typeof ref.x !== "number" || typeof ref.y !== "number") return;
     const refSp = mapToScreen(ref.x, ref.y, rect);
@@ -228,7 +241,7 @@
 
     const vehShort = compactVehicleLabel(enemy.currentVehicle);
     const label = overlayMode ? `疑似 · ${vehShort}` : `疑似位置 · ${vehShort}`;
-    drawCompactTag(ctx, refSp.x, refSp.y, label, true, alpha * 0.95, overlayMode, withUpright, 10);
+    drawCompactTag(ctx, refSp.x, refSp.y, label, true, alpha * 0.95, overlayMode, withUpright, 10, viewportW, viewportH);
   }
 
   function drawMockReferenceUnits(ctx, rect, mockObjects, enemies, mapToScreen) {
@@ -364,6 +377,8 @@
     if (typeof mapToScreen !== "function") return;
     const withUpright = opts.withUpright;
     const overlayMode = Boolean(opts.overlayMode);
+    const viewportW = opts.viewportW;
+    const viewportH = opts.viewportH;
     const wallNowMs = typeof opts.wallNowMs === "number" ? opts.wallNowMs : Date.now();
     const highlightedId = opts.highlightedEnemyId || "";
     const enemies = Array.isArray(intel.enemies) ? intel.enemies : [];
@@ -482,7 +497,7 @@
 
       // 4. Spotted enemy calibration line + label
       if (enemy.lastSpottedRef) {
-        drawSpottedCalibration(ctx, rect, enemy, latestPt, primaryColor, alpha, overlayMode, mapToScreen, withUpright);
+        drawSpottedCalibration(ctx, rect, enemy, latestPt, primaryColor, alpha, overlayMode, mapToScreen, withUpright, viewportW, viewportH);
       }
 
       // 5. Air unit icon + compact vehicle/kill pill near latest kill site
@@ -496,7 +511,7 @@
           ? `✈ ${veh} · 空情 ${kills}杀`
           : `✈ ${veh} · 空情`
         : `${veh} · ${kills}杀`;
-      drawCompactTag(ctx, latestPt.sp.x, latestPt.sp.y, tagText, isAir, alpha, overlayMode, withUpright, isAir ? 13 : 11);
+      drawCompactTag(ctx, latestPt.sp.x, latestPt.sp.y, tagText, isAir, alpha, overlayMode, withUpright, isAir ? 13 : 11, viewportW, viewportH);
     }
 
     // 6. Optional roster hover/click highlight (main/mobile view)

@@ -70,6 +70,7 @@ type ParsedHudEvent struct {
 	KillerVehicle string
 	VictimName    string
 	VictimVehicle string
+	Weapon        string
 	IsAirVerb     bool
 	KillerIsAir   bool
 	VictimIsAir   bool
@@ -135,20 +136,39 @@ type IntelSnapshot struct {
 	Enemies            []EnemyRecord    `json:"enemies"`
 }
 
+// IntelLogEntry records one captured /hudmsg damage item and its live parse/faction/coordinate resolution status.
+type IntelLogEntry struct {
+	HudID         int      `json:"hud_id"`
+	TimeMs        int64    `json:"time_ms"`
+	RawMsg        string   `json:"raw_msg"`
+	Action        string   `json:"action"`
+	KillerName    string   `json:"killer_name,omitempty"`
+	KillerVehicle string   `json:"killer_vehicle,omitempty"`
+	Weapon        string   `json:"weapon,omitempty"`
+	VictimName    string   `json:"victim_name,omitempty"`
+	VictimVehicle string   `json:"victim_vehicle,omitempty"`
+	FactionStatus string   `json:"faction_status"` // enemy_kill_ally | ally_kill_enemy | enemy_damage_ally | ally_damage_enemy | enemy_crash | ally_crash | teamkill | pending | unparsed
+	CoordStatus   string   `json:"coord_status"`   // anchored_high | anchored_low | anchored_converged | waiting | missed | na
+	CoordX        *float64 `json:"coord_x,omitempty"`
+	CoordY        *float64 `json:"coord_y,omitempty"`
+}
+
 // IntelDiagnostics exposes lightweight in-memory troubleshooting counters via /api/debug/intel_diag.
 type IntelDiagnostics struct {
-	Enabled                  bool     `json:"enabled"`
-	MatchID                  string   `json:"match_id"`
-	InMatch                  bool     `json:"in_match"`
-	RawDmgReceived           int      `json:"rawDmgReceived"`
-	ParsedEvents             int      `json:"parsedEvents"`
-	UnparsedSamples          []string `json:"unparsedSamples"`
-	UnresolvedFactionSamples []string `json:"unresolvedFactionSamples"`
-	KnownFriendliesCount     int      `json:"knownFriendliesCount"`
-	KnownEnemiesCount        int      `json:"knownEnemiesCount"`
-	PendingEventsCount       int      `json:"pendingEventsCount"`
-	TrackedAlliesCount       int      `json:"trackedAlliesCount"`
-	DisappearBufCount        int      `json:"disappearBufCount"`
+	Enabled                  bool            `json:"enabled"`
+	MatchID                  string          `json:"match_id"`
+	InMatch                  bool            `json:"in_match"`
+	RawDmgReceived           int             `json:"rawDmgReceived"`
+	ParsedEvents             int             `json:"parsedEvents"`
+	AnchoredKillsCount       int             `json:"anchoredKillsCount"`
+	UnparsedSamples          []string        `json:"unparsedSamples"`
+	UnresolvedFactionSamples []string        `json:"unresolvedFactionSamples"`
+	RecentLogs               []IntelLogEntry `json:"recentLogs"`
+	KnownFriendliesCount     int             `json:"knownFriendliesCount"`
+	KnownEnemiesCount        int             `json:"knownEnemiesCount"`
+	PendingEventsCount       int             `json:"pendingEventsCount"`
+	TrackedAlliesCount       int             `json:"trackedAlliesCount"`
+	DisappearBufCount        int             `json:"disappearBufCount"`
 }
 
 // AirLookupFunc optionally resolves whether a vehicle name is an air unit via external offline data.
