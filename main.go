@@ -1722,6 +1722,9 @@ func (s *serverCtx) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			case "set_dock_mode":
 				mode, _ := body["mode"].(string)
 				s.overlayMgr.SetActiveDockMode(mode)
+			case "set_cas_minimap_temp_reveal":
+				v, _ := body["value"].(bool)
+				s.overlayMgr.SetCasMinimapTempReveal(v)
 			case "set_air_manual_bg_opacity":
 				if raw, hasVal := body["value"]; hasVal && raw != nil {
 					if fv, okF := raw.(float64); okF && fv == fv && fv > -1e9 && fv < 1e9 {

@@ -15,6 +15,7 @@ scripts/_tmp_workbench/
 
 # Local community post draft (keep local, do not push to remote)
 POST_HEYBOX.md
+heybox_post*.md
 
 # OS / IDE / temp / build binaries
 .vscode/
@@ -37,13 +38,18 @@ map_cache/
 .overlay_profile/
 .webview2_profile/
 release_test/
+dist/
 *.zip
 
 # Local BYOK API Hub keys, personal hotkeys, UI state & env files
 routes/ai_hub_config.json
 routes/overlay_config.json
 routes/ui_state.json
+ui_state.json
 user_extensions/air_loadouts.json
+*.db
+*.sqlite
+*.sqlite3
 .env
 .env.*
 

@@ -1,14 +1,14 @@
 {
     "FixedFileInfo": {
         "FileVersion": {
-            "Major": 2,
-            "Minor": 1,
+            "Major": 3,
+            "Minor": 0,
             "Patch": 0,
             "Build": 0
         },
         "ProductVersion": {
-            "Major": 2,
-            "Minor": 1,
+            "Major": 3,
+            "Minor": 0,
             "Patch": 0,
             "Build": 0
         },
@@ -22,14 +22,14 @@
         "Comments": "Local read-only tactical map companion for War Thunder. Reads the official 8111 telemetry endpoint only; no memory access, no injection.",
         "CompanyName": "WT Tactical Map",
         "FileDescription": "WT Tactical Map - War Thunder local tactical map panel",
-        "FileVersion": "2.1.0.0",
+        "FileVersion": "3.0.0.0",
         "InternalName": "WT_Tactical_Map",
         "LegalCopyright": "Copyright (C) 2025-2026 WT Tactical Map contributors. Released for personal, non-commercial sharing.",
         "LegalTrademarks": "",
         "OriginalFilename": "WT_Tactical_Map.exe",
         "PrivateBuild": "",
         "ProductName": "WT Tactical Map",
-        "ProductVersion": "2.1.0.0",
+        "ProductVersion": "3.0.0.0",
         "SpecialBuild": ""
     },
     "VarFileInfo": {
