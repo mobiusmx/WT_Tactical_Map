@@ -86,6 +86,7 @@ type UIState struct {
 	GroundRangeRingAlpha  float64 `json:"ground_range_ring_alpha"`
 	// [SLICE-3E: INTEL TRACKER]
 	IntelTrackerEnabled bool `json:"intel_tracker_enabled"`
+	CasAutoHideMinimap  bool `json:"cas_auto_hide_minimap"`
 }
 
 func DefaultUIState() UIState {
@@ -161,6 +162,7 @@ func DefaultUIState() UIState {
 		GroundRangeRingAlpha:  0.75,
 		// [SLICE-3E: INTEL TRACKER]
 		IntelTrackerEnabled: true,
+		CasAutoHideMinimap:  true,
 	}
 }
 
@@ -800,6 +802,7 @@ func (s *Store) Patch(patch map[string]any, clientID string) (UIState, bool, err
 	applyBool("show_ground_range_rings", &next.ShowGroundRangeRings)
 	// [SLICE-3E: INTEL TRACKER]
 	applyBool("intel_tracker_enabled", &next.IntelTrackerEnabled)
+	applyBool("cas_auto_hide_minimap", &next.CasAutoHideMinimap)
 
 	applyGroundRangeRing := func(key string, dst *int) {
 		if v, ok := patch[key]; ok {

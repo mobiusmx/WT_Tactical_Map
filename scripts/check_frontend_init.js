@@ -1938,12 +1938,12 @@ function createOverlayControllerEnv(searchStr) {
         await new Promise((r) => setTimeout(r, 15));
         assert.strictEqual(dockEnv.rootEl.classList.contains("overlay-dock-top-right"), false, "Returning to ground must remove overlay-dock-top-right");
 
-        // 5c. AirFollowController state machine
+        // 5c. AirFollowController state machine (always disable follow when entering/returning to ground)
         {
           let curFollow = false;
           const syncHistory = [];
           let groundRestoredCount = 0;
-          const storeMap = new Map();
+          const storeMap = new Map([["wt_ground_saved_follow_v1", "true"]]);
           const afCtrl = new dockEnv.env.WTOverlayController.AirFollowController({
             storage: {
               getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
@@ -1959,6 +1959,7 @@ function createOverlayControllerEnv(searchStr) {
               groundRestoredCount++;
             },
           });
+          assert.strictEqual(storeMap.has("wt_ground_saved_follow_v1"), false, "Legacy saved ground follow key must be cleared");
           afCtrl.onModeTransition(true);
           assert.strictEqual(curFollow, true, "Entering air mode must auto-enable follow player");
           // User manually unchecks follow inside air mode -> must NOT bounce back on subsequent air ticks
@@ -1966,16 +1967,26 @@ function createOverlayControllerEnv(searchStr) {
           afCtrl.onUserManualFollowChange(false);
           afCtrl.onModeTransition(true);
           assert.strictEqual(curFollow, false, "Manual uncheck inside air mode must not bounce back");
-          // Returning to ground -> restores original ground follow (false) and calls restoreGroundView
+          // Returning to ground -> unconditionally disables follow and calls restoreGroundView
           afCtrl.onModeTransition(false);
-          assert.strictEqual(curFollow, false, "Returning to ground must restore saved ground follow state");
+          assert.strictEqual(curFollow, false, "Returning to ground must disable follow player");
           assert.strictEqual(groundRestoredCount, 1, "Returning to ground must trigger restoreGroundView");
-          // Ground was already true -> stays true through air -> ground
+          // Even if follow was true before air -> ground, returning to ground MUST force it off
           curFollow = true;
           afCtrl.onModeTransition(true);
           assert.strictEqual(curFollow, true);
           afCtrl.onModeTransition(false);
-          assert.strictEqual(curFollow, true);
+          assert.strictEqual(curFollow, false, "Returning to ground must force follow=false even if previously true");
+          // Entering ground match with follow=true -> forces off once per match, then allows manual toggle
+          curFollow = true;
+          afCtrl.onModeTransition(false, { inMatch: true, matchId: "m_ground_1" });
+          assert.strictEqual(curFollow, false, "Entering ground match must force follow=false");
+          curFollow = true; // user manually enables on main panel during steady ground match
+          afCtrl.onModeTransition(false, { inMatch: true, matchId: "m_ground_1" });
+          assert.strictEqual(curFollow, true, "Steady ground match ticks must not override manual follow");
+          // Manual switch to ground mode -> forces off
+          afCtrl.enforceGroundOff("manual_mode_switch");
+          assert.strictEqual(curFollow, false, "Manual switch to ground mode must force follow=false");
         }
 
         // 5d. WTLiker default unchecked & deprecated badge in index.html
@@ -2208,6 +2219,238 @@ function createOverlayControllerEnv(searchStr) {
         {
           assert(!appJsSrc.includes("latestLiveState"), "app.js must not reference undefined latestLiveState");
           assert(appJsSrc.includes("const liveTel = state.latestLive && state.latestLive.telemetry;"), "app.js getCurrentVehicle must read state.latestLive.telemetry");
+        }
+
+        // 9. Hotfix assertions: ground align disables follow, transparent ground overlay blocks follow drift, and ground CAS auto-hides minimap
+        {
+          // 9a. Ground auto_align & two_point_align disable follow_player
+          const alignCalls = [];
+          const alignEnv = createOverlayControllerEnv("?mode=overlay&overlay_host=1");
+          alignEnv.env.fetch = async (url, opts) => {
+            const body = opts && opts.body ? JSON.parse(opts.body) : null;
+            alignCalls.push({ url, body });
+            if (url === "/api/overlay/auto_align") {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  ok: true,
+                  match: { score: 0.81, elapsed_ms: 42, monitor_scale: 1.0, minimap_size: 320, anchor: "bottom-right" },
+                  overlay: {
+                    running: true,
+                    visible: true,
+                    config: { active_dock_mode: "ground", minimap_anchor: "bottom-right", minimap_size: 320 },
+                  },
+                }),
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+          };
+          const alignMap = new alignEnv.env.TacticalCanvas(makeCanvasStub(320, 320), {});
+          alignMap.setFollowPlayer(true);
+          let alignDisabledCount = 0;
+          const alignCtrl = new alignEnv.env.WTOverlayController({
+            mapCanvas: alignMap,
+            compassBar: null,
+            achievementToast: null,
+            showToast: () => {},
+            onGroundAlignComplete: () => {
+              alignDisabledCount++;
+              alignMap.setFollowPlayer(false);
+            },
+          });
+          alignCtrl.onOverlaySnapshot({
+            running: true,
+            visible: true,
+            config: { active_dock_mode: "ground", minimap_anchor: "bottom-right", minimap_size: 320 },
+          });
+          await alignCtrl.triggerAutoAlign();
+          assert.strictEqual(alignDisabledCount, 1, "Ground auto_align must trigger onGroundAlignComplete");
+          assert.strictEqual(alignMap.followPlayer, false, "Ground auto_align must disable followPlayer");
+
+          // Two-point align in ground mode also disables follow
+          alignMap.setFollowPlayer(true);
+          alignCtrl._enterTwoPointAlignMode();
+          const twoPtLayer = alignEnv.byId.get("overlayTwoPointLayer");
+          twoPtLayer.dispatchEvent({ type: "mousedown", button: 0, clientX: 100, clientY: 100 });
+          twoPtLayer.dispatchEvent({ type: "mousedown", button: 0, clientX: 300, clientY: 300 });
+          await new Promise((r) => setTimeout(r, 15));
+          assert.strictEqual(alignDisabledCount, 2, "Ground two-point align must trigger onGroundAlignComplete");
+          assert.strictEqual(alignMap.followPlayer, false, "Ground two-point align must disable followPlayer");
+          const tpCfg = alignCalls.find((c) => c.url === "/api/overlay/config" && c.body && c.body.minimap_follow_player === false);
+          assert(tpCfg, "Ground two-point align must persist minimap_follow_player=false");
+
+          // 9b. Ground transparent overlay render guard blocks followPlayer pan override
+          const guardCanvas = new sandbox.TacticalCanvas(makeCanvasStub(400, 400), {});
+          guardCanvas.setOverlayMode(true, 0.0);
+          guardCanvas.setOverlayAlignmentConfig({
+            mapBgOpacity: 0.0,
+            isAirOverlayContext: false,
+            mapInnerScale: 1.5,
+            mapInnerOffsetX: -100,
+            mapInnerOffsetY: -80,
+          });
+          guardCanvas.updateLiveState({
+            status: "active",
+            in_match: true,
+            match_id: "m_guard_1",
+            lifecycle: { sub_mode: "ground", match_id: "m_guard_1" },
+            objects: [{ role: "player", type: "ground_model", icon: "Player", x: 0.85, y: 0.15 }],
+          });
+          const expectedPt = guardCanvas.mapToScreen(0.5, 0.5);
+          guardCanvas.setFollowPlayer(true); // Force follow on while in transparent ground overlay
+          const guardedPt = guardCanvas.mapToScreen(0.5, 0.5);
+          assert(
+            Math.abs(guardedPt.x - expectedPt.x) < 1e-6 && Math.abs(guardedPt.y - expectedPt.y) < 1e-6,
+            "Transparent ground overlay must ignore followPlayer pan override"
+          );
+          // Main panel (overlayMode=false) still allows followPlayer
+          guardCanvas.setOverlayMode(false, 1.0);
+          guardCanvas.zoom = 2.0;
+          guardCanvas.updateLiveState({
+            status: "active",
+            in_match: true,
+            match_id: "m_guard_1",
+            lifecycle: { sub_mode: "ground", match_id: "m_guard_1" },
+            objects: [{ role: "player", type: "ground_model", icon: "Player", x: 0.65, y: 0.35 }],
+          });
+          const mainPanelPt = guardCanvas.mapToScreen(0.65, 0.35);
+          assert(Math.abs(mainPanelPt.x - 200) < 1e-3 && Math.abs(mainPanelPt.y - 200) < 1e-3, "Main panel must still follow player");
+          // Pure air overlay with restored bg allows followPlayer
+          guardCanvas.setOverlayMode(true, 0.85);
+          guardCanvas.setOverlayAlignmentConfig({ mapBgOpacity: 0.0, autoRestoreBgInAir: true, isAirOverlayContext: true });
+          guardCanvas.zoom = 2.0;
+          const airOverlayPt = guardCanvas.mapToScreen(0.65, 0.35);
+          assert(Math.abs(airOverlayPt.x - 200) < 1e-3 && Math.abs(airOverlayPt.y - 200) < 1e-3, "Air overlay with visible bg must still follow player");
+
+          // 9c. Ground CAS auto-hide minimap (keep top HUD, UAV/pure-air excluded, temp reveal & tank recovery)
+          assert(fullHtml.includes('id="chkSidebarCasAutoHideMinimap"'), "index.html must include chkSidebarCasAutoHideMinimap");
+          assert(fullHtml.includes('id="chkModalCasAutoHideMinimap"'), "index.html must include chkModalCasAutoHideMinimap");
+          assert(/<input[^>]*id="chkSidebarCasAutoHideMinimap"[^>]*checked/.test(fullHtml), "chkSidebarCasAutoHideMinimap must be checked by default");
+
+          const detectCas = alignEnv.env.WTOverlayController.detectGroundCasMinimapHideContext;
+          const groundCasFixed = {
+            status: "active",
+            in_match: true,
+            match_id: "m_cas_1",
+            lifecycle: { sub_mode: "air", player_life_state: "alive", match_id: "m_cas_1" },
+            telemetry: { valid: true, army: "air", vehicle_type: "a_10a_early" },
+            objects: [
+              { role: "player", type: "aircraft", icon: "Assault", x: 0.3, y: 0.7 },
+              { role: "capture_zone", x: 0.5, y: 0.5 },
+            ],
+          };
+          const groundCasHeli = {
+            status: "active",
+            in_match: true,
+            match_id: "m_cas_1",
+            lifecycle: { sub_mode: "heli", player_life_state: "alive", match_id: "m_cas_1" },
+            telemetry: { valid: true, army: "helicopter", vehicle_type: "ah_64d" },
+            objects: [
+              { role: "player", type: "helicopter", icon: "Helicopter", x: 0.35, y: 0.65 },
+              { role: "capture_zone", x: 0.5, y: 0.5 },
+            ],
+          };
+          const pureAirMatch = {
+            status: "active",
+            in_match: true,
+            match_id: "m_air_1",
+            lifecycle: { sub_mode: "air", player_life_state: "alive", match_id: "m_air_1" },
+            telemetry: { valid: true, army: "air", vehicle_type: "f_16c" },
+            objects: [
+              { role: "player", type: "aircraft", icon: "Fighter", x: 0.5, y: 0.5 },
+              { role: "airfield", x: 0.2, y: 0.8 },
+            ],
+          };
+          const reconUavInGround = {
+            status: "active",
+            in_match: true,
+            match_id: "m_cas_1",
+            lifecycle: { sub_mode: "ground", is_uav: true, is_recon_uav: true, player_life_state: "alive" },
+            telemetry: { valid: true, army: "tank", is_uav: true, is_recon_uav: true },
+            objects: [{ role: "capture_zone", x: 0.5, y: 0.5 }],
+          };
+          const strikeUcavInGround = {
+            status: "active",
+            in_match: true,
+            match_id: "m_cas_1",
+            lifecycle: { sub_mode: "air", is_uav: true, is_strike_ucav: true, player_life_state: "alive" },
+            telemetry: { valid: true, army: "air", is_uav: true, is_strike_ucav: true, vehicle_type: "mq_1_predator" },
+            objects: [{ role: "capture_zone", x: 0.5, y: 0.5 }],
+          };
+          const groundTank = {
+            status: "active",
+            in_match: true,
+            match_id: "m_cas_1",
+            lifecycle: { sub_mode: "ground", player_life_state: "alive", match_id: "m_cas_1" },
+            telemetry: { valid: true, army: "tank", vehicle_type: "us_m1a2_abrams" },
+            objects: [
+              { role: "player", type: "ground_model", icon: "Player", x: 0.5, y: 0.5 },
+              { role: "capture_zone", x: 0.5, y: 0.4 },
+            ],
+          };
+
+          assert.strictEqual(detectCas(groundCasFixed), true, "Ground fixed-wing CAS must trigger auto-hide");
+          assert.strictEqual(detectCas(groundCasHeli), true, "Ground heli CAS must trigger auto-hide");
+          assert.strictEqual(detectCas(pureAirMatch), false, "Pure air match must NOT hide minimap");
+          assert.strictEqual(detectCas(reconUavInGround), false, "Ground recon UAV must NOT hide minimap");
+          assert.strictEqual(detectCas(strikeUcavInGround), false, "Ground strike UCAV must NOT hide minimap");
+          assert.strictEqual(detectCas(groundTank), false, "Ground tank must NOT hide minimap");
+          assert.strictEqual(detectCas({ ...groundCasFixed, lifecycle: { ...groundCasFixed.lifecycle, player_life_state: "dead" } }), false, "Dead CAS must NOT hide minimap");
+
+          const casEnv = createOverlayControllerEnv("?mode=overlay&overlay_host=1");
+          const casRectReports = [];
+          casEnv.env.fetch = async (url, opts) => {
+            const body = opts && opts.body ? JSON.parse(opts.body) : null;
+            if (url === "/api/overlay/minimap_rect" && body) casRectReports.push(body);
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+          };
+          const casMap = new casEnv.env.TacticalCanvas(makeCanvasStub(320, 320), {});
+          const casCompassWrap = casEnv.env.document.createElement("div");
+          casCompassWrap.id = "compassBarWrap";
+          const casCtrl = new casEnv.env.WTOverlayController({
+            mapCanvas: casMap,
+            compassBar: { setConfig: () => {} },
+            achievementToast: null,
+            showToast: () => {},
+          });
+          casCtrl.onOverlaySnapshot({ running: true, visible: true, interactive: false, config: { minimap_enabled: true, compass_enabled: true } });
+          casCtrl.onLiveState(groundTank, 1000);
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), false, "Ground tank must show minimap");
+
+          casCtrl.onLiveState(groundCasFixed, 1100);
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), false, "Transient CAS frame must debounce 350ms");
+          casCtrl.onLiveState(groundCasFixed, 1500);
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), true, "Sustained ground CAS must hide minimap");
+          assert.strictEqual(casCompassWrap.classList.contains("hidden"), false, "Top compass/HUD wrap must stay visible during CAS hide");
+          assert.strictEqual(casMap._standbyPaused, true, "Hidden CAS minimap canvas should pause rendering");
+          casMap.updateLiveState(groundCasFixed);
+          const casNavSnap = casMap.getNavigationSnapshot();
+          assert(casNavSnap.renderPlayer && Math.abs(casNavSnap.renderPlayer.x - 0.3) < 1e-6, "Paused CAS minimap must keep getNavigationSnapshot().renderPlayer fresh for top compass");
+          const lastHideReport = casRectReports[casRectReports.length - 1];
+          assert(lastHideReport && lastHideReport.visible === false && lastHideReport.cas_auto_hidden === true, "Hidden CAS minimap must report visible=false & cas_auto_hidden=true for click-through");
+
+          // Temp reveal via hotkey snapshot -> shows minimap during this sortie
+          casCtrl.onOverlaySnapshot({ running: true, visible: true, interactive: false, cas_minimap_auto_hidden: true, cas_minimap_temp_reveal: true, cas_temp_reveal_seq: 1, config: { minimap_enabled: true } });
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), false, "Temp reveal must restore minimap during CAS sortie");
+          const lastRevealReport = casRectReports[casRectReports.length - 1];
+          assert(lastRevealReport && lastRevealReport.visible === true && lastRevealReport.cas_auto_hidden === true, "Temp revealed CAS minimap must report visible=true");
+
+          // Returning to tank restores minimap & resets temp reveal for next sortie
+          casCtrl.onLiveState(groundTank, 1700);
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), false, "Returning to tank must restore minimap");
+          assert.strictEqual(casCtrl._casTempReveal, false, "Returning to tank must reset temp reveal");
+          const lastTankReport = casRectReports[casRectReports.length - 1];
+          assert(lastTankReport && lastTankReport.visible === true && lastTankReport.cas_auto_hidden === false, "Tank mode must report cas_auto_hidden=false");
+
+          // Next heli CAS sortie auto-hides again
+          casCtrl.onLiveState(groundCasHeli, 1800);
+          casCtrl.onLiveState(groundCasHeli, 2200);
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), true, "Next ground heli CAS sortie must auto-hide minimap again");
+
+          // Disabling cas_auto_hide_minimap via shared UIState immediately restores minimap
+          casCtrl.applySharedUIState({ cas_auto_hide_minimap: false });
+          assert.strictEqual(casEnv.rootEl.classList.contains("overlay-cas-minimap-hidden"), false, "Disabling cas_auto_hide_minimap must immediately show minimap");
         }
 
         console.log("check_frontend_init: ALL CHECKS PASSED");

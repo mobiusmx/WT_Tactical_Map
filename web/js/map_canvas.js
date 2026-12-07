@@ -1114,6 +1114,18 @@
       );
     }
 
+    _isFollowSuppressedForOverlay(eff) {
+      if (!this.overlayMode) return false;
+      const e = eff || this.getEffectiveOverlayParams();
+      const isGroundOverlay = !this.airModeActive && !(e && e.airContextActive);
+      const bgHidden = Boolean(e && !e.bgVisible);
+      return Boolean(isGroundOverlay && bgHidden);
+    }
+
+    _isEffectiveFollowPlayer(eff) {
+      return Boolean(this.followPlayer && !this._isFollowSuppressedForOverlay(eff));
+    }
+
     _getMapRect() {
       const { baseW, baseH } = this._getBaseSize();
       const eff = this.getEffectiveOverlayParams();
@@ -1123,7 +1135,7 @@
       const drawW = baseW * this.zoom * innerScale;
       const drawH = baseH * this.zoom * innerScale;
 
-      if (this.followPlayer && !this._overlayManualPan) {
+      if (this._isEffectiveFollowPlayer(eff) && !this._overlayManualPan) {
         const player = this._renderPlayer || this.objects.find((o) => o.role === "player");
         if (player && typeof player.x === "number" && typeof player.y === "number") {
           this.panX = (0.5 - player.x) * drawW;
@@ -1133,6 +1145,10 @@
 
       let panX = this.panX;
       let panY = this.panY;
+      if (this._isFollowSuppressedForOverlay(eff) && !this._overlayManualPan && this._hasInnerCalibration()) {
+        panX = 0;
+        panY = 0;
+      }
       if (this.overlayMode && !this._hasInnerCalibration()) {
         // Clamp pan so zoomed combat zone fills all 4 edges without blank gaps
         const maxPanX = Math.max(0, (drawW - this._width) / 2);
@@ -1295,7 +1311,7 @@
       const view = this._computeCombatZoneView();
       if (view) {
         this.zoom = view.zoom;
-        if (!this.followPlayer) {
+        if (!this._isEffectiveFollowPlayer()) {
           this.panX = view.panX;
           this.panY = view.panY;
         }
@@ -1322,7 +1338,7 @@
           Math.hypot(this.panX - combatView.panX, this.panY - combatView.panY) < 12;
         if (!atCombatFit) {
           this.zoom = combatView.zoom;
-          if (!this.followPlayer) {
+          if (!this._isEffectiveFollowPlayer()) {
             this.panX = combatView.panX;
             this.panY = combatView.panY;
           }
@@ -1359,7 +1375,8 @@
         return;
       }
 
-      if (this.followPlayer && !this._overlayManualPan) {
+      const effectiveFollow = this._isEffectiveFollowPlayer();
+      if (effectiveFollow && !this._overlayManualPan) {
         this._getMapRect();
       }
       const ax = clamp(Number.isFinite(anchorNormX) ? anchorNormX : 0.5, 0, 1);
@@ -1377,7 +1394,7 @@
       this._overlayManualZoom = true;
       this.zoom = nextZoom;
 
-      if (!this.followPlayer || this._overlayManualPan) {
+      if (!effectiveFollow || this._overlayManualPan) {
         const maxPanX = Math.max(0, (nextDrawW - this._width) / 2);
         const maxPanY = Math.max(0, (nextDrawH - this._height) / 2);
         const rawPanX = anchor.x - norm.x * nextDrawW - this._width / 2 + nextDrawW / 2;
@@ -1393,7 +1410,7 @@
     applyOverlayPan(dx, dy) {
       if (!this.overlayMode) return;
       if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-      if (this.followPlayer && !this._overlayManualPan) {
+      if (this._isEffectiveFollowPlayer() && !this._overlayManualPan) {
         this._getMapRect();
       }
       this._autoFitPending = false;
@@ -2020,7 +2037,7 @@
       return {
         status: st.status || "standby",
         playerPos: this.lastPlayerPos ? { ...this.lastPlayerPos } : null,
-        renderPlayer: this._renderPlayer ? { ...this._renderPlayer } : null,
+        renderPlayer: (!this._standbyPaused && this._renderPlayer) ? { ...this._renderPlayer } : (this.lastPlayerPos ? { ...this.lastPlayerPos } : null),
         headingRad: this.lastPlayerHeading,
         headingDeg: st.telemetry ? st.telemetry.heading_deg : null,
         airModeActive: Boolean(this.airModeActive),
@@ -3165,6 +3182,10 @@
           dur: 0,
         };
       } else {
+        if (this._standbyPaused) {
+          this._renderPlayer = { x: player.x, y: player.y };
+          this._renderPlayerHeading = this.lastPlayerHeading;
+        }
         const curX = this._renderPlayer ? this._renderPlayer.x : player.x;
         const curY = this._renderPlayer ? this._renderPlayer.y : player.y;
         const curH = this._renderPlayerHeading !== null ? this._renderPlayerHeading : this.lastPlayerHeading;

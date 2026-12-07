@@ -4,12 +4,13 @@ import "math"
 
 // MinimapClientRect describes the minimap stage bounding rect reported by the WebView2 overlay.
 type MinimapClientRect struct {
-	Visible bool    `json:"visible"`
-	Left    float64 `json:"left"`
-	Top     float64 `json:"top"`
-	Width   float64 `json:"width"`
-	Height  float64 `json:"height"`
-	DPR     float64 `json:"dpr"`
+	Visible       bool    `json:"visible"`
+	Left          float64 `json:"left"`
+	Top           float64 `json:"top"`
+	Width         float64 `json:"width"`
+	Height        float64 `json:"height"`
+	DPR           float64 `json:"dpr"`
+	CasAutoHidden bool    `json:"cas_auto_hidden,omitempty"`
 }
 
 // ScreenRect represents a physical screen coordinate rectangle [Left, Right) x [Top, Bottom).

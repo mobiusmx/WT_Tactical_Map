@@ -48,11 +48,32 @@ func (m *Manager) Close() {}
 
 func (m *Manager) ToggleVisible() bool {
 	m.mu.Lock()
+	if m.visible && m.casMinimapAutoHidden {
+		m.casMinimapTempReveal = !m.casMinimapTempReveal
+		m.casTempRevealSeq++
+		m.mu.Unlock()
+		m.notify()
+		return true
+	}
 	m.visible = !m.visible
 	v := m.visible
 	m.mu.Unlock()
 	m.notify()
 	return v
+}
+
+func (m *Manager) SetCasMinimapTempReveal(reveal bool) bool {
+	m.mu.Lock()
+	if m.casMinimapAutoHidden {
+		m.casMinimapTempReveal = reveal
+		m.casTempRevealSeq++
+	} else {
+		m.casMinimapTempReveal = false
+	}
+	res := m.casMinimapTempReveal
+	m.mu.Unlock()
+	m.notify()
+	return res
 }
 
 func (m *Manager) SetVisible(v bool) bool {
@@ -194,7 +215,19 @@ func (m *Manager) TriggerAchievement(tier, title, subtitle, badge string, durati
 func (m *Manager) SetMinimapRect(r MinimapClientRect) {
 	m.mu.Lock()
 	m.minimapRect = r
+	changed := false
+	if m.casMinimapAutoHidden != r.CasAutoHidden {
+		m.casMinimapAutoHidden = r.CasAutoHidden
+		changed = true
+	}
+	if !r.CasAutoHidden && m.casMinimapTempReveal {
+		m.casMinimapTempReveal = false
+		changed = true
+	}
 	m.mu.Unlock()
+	if changed {
+		m.notify()
+	}
 }
 
 func (m *Manager) CheckFullscreenNow() FullscreenStatus {

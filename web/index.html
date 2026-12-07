@@ -332,6 +332,10 @@
                   <input type="checkbox" id="chkSidebarAutoDockByMode" checked>
                   <span>空战右上 / 陆战右下自动切位</span>
                 </label>
+                <label class="switch-label compact spaced-top" for="chkSidebarCasAutoHideMinimap" title="在陆战对局中驾驶有人固定翼 CAS 或直升机时自动收起悬浮小地图，仅保留顶部罗盘与飞行 HUD（纯空战与侦察无人机不隐藏；按显隐热键或右键小浮钮可临时呼出）">
+                  <input type="checkbox" id="chkSidebarCasAutoHideMinimap" checked>
+                  <span>陆战 CAS 自动隐藏小地图（仅留顶部 HUD）</span>
+                </label>
                 <div id="sidebarOverlayAirRestoreHint" class="overlay-info-mini hidden">
                   空中模式：已自动恢复底图，切回地面自动还原透底
                 </div>
@@ -1512,6 +1516,10 @@
           <label class="switch-label" for="chkModalAutoDockByMode">
             <input type="checkbox" id="chkModalAutoDockByMode" checked>
             <span>空战右上 / 陆战右下自动切位（独立记忆两套布局）</span>
+          </label>
+          <label class="switch-label" for="chkModalCasAutoHideMinimap">
+            <input type="checkbox" id="chkModalCasAutoHideMinimap" checked>
+            <span>陆战 CAS 自动隐藏小地图（仅留顶部 HUD）</span>
           </label>
           <label class="switch-label" for="chkAutoAlignOnMatchStart">
             <input type="checkbox" id="chkAutoAlignOnMatchStart" checked>

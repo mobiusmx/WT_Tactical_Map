@@ -217,6 +217,116 @@
     return false;
   }
 
+  function detectGroundCasMinimapHideContext(live, hints) {
+    if (!live || typeof live !== "object") return false;
+    if (live.in_match === false) return false;
+    if (live.status && live.status !== "active") return false;
+
+    const lc = live.lifecycle || {};
+    if (lc.overlay_hidden) return false;
+    const life = String(lc.player_life_state || "").toLowerCase().trim();
+    if (life === "dead" || life === "waiting_spawn" || life === "pending_dead") return false;
+
+    const tel = live.telemetry || {};
+    const objs = Array.isArray(live.objects) ? live.objects : [];
+    const playerObj = objs.find((o) => o && o.role === "player") || null;
+
+    if (hints) {
+      if (hints.airFilterMode === "on" || hints.airModeActive === true || hints.lockedBattleMode === "air") {
+        return false;
+      }
+    }
+
+    // Never hide minimap for any UAV / UCAV (recon UAV or strike UCAV)
+    if (
+      lc.is_uav ||
+      lc.is_recon_uav ||
+      lc.is_strike_ucav ||
+      tel.is_uav ||
+      tel.is_recon_uav ||
+      tel.is_strike_ucav ||
+      Boolean(String(lc.uav_kind || tel.uav_kind || "").trim())
+    ) {
+      return false;
+    }
+
+    const subMode = String(lc.sub_mode || (hints && hints.subMode) || "").toLowerCase().trim();
+    const vehType = String(tel.vehicle_type || "").toLowerCase().trim();
+    const army = String(tel.army || "").toLowerCase().trim();
+    const pType = playerObj ? String(playerObj.type || "").toLowerCase().trim() : "";
+    const pIcon = playerObj ? String(playerObj.icon || "").toLowerCase().trim() : "";
+    if (UAV_HINT_RE.test(`${vehType} ${pType} ${pIcon}`)) {
+      return false;
+    }
+
+    const combinedPlayer = `${pType} ${pIcon}`.trim();
+    const isNavalPlayer = AIR_NAVAL_RE.test(`${army} ${combinedPlayer} ${vehType}`);
+    const isGroundPlayer =
+      army === "tank" ||
+      army === "ground" ||
+      (!AIR_ICON_RE.test(combinedPlayer) &&
+        !AIR_HELI_RE.test(combinedPlayer) &&
+        (pType === "ground_model" || AIR_TANK_RE.test(combinedPlayer)));
+    if (isNavalPlayer || isGroundPlayer) {
+      return false;
+    }
+
+    const specCat = String(tel.aircraft_spec?.category || "").toLowerCase();
+    const isMannedAircraft =
+      subMode === "air" ||
+      subMode === "heli" ||
+      army.includes("air") ||
+      army.includes("heli") ||
+      specCat === "fixed_wing" ||
+      specCat === "helicopter" ||
+      Boolean(
+        playerObj &&
+          !AIR_TANK_RE.test(combinedPlayer) &&
+          (pType === "aircraft" || pType === "helicopter" || AIR_ICON_RE.test(combinedPlayer) || AIR_HELI_RE.test(combinedPlayer))
+      );
+    if (!isMannedAircraft) {
+      return false;
+    }
+    if (tel.valid === false && !playerObj) {
+      return false;
+    }
+
+    // Must be a ground battle (not pure air or naval)
+    let hasCapZone = false;
+    let hasGroundSpawn = false;
+    let hasGroundAlly = false;
+    let hasNavalObj = false;
+    for (const o of objs) {
+      if (!o) continue;
+      const role = String(o.role || "").toLowerCase().trim();
+      const tLow = String(o.type || "").toLowerCase().trim();
+      const iLow = String(o.icon || "").toLowerCase().trim();
+      const combined = `${tLow} ${iLow}`;
+      if (role === "capture_zone") hasCapZone = true;
+      if (AIR_NAVAL_RE.test(combined)) hasNavalObj = true;
+      if (role === "spawn_ally" || role === "spawn_enemy") {
+        if (!AIR_ICON_RE.test(combined) && !AIR_HELI_RE.test(combined) && !combined.includes("airfield") && !AIR_NAVAL_RE.test(combined)) {
+          hasGroundSpawn = true;
+        }
+      }
+      if (role === "ally") {
+        const isAirOrNavalAlly =
+          tLow === "aircraft" ||
+          tLow === "helicopter" ||
+          AIR_NAVAL_RE.test(combined) ||
+          (!AIR_TANK_RE.test(combined) && (AIR_ICON_RE.test(combined) || AIR_HELI_RE.test(combined)));
+        if (!isAirOrNavalAlly) hasGroundAlly = true;
+      }
+    }
+
+    const lockedGround = Boolean(hints && hints.lockedBattleMode === "ground");
+    const subModesHasGround = Array.isArray(lc.sub_modes_used) && lc.sub_modes_used.includes("ground");
+    if (hasNavalObj && !hasGroundSpawn && !hasGroundAlly && !lockedGround) {
+      return false;
+    }
+    return Boolean(hasCapZone || hasGroundSpawn || hasGroundAlly || lockedGround || subModesHasGround);
+  }
+
   class WTOverlayController {
     constructor(opts) {
       this.mapCanvas = opts.mapCanvas;
@@ -225,6 +335,7 @@
       this.uiStateSync = opts.uiStateSync || null;
       this.showToast = typeof opts.showToast === "function" ? opts.showToast : () => {};
       this.onAirContextChange = typeof opts.onAirContextChange === "function" ? opts.onAirContextChange : null;
+      this.onGroundAlignComplete = typeof opts.onGroundAlignComplete === "function" ? opts.onGroundAlignComplete : null;
 
       const params = new URLSearchParams(window.location.search);
       this.isOverlayMode = params.get("mode") === "overlay";
@@ -267,6 +378,13 @@
       this._manualAirMode = "auto";
       this._activeMinimapAnchor = "bottom-right";
       this._lastSyncedDockMode = null;
+      this._casAutoHideMinimap = true;
+      this._isGroundCasContext = false;
+      this._casPendingTarget = null;
+      this._casPendingSince = 0;
+      this._casTempReveal = false;
+      this._consumedCasTempRevealSeq = 0;
+      this._casLastMatchId = "";
 
       this._cacheEls();
       this._ensureOverlayQuickBgToggleBtn();
@@ -323,6 +441,7 @@
         chkSidebarSeeThroughAlign: document.getElementById("chkSidebarSeeThroughAlign"),
         chkSidebarAutoRestoreAirBg: document.getElementById("chkSidebarAutoRestoreAirBg"),
         chkSidebarAutoDockByMode: document.getElementById("chkSidebarAutoDockByMode"),
+        chkSidebarCasAutoHideMinimap: document.getElementById("chkSidebarCasAutoHideMinimap"),
         sidebarOverlayAirRestoreHint: document.getElementById("sidebarOverlayAirRestoreHint"),
         rangeSidebarMapBgOpacity: document.getElementById("rangeSidebarMapBgOpacity"),
         lblSidebarMapBgOpacity: document.getElementById("lblSidebarMapBgOpacity"),
@@ -384,6 +503,7 @@
         chkModalHideMapBg: document.getElementById("chkModalHideMapBg"),
         chkModalAutoRestoreAirBg: document.getElementById("chkModalAutoRestoreAirBg"),
         chkModalAutoDockByMode: document.getElementById("chkModalAutoDockByMode"),
+        chkModalCasAutoHideMinimap: document.getElementById("chkModalCasAutoHideMinimap"),
         chkAutoAlignOnMatchStart: document.getElementById("chkAutoAlignOnMatchStart"),
         chkOverlaySeeThroughAlign: document.getElementById("chkOverlaySeeThroughAlign"),
         chkOverlayDedupeNativeIcons: document.getElementById("chkOverlayDedupeNativeIcons"),
@@ -652,6 +772,23 @@
       };
       e.chkSidebarAutoDockByMode?.addEventListener("change", () => onAutoDockByModeChange(e.chkSidebarAutoDockByMode.checked));
       e.chkModalAutoDockByMode?.addEventListener("change", () => onAutoDockByModeChange(e.chkModalAutoDockByMode.checked));
+      const onCasAutoHideChange = (checked) => {
+        const val = Boolean(checked);
+        this._casAutoHideMinimap = val;
+        if (!val) {
+          this._casTempReveal = false;
+        }
+        if (e.chkSidebarCasAutoHideMinimap) e.chkSidebarCasAutoHideMinimap.checked = val;
+        if (e.chkModalCasAutoHideMinimap) e.chkModalCasAutoHideMinimap.checked = val;
+        if (this.isOverlayMode) {
+          this._syncCasMinimapVisibility(true);
+        }
+        if (this.uiStateSync) {
+          this.uiStateSync.patch({ cas_auto_hide_minimap: val });
+        }
+      };
+      e.chkSidebarCasAutoHideMinimap?.addEventListener("change", () => onCasAutoHideChange(e.chkSidebarCasAutoHideMinimap.checked));
+      e.chkModalCasAutoHideMinimap?.addEventListener("change", () => onCasAutoHideChange(e.chkModalCasAutoHideMinimap.checked));
       e.btnOverlayLockNow?.addEventListener("click", async () => {
         if (this._manualCalibrating) {
           await this.finishManualCalibrate();
@@ -1688,6 +1825,7 @@
         if (this.isHostMode) {
           await this._postJSON("/api/overlay/action", { action: "finish_two_point_align" });
         }
+        const isGroundAlign = !topRight && this.getEffectiveDockMode() !== "air";
         await this._postJSON("/api/overlay/config", {
           minimap_size: size,
           minimap_offset_x: clamped.x,
@@ -1695,7 +1833,11 @@
           map_inner_scale: 1.0,
           map_inner_offset_x: 0,
           map_inner_offset_y: 0,
+          ...(isGroundAlign ? { minimap_follow_player: false, minimap_heading_up: false } : {}),
         });
+        if (isGroundAlign) {
+          this._disableFollowForGroundAlign("two_point_align");
+        }
         this.toggleManualCalibrate(true);
         this.showToast(`框选已定位 (${size}px)，请用半透明底图核对后点击「完成锁定」`);
       });
@@ -1765,10 +1907,15 @@
         return;
       }
       if (res.data?.overlay) this.onOverlaySnapshot(res.data.overlay);
-      if (this.isOverlayMode) {
+      const match = res.data?.match;
+      const isGroundAlign =
+        dockMode !== "air" &&
+        (match?.anchor || res.data?.overlay?.config?.minimap_anchor) !== "top-right";
+      if (isGroundAlign) {
+        this._disableFollowForGroundAlign("auto_align");
+      } else if (this.isOverlayMode) {
         this.mapCanvas?.resetOverlayView?.();
       }
-      const match = res.data?.match;
       const pct = match && typeof match.score === "number" ? Math.round(match.score * 100) : 0;
       const ms = match && typeof match.elapsed_ms === "number" ? match.elapsed_ms : 0;
       const dpr = Number(match?.monitor_scale) || Number(window.devicePixelRatio) || 1;
@@ -2148,10 +2295,12 @@
       const hiddenByClass =
         root.classList.contains("overlay-map-hidden") ||
         root.classList.contains("overlay-minimap-off") ||
+        (root.classList.contains("overlay-cas-minimap-hidden") && !root.classList.contains("overlay-interactive")) ||
         (root.classList.contains("overlay-standby") &&
           root.classList.contains("overlay-minimap-hide-standby") &&
           !root.classList.contains("overlay-interactive"));
       const visible = Boolean(!hiddenByClass && rect && rect.width >= 32 && rect.height >= 32);
+      const casAutoHidden = this._isCasMinimapAutoHideEligible();
       const dpr = Number(window.devicePixelRatio) || 1;
       const payload = {
         visible,
@@ -2160,8 +2309,9 @@
         width: rect ? rect.width : 0,
         height: rect ? rect.height : 0,
         dpr,
+        cas_auto_hidden: casAutoHidden,
       };
-      const sig = `${visible ? 1 : 0}:${Math.round(payload.left)}:${Math.round(payload.top)}:${Math.round(payload.width)}:${Math.round(payload.height)}:${dpr.toFixed(2)}`;
+      const sig = `${visible ? 1 : 0}:${casAutoHidden ? 1 : 0}:${Math.round(payload.left)}:${Math.round(payload.top)}:${Math.round(payload.width)}:${Math.round(payload.height)}:${dpr.toFixed(2)}`;
       if (!force && sig === this._minimapRectSig) return;
       this._minimapRectSig = sig;
       fetch("/api/overlay/minimap_rect", {
@@ -2555,6 +2705,135 @@
       }
     }
 
+    _disableFollowForGroundAlign(source) {
+      if (this.onGroundAlignComplete) {
+        this.onGroundAlignComplete(source);
+      }
+      this.mapCanvas?.setFollowPlayer?.(false);
+      this.mapCanvas?.setHeadingUp?.(false, true);
+      if (this.overlayState?.config) {
+        this.overlayState.config.minimap_follow_player = false;
+        this.overlayState.config.minimap_heading_up = false;
+      }
+      if (!this.onGroundAlignComplete) {
+        if (this.uiStateSync) {
+          this.uiStateSync.patch({ follow_player: false, heading_up: false });
+        } else {
+          this._debouncedPatchConfig({ minimap_follow_player: false, minimap_heading_up: false }, true);
+        }
+      }
+      this.mapCanvas?.resetOverlayView?.();
+    }
+
+    _isCasMinimapAutoHideEligible() {
+      return Boolean(this._casAutoHideMinimap !== false && this._isGroundCasContext);
+    }
+
+    isCasMinimapHidden() {
+      return Boolean(this._isCasMinimapAutoHideEligible() && !this._casTempReveal);
+    }
+
+    toggleCasMinimapTempReveal(forceState) {
+      if (!this._isCasMinimapAutoHideEligible()) return false;
+      const next = typeof forceState === "boolean" ? forceState : !this._casTempReveal;
+      if (this._casTempReveal === next) return next;
+      this._casTempReveal = next;
+      if (this.isOverlayMode) {
+        this._syncCasMinimapVisibility(true);
+      }
+      if (this.isHostMode) {
+        this._postJSON("/api/overlay/action", { action: "set_cas_minimap_temp_reveal", value: next });
+      }
+      return next;
+    }
+
+    _computeMinimapPaused() {
+      const root = document.documentElement;
+      const ov = this.overlayState;
+      const cfg = ov?.config || {};
+      const mapHidden = Boolean(this.isHostMode && ov?.running && !ov?.visible);
+      const minimapOff = cfg.minimap_enabled === false;
+      const isStandby = root.classList.contains("overlay-standby");
+      const hiddenByStandby = Boolean(isStandby && cfg.minimap_hide_on_standby && !ov?.interactive);
+      const hiddenByCas = Boolean(this.isCasMinimapHidden() && !ov?.interactive);
+      return Boolean(mapHidden || minimapOff || hiddenByStandby || hiddenByCas);
+    }
+
+    _syncCasMinimapVisibility(forceReport) {
+      if (!this.isOverlayMode) return;
+      const root = document.documentElement;
+      const shouldHide = this.isCasMinimapHidden();
+      const wasHidden = root.classList.contains("overlay-cas-minimap-hidden");
+      root.classList.toggle("overlay-cas-minimap-hidden", shouldHide);
+      this.mapCanvas?.setStandbyPaused?.(this._computeMinimapPaused());
+      if (wasHidden && !shouldHide) {
+        this.mapCanvas?.resize?.();
+        this.mapCanvas?.markDirty?.();
+      }
+      if (forceReport || wasHidden !== shouldHide) {
+        this._reportMinimapRect(true);
+      }
+    }
+
+    _updateGroundCasContext(live, nowMs) {
+      const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+      const inMatch = Boolean(live && live.in_match !== false && (!live.status || live.status === "active"));
+      if (!inMatch) {
+        const changed = this._isGroundCasContext || this._casTempReveal;
+        this._isGroundCasContext = false;
+        this._casPendingTarget = null;
+        this._casPendingSince = 0;
+        this._casTempReveal = false;
+        this._casLastMatchId = "";
+        return changed;
+      }
+
+      const matchId = String(live.match_id || live.lifecycle?.match_id || "");
+      if (matchId && matchId !== this._casLastMatchId) {
+        this._casLastMatchId = matchId;
+        this._casTempReveal = false;
+        this._casPendingTarget = null;
+        this._casPendingSince = 0;
+      }
+
+      const rawCas = detectGroundCasMinimapHideContext(live, {
+        airFilterMode: this._manualAirMode,
+        airModeActive: this.mapCanvas?.airModeActive,
+        lockedBattleMode: this.mapCanvas?._lockedBattleMode,
+        subMode: this.mapCanvas?.subMode,
+      });
+
+      if (rawCas === this._isGroundCasContext) {
+        this._casPendingTarget = null;
+        this._casPendingSince = 0;
+        return false;
+      }
+
+      // Immediately restore minimap on death / bail / tank respawn; debounce 350ms on CAS entry
+      if (!rawCas) {
+        this._isGroundCasContext = false;
+        this._casPendingTarget = null;
+        this._casPendingSince = 0;
+        this._casTempReveal = false;
+        return true;
+      }
+
+      if (this._casPendingTarget !== true) {
+        this._casPendingTarget = true;
+        this._casPendingSince = now;
+        return false;
+      }
+      if (now - this._casPendingSince < 350) {
+        return false;
+      }
+
+      this._isGroundCasContext = true;
+      this._casPendingTarget = null;
+      this._casPendingSince = 0;
+      this._casTempReveal = false;
+      return true;
+    }
+
     onLiveState(live, nowMs) {
       if (!live) return;
       this._liveActive = live.status === "active" && live.in_match !== false;
@@ -2573,6 +2852,7 @@
         this.els.btnOverlayClearBombTarget.classList?.toggle?.("hidden", !hasActiveTarget);
       }
       const airChanged = this._updateAirOverlayContext(live, nowMs);
+      const casChanged = this._updateGroundCasContext(live, nowMs);
       if (live.overlay) {
         this.onOverlaySnapshot(live.overlay);
       }
@@ -2599,14 +2879,10 @@
         const wasStandby = document.documentElement.classList.contains("overlay-standby");
         document.documentElement.classList.toggle("overlay-standby", isStandby);
         this._syncCompassVisibility();
+        this._syncCasMinimapVisibility(casChanged);
         this._reportMinimapRect(false);
-        const ov = this.overlayState;
-        const cfg = ov?.config || {};
-        const mapHidden = this.isHostMode && ov?.running && !ov?.visible;
-        const minimapOff = cfg.minimap_enabled === false;
-        const hiddenByStandby = isStandby && Boolean(cfg.minimap_hide_on_standby) && !ov?.interactive;
-        this.mapCanvas?.setStandbyPaused?.(mapHidden || minimapOff || hiddenByStandby);
-        if (wasStandby && !isStandby) {
+        this.mapCanvas?.setStandbyPaused?.(this._computeMinimapPaused());
+        if (wasStandby && !isStandby && !this.isCasMinimapHidden()) {
           this.mapCanvas?.resize?.();
           this.mapCanvas?.markDirty?.();
         }
@@ -2688,6 +2964,12 @@
       this.achievementToast?.consumeEvents(ov.achievements, ov.achievement_seq);
 
       if (this.isOverlayMode && this.isHostMode) {
+        if (typeof ov.cas_temp_reveal_seq === "number" && ov.cas_temp_reveal_seq > this._consumedCasTempRevealSeq) {
+          this._consumedCasTempRevealSeq = ov.cas_temp_reveal_seq;
+          if (this._isCasMinimapAutoHideEligible()) {
+            this._casTempReveal = Boolean(ov.cas_minimap_temp_reveal);
+          }
+        }
         if (ov.two_point_align_active && typeof ov.two_point_align_seq === "number" && ov.two_point_align_seq !== this._consumedTwoPointSeq) {
           this._consumedTwoPointSeq = ov.two_point_align_seq;
           this._enterTwoPointAlignMode();
@@ -2705,6 +2987,12 @@
         document.documentElement.classList.toggle("overlay-minimap-off", minimapOff);
         document.documentElement.classList.toggle("overlay-minimap-hide-standby", hideOnStandby);
         document.documentElement.classList.toggle("overlay-compass-hide-standby", compassHideOnStandby);
+        const wasCasHidden = document.documentElement.classList.contains("overlay-cas-minimap-hidden");
+        const nextCasHidden = this.isCasMinimapHidden();
+        document.documentElement.classList.toggle("overlay-cas-minimap-hidden", nextCasHidden);
+        if (wasCasHidden !== nextCasHidden) {
+          this._reportMinimapRect(true);
+        }
         const minimapHoverActive = Boolean(this.isHostMode && ov.running && ov.visible && !ov.interactive && ov.minimap_hover_active);
         document.documentElement.classList.toggle("overlay-minimap-hover", minimapHoverActive);
         this.mapCanvas?.setOverlayMinimapHoverActive?.(minimapHoverActive);
@@ -2745,7 +3033,7 @@
         if (typeof cfg.minimap_heading_up === "boolean") {
           this.mapCanvas?.setHeadingUp?.(cfg.minimap_heading_up);
         }
-        this.mapCanvas?.setStandbyPaused?.(mapHidden || minimapOff);
+        this.mapCanvas?.setStandbyPaused?.(this._computeMinimapPaused());
         this._syncInteractiveUI();
         if (!this._isDraggingMinimap) {
           requestAnimationFrame(() => {
@@ -2977,6 +3265,17 @@
       if (e.chkMinimapHideStandby && typeof st.minimap_hide_on_standby === "boolean") {
         e.chkMinimapHideStandby.checked = st.minimap_hide_on_standby;
       }
+      if (typeof st.cas_auto_hide_minimap === "boolean") {
+        this._casAutoHideMinimap = st.cas_auto_hide_minimap;
+        if (!st.cas_auto_hide_minimap) {
+          this._casTempReveal = false;
+        }
+        if (e.chkSidebarCasAutoHideMinimap) e.chkSidebarCasAutoHideMinimap.checked = st.cas_auto_hide_minimap;
+        if (e.chkModalCasAutoHideMinimap) e.chkModalCasAutoHideMinimap.checked = st.cas_auto_hide_minimap;
+        if (this.isOverlayMode) {
+          this._syncCasMinimapVisibility(true);
+        }
+      }
       if (e.chkAchEnabled && typeof st.achievement_enabled === "boolean") {
         e.chkAchEnabled.checked = st.achievement_enabled;
       }
@@ -3015,7 +3314,7 @@
           this._compassEnabled = st.compass_enabled;
         }
         this._syncCompassVisibility();
-        this.mapCanvas?.setStandbyPaused?.(mapHidden || minimapOff);
+        this.mapCanvas?.setStandbyPaused?.(this._computeMinimapPaused());
         requestAnimationFrame(() => {
           this.mapCanvas?.resize?.();
           this._reportMinimapRect(false);
@@ -3034,34 +3333,17 @@
       this.restoreGroundView = typeof o.restoreGroundView === "function" ? o.restoreGroundView : () => {};
 
       this.inAirMode = false;
-      this.hasSavedGround = false;
-      this.savedGroundFollow = false;
+      this._modeInitialized = false;
+      this._groundEnforcedForMatch = "";
       this.userCanceledInAir = false;
       this.lastMatchId = "";
-      this._loadPersisted();
+      this._clearLegacySavedFollow();
     }
 
-    _loadPersisted() {
+    _clearLegacySavedFollow() {
       if (!this.storage) return;
       try {
-        const raw = this.storage.getItem(this.storageKey);
-        if (raw === "true" || raw === "false") {
-          this.hasSavedGround = true;
-          this.savedGroundFollow = raw === "true";
-        }
-      } catch (_err) {
-        /* ignore */
-      }
-    }
-
-    _savePersisted() {
-      if (!this.storage) return;
-      try {
-        if (this.hasSavedGround) {
-          this.storage.setItem(this.storageKey, this.savedGroundFollow ? "true" : "false");
-        } else {
-          this.storage.removeItem(this.storageKey);
-        }
+        this.storage.removeItem(this.storageKey);
       } catch (_err) {
         /* ignore */
       }
@@ -3072,50 +3354,60 @@
       if (m && m !== this.lastMatchId) {
         this.lastMatchId = m;
         this.userCanceledInAir = false;
+        this._groundEnforcedForMatch = "";
       }
     }
 
-    onModeTransition(nextIsAir) {
+    onModeTransition(nextIsAir, opts) {
       const air = Boolean(nextIsAir);
+      const o = opts || {};
       if (air) {
         if (!this.inAirMode) {
-          if (!this.hasSavedGround) {
-            this.savedGroundFollow = Boolean(this.getFollow());
-            this.hasSavedGround = true;
-            this._savePersisted();
-          }
           this.inAirMode = true;
+          this._modeInitialized = true;
+          this._groundEnforcedForMatch = "";
           this.userCanceledInAir = false;
           if (!this.getFollow()) {
-            this.setFollowAndSync(true, { reason: "enter_air" });
+            this.setFollowAndSync(true, { reason: o.reason || "enter_air" });
           }
         }
         return;
       }
 
-      if (this.inAirMode) {
-        this.inAirMode = false;
-        this.userCanceledInAir = false;
-        if (this.hasSavedGround) {
-          const restoreVal = this.savedGroundFollow;
-          this.hasSavedGround = false;
-          this._savePersisted();
-          if (Boolean(this.getFollow()) !== restoreVal) {
-            this.setFollowAndSync(restoreVal, { reason: "return_ground" });
-          }
-          this.restoreGroundView(restoreVal);
+      const wasAir = this.inAirMode;
+      this.inAirMode = false;
+      this.userCanceledInAir = false;
+
+      const matchKey = String(o.matchId || this.lastMatchId || "");
+      const inMatch = Boolean(o.inMatch);
+      const shouldForceOff = Boolean(
+        wasAir ||
+          o.force ||
+          !this._modeInitialized ||
+          (inMatch && matchKey && this._groundEnforcedForMatch !== matchKey)
+      );
+      if (inMatch && matchKey) {
+        this._groundEnforcedForMatch = matchKey;
+      }
+      if (o.inMatch !== false || o.force || wasAir) {
+        this._modeInitialized = true;
+      }
+
+      if (shouldForceOff) {
+        if (this.getFollow()) {
+          this.setFollowAndSync(false, { reason: o.reason || (wasAir ? "return_ground" : "enter_ground") });
         }
+        this.restoreGroundView(false);
       }
     }
 
+    enforceGroundOff(reason) {
+      this.onModeTransition(false, { force: true, reason: reason || "ground_align" });
+    }
+
     onUserManualFollowChange(checked) {
-      if (this.inAirMode) {
-        if (!checked) {
-          this.userCanceledInAir = true;
-        }
-      } else if (this.hasSavedGround) {
-        this.hasSavedGround = false;
-        this._savePersisted();
+      if (this.inAirMode && !checked) {
+        this.userCanceledInAir = true;
       }
     }
 
@@ -3128,5 +3420,6 @@
 
   WTOverlayController.AirFollowController = AirFollowController;
   WTOverlayController.detectAirOverlayContext = detectAirOverlayContext;
+  WTOverlayController.detectGroundCasMinimapHideContext = detectGroundCasMinimapHideContext;
   global.WTOverlayController = WTOverlayController;
 })(window);

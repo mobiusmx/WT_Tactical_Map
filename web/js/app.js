@@ -705,7 +705,16 @@
       const effectiveAir =
         mode === "on" ||
         (mode !== "off" && (Boolean(isActive) || subMode === "air" || subMode === "heli"));
-      airFollowCtrl?.onModeTransition(effectiveAir);
+      const live = state.latestLive;
+      const inMatch = Boolean(live && live.status === "active" && live.in_match !== false);
+      const matchId = (live && (live.match_id || live.lifecycle?.match_id)) || "";
+      const forceGroundOff = mode === "off" || (lockedMode === "ground" && subMode === "ground");
+      airFollowCtrl?.onModeTransition(effectiveAir, {
+        inMatch,
+        matchId,
+        force: forceGroundOff,
+        reason: effectiveAir ? "enter_air" : "enter_ground",
+      });
       if (!airModeStatusBadge) return;
       if (mode === "on") {
         airModeStatusBadge.textContent = "强制空战";
@@ -870,11 +879,20 @@
           compassBar,
           achievementToast,
           showToast,
-          onAirContextChange(isAir) {
+          onAirContextChange(isAir, meta) {
             const mode = tacticalCanvas.airFilterMode || "auto";
             const effectiveAir =
               mode === "on" || (mode !== "off" && (Boolean(isAir) || Boolean(tacticalCanvas.airModeActive)));
-            airFollowCtrl?.onModeTransition(effectiveAir);
+            const inMatch = Boolean(meta && meta.inMatch);
+            airFollowCtrl?.onModeTransition(effectiveAir, {
+              inMatch,
+              matchId: (meta && meta.matchId) || "",
+              force: !effectiveAir && inMatch,
+              reason: effectiveAir ? "enter_air" : "enter_ground",
+            });
+          },
+          onGroundAlignComplete(source) {
+            airFollowCtrl?.enforceGroundOff(source || "ground_align");
           },
         })
       : null;
@@ -997,6 +1015,9 @@
       });
       tacticalCanvas.setAirFilterMode(air);
       overlayController?.setAirFilterMode?.(air);
+      if (air === "off" && chkFollowPlayer.checked) {
+        airFollowCtrl?.enforceGroundOff("remote_air_mode_off");
+      }
     }
 
     if (typeof st.show_allies === "boolean") {
@@ -3524,7 +3545,7 @@
   });
 
   const AIR_MODE_STORAGE_KEY = "wt_kimi_air_mode_v2";
-  function applyAirModePref(mode) {
+  function applyAirModePref(mode, opts) {
     const valid = mode === "on" || mode === "off" ? mode : "auto";
     if (airModeSeg) {
       airModeSeg.querySelectorAll("[data-air-mode]").forEach((b) => {
@@ -3539,7 +3560,18 @@
         (Boolean(tacticalCanvas.airModeActive) ||
           tacticalCanvas.subMode === "air" ||
           tacticalCanvas.subMode === "heli"));
-    airFollowCtrl?.onModeTransition(effectiveAir);
+    const live = state.latestLive;
+    const inMatch = Boolean(live && live.status === "active" && live.in_match !== false);
+    const matchId = (live && (live.match_id || live.lifecycle?.match_id)) || "";
+    const isInitial = Boolean(opts && opts.initial);
+    if (!isInitial || valid === "off" || inMatch) {
+      airFollowCtrl?.onModeTransition(effectiveAir, {
+        inMatch,
+        matchId,
+        force: Boolean(opts && opts.manual && !effectiveAir) || valid === "off",
+        reason: opts && opts.manual ? "manual_mode_switch" : (effectiveAir ? "enter_air" : "enter_ground"),
+      });
+    }
     try {
       localStorage.setItem(AIR_MODE_STORAGE_KEY, valid);
     } catch (_) {
@@ -3552,12 +3584,12 @@
   } catch (_) {
     savedAirMode = "auto";
   }
-  applyAirModePref(savedAirMode);
+  applyAirModePref(savedAirMode, { initial: true });
   if (airModeSeg) {
     airModeSeg.querySelectorAll("[data-air-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextMode = btn.dataset.airMode || "auto";
-        applyAirModePref(nextMode);
+        applyAirModePref(nextMode, { manual: true });
         uiStateSync?.patch({ air_mode: nextMode });
       });
     });

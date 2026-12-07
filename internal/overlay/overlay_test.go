@@ -900,3 +900,46 @@ func TestModeDockLayoutMigrationAndIndependentPersistence(t *testing.T) {
 		t.Fatalf("expected anchor/layout unchanged when auto_dock_by_mode=false, got %+v", staySnap.Config)
 	}
 }
+
+func TestCasMinimapAutoHideTempRevealAndReset(t *testing.T) {
+	dir := t.TempDir()
+	routesDir := filepath.Join(dir, "routes")
+	if err := os.MkdirAll(routesDir, 0o755); err != nil {
+		t.Fatalf("mkdir routes: %v", err)
+	}
+	mgr := NewManager(dir, routesDir)
+	defer mgr.Close()
+
+	mgr.SetMinimapRect(MinimapClientRect{Visible: false, CasAutoHidden: true})
+	snap1 := mgr.Snapshot()
+	if !snap1.CasMinimapAutoHidden {
+		t.Fatalf("expected CasMinimapAutoHidden=true after SetMinimapRect")
+	}
+
+	// ToggleVisible while CAS auto-hidden keeps overlay visible (for top HUD) and toggles temp reveal
+	vis1 := mgr.ToggleVisible()
+	if !vis1 {
+		t.Fatalf("expected ToggleVisible during CAS auto-hide to keep overlay visible")
+	}
+	snap2 := mgr.Snapshot()
+	if !snap2.Visible || !snap2.CasMinimapTempReveal || snap2.CasTempRevealSeq != 1 {
+		t.Fatalf("expected CasMinimapTempReveal=true seq=1, got %+v", snap2)
+	}
+
+	vis2 := mgr.ToggleVisible()
+	if !vis2 {
+		t.Fatalf("expected second ToggleVisible during CAS auto-hide to keep overlay visible")
+	}
+	snap3 := mgr.Snapshot()
+	if !snap3.Visible || snap3.CasMinimapTempReveal || snap3.CasTempRevealSeq != 2 {
+		t.Fatalf("expected CasMinimapTempReveal=false seq=2, got %+v", snap3)
+	}
+
+	// Returning to tank/ground clears CasMinimapAutoHidden & CasMinimapTempReveal
+	mgr.SetCasMinimapTempReveal(true)
+	mgr.SetMinimapRect(MinimapClientRect{Visible: true, Left: 10, Top: 10, Width: 300, Height: 300, DPR: 1, CasAutoHidden: false})
+	snap4 := mgr.Snapshot()
+	if snap4.CasMinimapAutoHidden || snap4.CasMinimapTempReveal {
+		t.Fatalf("expected CAS auto-hide & temp reveal reset on return to ground, got %+v", snap4)
+	}
+}

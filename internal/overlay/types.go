@@ -125,8 +125,11 @@ type OverlaySnapshot struct {
 	Achievements        []AchievementEvent  `json:"achievements"`
 	CapturingHide       bool                `json:"capturing_hide,omitempty"`
 	AirManualBgOpacity  *float64            `json:"air_manual_bg_opacity"`
-	TwoPointAlignActive bool                `json:"two_point_align_active,omitempty"`
-	TwoPointAlignSeq    int                 `json:"two_point_align_seq,omitempty"`
+	TwoPointAlignActive  bool                `json:"two_point_align_active,omitempty"`
+	TwoPointAlignSeq     int                 `json:"two_point_align_seq,omitempty"`
+	CasMinimapAutoHidden bool                `json:"cas_minimap_auto_hidden,omitempty"`
+	CasMinimapTempReveal bool                `json:"cas_minimap_temp_reveal,omitempty"`
+	CasTempRevealSeq     int                 `json:"cas_temp_reveal_seq,omitempty"`
 	Monitors            []MonitorDescriptor `json:"monitors,omitempty"`
 	ActiveMonitorKey    string              `json:"active_monitor_key,omitempty"`
 	GameMonitorKey      string              `json:"game_monitor_key,omitempty"`
@@ -975,8 +978,11 @@ type sharedCore struct {
 	minimapRect         MinimapClientRect
 	capturingHide       bool
 	airManualBgOpacity  *float64
-	twoPointAlignActive bool
-	twoPointAlignSeq    int
+	twoPointAlignActive  bool
+	twoPointAlignSeq     int
+	casMinimapAutoHidden bool
+	casMinimapTempReveal bool
+	casTempRevealSeq     int
 	alignSource         AutoAlignSource
 	lastAutoAlignGen    int
 	monitors            []MonitorDescriptor
@@ -1125,8 +1131,11 @@ func (c *sharedCore) snapshotLocked() OverlaySnapshot {
 		Achievements:        ach,
 		CapturingHide:       c.capturingHide,
 		AirManualBgOpacity:  airManualBgCopy,
-		TwoPointAlignActive: c.twoPointAlignActive,
-		TwoPointAlignSeq:    c.twoPointAlignSeq,
+		TwoPointAlignActive:  c.twoPointAlignActive,
+		TwoPointAlignSeq:     c.twoPointAlignSeq,
+		CasMinimapAutoHidden: c.casMinimapAutoHidden,
+		CasMinimapTempReveal: c.casMinimapTempReveal,
+		CasTempRevealSeq:     c.casTempRevealSeq,
 		Monitors:            monsCopy,
 		ActiveMonitorKey:    c.activeMonitorKey,
 		GameMonitorKey:      c.gameMonitorKey,

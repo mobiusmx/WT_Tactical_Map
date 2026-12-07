@@ -627,6 +627,14 @@ func (m *Manager) SetMinimapRect(r MinimapClientRect) {
 	m.mu.Lock()
 	m.minimapRect = r
 	changed := false
+	if m.casMinimapAutoHidden != r.CasAutoHidden {
+		m.casMinimapAutoHidden = r.CasAutoHidden
+		changed = true
+	}
+	if !r.CasAutoHidden && m.casMinimapTempReveal {
+		m.casMinimapTempReveal = false
+		changed = true
+	}
 	if !r.Visible && m.minimapHoverActive {
 		m.minimapHoverActive = false
 		m.applyWindowStateLocked()
@@ -734,6 +742,15 @@ func (m *Manager) Close() {
 
 func (m *Manager) ToggleVisible() bool {
 	m.mu.Lock()
+	if m.visible && m.casMinimapAutoHidden {
+		m.casMinimapTempReveal = !m.casMinimapTempReveal
+		m.casTempRevealSeq++
+		m.applyWindowStateLocked()
+		m.mu.Unlock()
+		m.syncFloatButton()
+		m.notify()
+		return true
+	}
 	m.visible = !m.visible
 	if !m.visible {
 		m.interactive = false
@@ -744,6 +761,22 @@ func (m *Manager) ToggleVisible() bool {
 	m.syncFloatButton()
 	m.notify()
 	return v
+}
+
+func (m *Manager) SetCasMinimapTempReveal(reveal bool) bool {
+	m.mu.Lock()
+	if m.casMinimapAutoHidden {
+		m.casMinimapTempReveal = reveal
+		m.casTempRevealSeq++
+	} else {
+		m.casMinimapTempReveal = false
+	}
+	res := m.casMinimapTempReveal
+	m.applyWindowStateLocked()
+	m.mu.Unlock()
+	m.syncFloatButton()
+	m.notify()
+	return res
 }
 
 func (m *Manager) SetVisible(v bool) bool {

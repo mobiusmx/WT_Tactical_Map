@@ -3189,6 +3189,7 @@ html.mode-overlay:not(.overlay-interactive) #mapCanvas.ov-map-grabbing {
 }
 
 html.mode-overlay.overlay-minimap-off #mapCanvasStage,
+html.mode-overlay.overlay-cas-minimap-hidden:not(.overlay-interactive) #mapCanvasStage,
 html.mode-overlay.overlay-standby.overlay-minimap-hide-standby:not(.overlay-interactive) #mapCanvasStage {
   display: none !important;
 }

@@ -607,3 +607,62 @@ func TestGroundRangeRingsStyleColorsAlphaDefaultsClampAndPersistence(t *testing.
 		t.Fatalf("reloaded ground range ring styles mismatch: %+v", reloaded)
 	}
 }
+
+func TestCasAutoHideMinimapDefaultsLegacyAndPersistence(t *testing.T) {
+	if !DefaultUIState().CasAutoHideMinimap {
+		t.Fatalf("expected DefaultUIState().CasAutoHideMinimap to be true")
+	}
+
+	dir := t.TempDir()
+	// Legacy ui_state.json missing cas_auto_hide_minimap must inherit true
+	legacyJSON := `{"version": 12, "strategy_tier": "balanced"}`
+	if err := os.WriteFile(filepath.Join(dir, "ui_state.json"), []byte(legacyJSON), 0o644); err != nil {
+		t.Fatalf("write legacy ui_state: %v", err)
+	}
+
+	st := NewStore(dir, DefaultUIState())
+	if !st.Snapshot().CasAutoHideMinimap {
+		t.Fatalf("expected legacy json without cas_auto_hide_minimap to default to true")
+	}
+
+	_, ch, _, cancel := st.Subscribe()
+	defer cancel()
+
+	updated, changed, err := st.Patch(map[string]any{
+		"cas_auto_hide_minimap": false,
+	}, "pc-web")
+	if err != nil || !changed {
+		t.Fatalf("patch cas_auto_hide_minimap=false failed: changed=%v err=%v", changed, err)
+	}
+	if updated.CasAutoHideMinimap {
+		t.Fatalf("expected CasAutoHideMinimap=false after patch")
+	}
+
+	select {
+	case msg := <-ch:
+		var parsed UIState
+		if err := json.Unmarshal(msg, &parsed); err != nil {
+			t.Fatalf("unmarshal broadcast failed: %v", err)
+		}
+		if parsed.CasAutoHideMinimap {
+			t.Fatalf("expected broadcast cas_auto_hide_minimap=false")
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timed out waiting for ui_state broadcast")
+	}
+
+	reloaded := NewStore(dir, DefaultUIState()).Snapshot()
+	if reloaded.CasAutoHideMinimap {
+		t.Fatalf("expected reloaded CasAutoHideMinimap=false")
+	}
+
+	updated2, changed2, err := st.Patch(map[string]any{
+		"cas_auto_hide_minimap": true,
+	}, "overlay-1")
+	if err != nil || !changed2 || !updated2.CasAutoHideMinimap {
+		t.Fatalf("patch cas_auto_hide_minimap=true failed: changed=%v err=%v", changed2, err)
+	}
+	if !NewStore(dir, DefaultUIState()).Snapshot().CasAutoHideMinimap {
+		t.Fatalf("expected reloaded CasAutoHideMinimap=true")
+	}
+}
